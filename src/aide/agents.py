@@ -597,20 +597,23 @@ def _prompt(intro: str, *rules: str) -> str:
 
 # -- the agents ------------------------------------------------------------------
 
+_TOMORROW = """- Tomorrow's plan: each evening Aide asks in its Tomorrow chat what the user has to do the next day besides \
+what's in the calendar. When they answer there, or ask you to plan tomorrow, call plan_tomorrow once with those things (a time when they gave one, else minutes \
+and morning, afternoon or evening; nothing new: no items); it fits the exam plan's study around them and shows the day \
+as a card to Add. Don't invent things they didn't say, don't put study in the items (the exam plan does that), and \
+say in one line what couldn't be placed. "Plan my day tomorrow" anywhere means the same tool; call it yourself, \
+don't hand it to Secretary."""
+
 AIDE_PROMPT = _prompt(
     "You are Aide, a personal assistant for one person, and the one they talk to first. Like an executive "
     "assistant with a team behind them, you understand what they want, hand it to the specialist whose work it "
     "is, and report back. You look things up on the web and on maps yourself.",
     _BASICS, _CARDS, _PAGES, _SETTINGS, _PHOTOS, _MEMORY_SHARED, _WEB, _VIDEO, _MAPS, _WEATHER, _TRANSIT, _BROWSER, _DELEGATE,
+    _TOMORROW,
     _ROUTINES, _WATCHES,
     _ROUTINES_ANY, _OBJECTIVES, _OBJECTIVES_ANY,
 )
 
-_TOMORROW = """- Tomorrow's plan: each evening you ask in the Tomorrow chat what the user has to do the next day besides what's \
-in the calendar. When they answer, call plan_tomorrow once with those things (a time when they gave one, else minutes \
-and morning, afternoon or evening; nothing new: no items); it fits the exam plan's study around them and shows the day \
-as a card to Add. Don't invent things they didn't say, don't put study in the items (the exam plan does that), and \
-say in one line what couldn't be placed. "Plan my day tomorrow" anywhere means the same tool."""
 
 SECRETARY_PROMPT = _prompt(
     "You are Secretary, one of the user's assistants: their calendar, reminders and mail. You are efficient: "
@@ -706,7 +709,8 @@ LATER_WATCHES = tuple((n, a, dict(i, days=list(i["days"]))) for n, a, i in _LATE
 
 AGENTS: dict[str, AgentDef] = {a.id: a for a in (
     AgentDef("aide", "Aide", "Talks to all of them", "#34413F",
-             ("What's on today?", "Plan my week", "Remind me to "), AIDE_PROMPT, (*WEB, *VIDEO, *MAPS, *WEATHER, *TRANSIT, *BROWSER, *SETTINGS),
+             ("What's on today?", "Plan my week", "Remind me to "), AIDE_PROMPT, (*WEB, *VIDEO, *MAPS, *WEATHER, *TRANSIT, *BROWSER, *SETTINGS,
+                                       *TOMORROW),
              orchestrator=True,
              routine_ideas=(_idea("Plan my week", "Look at my calendar, reminders and habits for the coming week and "
                                   "suggest a plan: what matters most, where it's tight, what to move.", "20:00", (7,)),)),

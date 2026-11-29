@@ -1290,21 +1290,20 @@ plan, before the written exam on Wed 20 Jan: learn 30 min, practise 15 min.\nTop
   ("plan my week").
 
 Tomorrow's plan (since 2026-11-25, #84; `day_plan`, `day_plan_at`): each evening at `day_plan_at`, when the exam plan
-has study for the next day, Secretary writes in its "Tomorrow" chat (made the first time; a normal Secretary chat), with
-a `message` push "Secretary · Tomorrow": the next day's timed events, the reminders due, the study the plan wants, and
-"Anything else you have to do tomorrow?". The answer is a normal turn: Secretary's `plan_tomorrow` places what the user
-said first (at its time, or in the free time of the morning, afternoon or evening), the exam plan's review sessions
-around it and the calendar, and proposes the whole day as one `events` card (the user's things in the default calendar,
-the study in the study calendar; nothing added until Add). No answer 90 minutes after the question: the review sessions
-around the calendar alone, on a card in the same chat, with a `message` push of its own (since 2026-11-26: "Tomorrow's
-plan is ready: 3 study blocks. Tap Add to put it in your calendar."). "Plan my day tomorrow" in a Secretary chat does the same.
-With the evening digest (since 2026-11-26): when its time is within 30 minutes of `day_plan_at`, the question goes out
-when the digest is made, as the evening's one notification: the chat message starts with the digest's greeting, and
-its `message` push is titled "Tomorrow · Anything else tomorrow besides 4.2 h of study?" with the greeting as the body
-(the digest's own `digest` push isn't sent; the digest is on Today as usual). With no digest 15 minutes after both
-times, the question goes alone as before. A newer plan for the same day (an answer after the fallback card, or a second
+has study for the next day, Aide writes in its "Tomorrow" chat (made the first time; a normal Aide chat; before
+2026-11-30 it was Secretary's, and that old chat is left as it is), with a `message` push "Aide · Tomorrow" whose body
+is the question, "Anything else tomorrow besides 4.5 h of study?". The message opens with the same question, then the
+next day's timed events, the reminders due and the study the plan wants. The answer is a normal Aide turn (the router
+doesn't hand that chat's messages to a specialist): `plan_tomorrow` places what the user said first (at its time, or
+in the free time of the morning, afternoon or evening), the exam plan's review sessions around it and the calendar,
+and proposes the whole day as one `events` card (the user's things in the default calendar, the study in the study
+calendar; nothing added until Add). No answer 90 minutes after the question: the review sessions around the calendar
+alone, on a card in the same chat, with a `message` push of its own ("Tomorrow's plan is ready: 3 study blocks. Tap Add
+to put it in your calendar."). "Plan my day tomorrow" to Aide or Secretary does the same. The evening digest pushes by
+itself again (2026-11-30: from 2026-11-26 the question rode on the digest's push, titled "Tomorrow · …" with the
+greeting as the body, and went unseen). A newer plan for the same day (an answer after the fallback card, or a second
 "plan my day") marks what's still `proposed` on the older card `dropped`, so only one can be added; a thing the user
-says that lands on study already added is placed anyway, and Secretary says it clashes.
+says that lands on study already added is placed anyway, and the agent says it clashes.
 
 ### Study now
 

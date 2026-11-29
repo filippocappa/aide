@@ -157,6 +157,7 @@ class Agent:
         # model answers every voice turn.
         self.voice_quiz: VoiceQuiz | None = None
         self.router: Router | None = None  # picks the specialist for a message to Aide (#59); __main__ sets it
+        self.unrouted: Callable[[str | None], bool] | None = None  # Aide's chats the router leaves alone (Tomorrow)
         # One registry per agent: its share of the server's tools, plus memory, routines and cancel_queued, and
         # `agent_tools(agent id, any agent)` for other per-agent sets (objectives).
         # Aide delegates: it has only its own few tools and ask_agent, and the specialists do the work. A specialist
@@ -481,7 +482,8 @@ class Agent:
             body = "\n".join([text, *(f"[Photo {p}]" for p in photos), *self._file_lines(files)])  # after the stamp
             # A message to Aide: the router may hand it straight to a specialist (#59), asked while the stamp is made.
             # Not in a voice turn, where Aide uses every tool itself.
-            lines = self._chat_lines(conversation_id) if agent == ORCHESTRATOR and self.router and not voice else None
+            lines = (self._chat_lines(conversation_id) if agent == ORCHESTRATOR and self.router and not voice
+                     and not (self.unrouted and self.unrouted(conversation)) else None)
             asked = text + "".join(f" [and a PDF: {line.split(' · ')[1]}]" for line in self._file_lines(files))
             route = (asyncio.create_task(self.router.pick(asked, lines, len(photos), "chat"))
                      if lines is not None else None)

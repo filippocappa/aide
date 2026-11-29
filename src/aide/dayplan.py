@@ -1,17 +1,14 @@
 """Tomorrow's plan, made the evening before (#84; docs/API.md, "Exam plan", "Tomorrow's plan").
 
-At `day_plan_at` (21:00) Secretary writes in its "Tomorrow" chat, with a push: tomorrow's timed events, the reminders
-due, and the study the exam plan wants that day, and asks what else the user has to do. Their answer is a Secretary
-turn, which calls `plan_tomorrow` with those things: they're placed first (at their time, or in the free time of the
+At `day_plan_at` (21:00) Aide writes in its "Tomorrow" chat, with a push of its own: first the question, what else the
+user has to do, then tomorrow's timed events, the reminders due, and the study the exam plan wants that day. Their
+answer is an Aide turn (the router leaves that chat alone, `routes_here`), which calls `plan_tomorrow` with those things: they're placed first (at their time, or in the free time of the
 part of the day they said), the exam plan's study blocks go around them (`ExamPlan.week` for one day), and the whole
 day is proposed as one events card (plans.py): nothing is in the calendar until Add. With no answer in FALLBACK_AFTER,
 the study blocks around the calendar alone are proposed in the same chat, with a push of its own (nothing is in
 the calendar until Add, so an unseen card is a day without its study).
 
-When the evening digest is made within TOGETHER of `day_plan_at`, the question goes out with it instead, at the
-digest's time: one message (the digest's greeting, then tomorrow and the question) and one push, the evening's one
-notification (digest.py's `evening_hook`). If the digest hasn't come WAIT after both times, it asks on its own.
-A newer plan for the same day drops what's still proposed on the older one, so only one card can be added.
+The evening digest pushes by itself: riding on its push, the question went unseen (2026-11-30). A newer plan for the same day drops what's still proposed on the older one, so only one card can be added.
 
 The study blocks land in the study calendar as review sessions, which is what the off-task nudges (nudges.py) watch.
 """
@@ -34,21 +31,18 @@ FALLBACK_AFTER = timedelta(minutes=90)  # no answer by then: the study blocks ar
 PARTS = {"morning": (time(0, 0), time(13, 0)), "afternoon": (time(13, 0), time(18, 0)),
          "evening": (time(18, 0), time(23, 59))}
 MOST_ITEMS = 12  # the user's things in one plan
-TOGETHER = timedelta(minutes=30)  # the evening digest this close to day_plan_at: the question goes out with it
-WAIT = timedelta(minutes=15)  # past both times with no digest yet: the question goes out alone
-PUSH_BODY = 400  # characters of the digest's greeting in the push
+AGENT = "aide"  # whose Tomorrow chat it is
+TITLE = "Aide · Tomorrow"  # the pushes' title
 
 
 class DayPlanner:
     def __init__(self, store: ExamPlan, plans, agent, push=None, reminders=None,
                  events: Callable[[datetime, datetime], Awaitable[list[dict] | None]] | None = None,
-                 calendar: str | None = None, digest_at: Callable[[], time | None] | None = None):
+                 calendar: str | None = None):
         """`events(start, end)`: the calendar as event_json; `calendar`: where the user's own things go (the default
-        calendar), the study blocks going to the study calendar; `digest_at()`: the evening digest's time, None
-        when it's off."""
+        calendar), the study blocks going to the study calendar."""
         self.store, self.plans, self.agent, self.push = store, plans, agent, push
         self.reminders, self.events, self.calendar = reminders, events, calendar
-        self.digest_at = digest_at
         self.tz: ZoneInfo = store.tz
 
     async def run(self) -> None:
@@ -60,12 +54,12 @@ class DayPlanner:
             await asyncio.sleep(TICK)
 
     def chat(self) -> str:
-        """Secretary's Tomorrow chat (a specialist's, so the router leaves the answer there), made once."""
+        """Aide's Tomorrow chat, made once (again when deleted, or when it was Secretary's, before 2026-11-30)."""
         s = self.store.settings()
         db = self.agent.db
-        if s.get("day_chat") and db.app_conversation(s["day_chat"]) is not None:
+        if s.get("day_chat") and (row := db.app_conversation(s["day_chat"])) is not None and row["agent"] == AGENT:
             return s["day_chat"]
-        row = db.new_app_conversation("secretary")
+        row = db.new_app_conversation(AGENT)
         db.set_conversation_title(row["id"], "Tomorrow")
         s["day_chat"] = row["public_id"]
         self.store._save(s)
@@ -76,17 +70,13 @@ class DayPlanner:
         s[key] = day.isoformat()
         self.store._save(s)
 
-    def _together(self, s: dict, day: date) -> datetime | None:
-        """When the evening digest is due on `day`, if the question goes out with it; else None."""
-        if self.digest_at is None or (d := self.digest_at()) is None:
-            return None
-        at = time.fromisoformat(s["day_plan_at"])
-        digest, asked = datetime.combine(day, d, self.tz), datetime.combine(day, at, self.tz)
-        return digest if abs(digest - asked) <= TOGETHER else None
+    def routes_here(self, conversation: str | None) -> bool:
+        """The Tomorrow chat: Aide answers there itself, with plan_tomorrow (no router pick)."""
+        return conversation is not None and conversation == self.store.settings().get("day_chat")
 
     async def tick(self, now: datetime | None = None) -> str | None:
-        """Asks at day_plan_at (or with the evening digest, `with_digest`), proposes the fallback FALLBACK_AFTER later;
-        each once per evening. Returns what it did."""
+        """Asks at day_plan_at, proposes the fallback FALLBACK_AFTER later; each once per evening. Returns what it
+        did."""
         now = now or utcnow()
         local = now.astimezone(self.tz)
         s = self.store.settings()
@@ -97,16 +87,13 @@ class DayPlanner:
         if local.time() < at:
             return None
         if s.get("day_asked") != tomorrow.isoformat():
-            digest = self._together(s, local.date())
-            if digest is not None and local < max(digest, datetime.combine(local.date(), at, self.tz)) + WAIT:
-                return None  # the evening digest asks, in its own push
             self._mark("day_asked", tomorrow)  # once, whatever happens next
             return "asked" if await self.ask(tomorrow, now) else None
         fallback = min(datetime.combine(local.date(), at, self.tz) + FALLBACK_AFTER,
                        datetime.combine(local.date(), time(23, 55), self.tz))
         if s.get("day_planned") != tomorrow.isoformat() and local >= fallback:
             self._mark("day_planned", tomorrow)
-            plan, _ = await self.propose(tomorrow, [], self.chat(), "secretary", now)
+            plan, _ = await self.propose(tomorrow, [], self.chat(), AGENT, now)
             if plan is None:
                 return None
             text = ("No answer, so here's tomorrow's study around what's in the calendar. Add it, or tell me what "
@@ -117,7 +104,7 @@ class DayPlanner:
             if self.push is not None:  # else it waits unseen in the chat, and nothing is in the calendar
                 study = sum(1 for e in self.plans.card_items(plan) if session_course(e["title"]))
                 try:
-                    await self.push.send_message(self.chat(), "Secretary · Tomorrow", "Tomorrow's plan is ready"
+                    await self.push.send_message(self.chat(), TITLE, "Tomorrow's plan is ready"
                                                  + (f": {study} study block{'s' * (study != 1)}" if study else "")
                                                  + ". Tap Add to put it in your calendar.")
                 except Exception:
@@ -172,31 +159,16 @@ class DayPlanner:
                 for b in blocks) + ".")
         return "\n".join(lines), minutes
 
-    async def with_digest(self, digest: dict, now: datetime | None = None) -> bool:
-        """The evening digest was just made: asks with it when it's due together with the question and hasn't been
-        asked. True when it did (one push for both), False when the digest pushes by itself."""
-        now = now or utcnow()
-        local = now.astimezone(self.tz)
-        s = self.store.settings()
-        if not s["day_plan"] or self.plans is None or self.plans.cal is None:
-            return False
-        tomorrow = local.date() + timedelta(days=1)
-        if s.get("day_asked") == tomorrow.isoformat() or self._together(s, local.date()) is None:
-            return False
-        self._mark("day_asked", tomorrow)
-        return await self.ask(tomorrow, now, digest.get("greeting") or None)
-
-    async def ask(self, day: date, now: datetime, greeting: str | None = None) -> bool:
-        """False (nothing said) when the exam plan has no study for `day`: no evening question about it.
-        `greeting`: the evening digest's, said first and pushed with the question."""
+    async def ask(self, day: date, now: datetime) -> bool:
+        """False (nothing said) when the exam plan has no study for `day`: no evening question about it. The
+        question comes first, in the message and as the push."""
         text, minutes = await self.summary(day, now)
         if not minutes:
             self._mark("day_planned", day)
             return False
-        text += ("\n\nAnything else you have to do tomorrow? Tell me the time, or how long it takes and roughly when, "
-                 "and I'll fit the study around it. Or just say that's all.")
-        if greeting:
-            text = f"{greeting}\n\n{text}"
+        question = f"Anything else tomorrow besides {_hours(minutes)} of study?"
+        text = (f"{question} Tell me the time, or how long it takes and roughly when, and I'll fit the study around "
+                f"it. Or just say that's all.\n\n{text}")
         chat = self.chat()
         note = (f"[Tomorrow's plan ({day:%a %d %b}), asked at {datetime.now(self.tz):%H:%M}. When the user answers, "
                 "call plan_tomorrow with what they have to do tomorrow that isn't already in the calendar (timed "
@@ -204,12 +176,8 @@ class DayPlanner:
                 "call it with no items. If they say to skip tomorrow, don't call it.]")
         await self.agent.post(chat, note, text)
         if self.push is not None:
-            question = f"Anything else tomorrow besides {_hours(minutes)} of study?"
             try:
-                if greeting:  # the evening's one notification: the question on top, the digest under it
-                    await self.push.send_message(chat, f"Tomorrow · {question}", _shorten(greeting, PUSH_BODY))
-                else:
-                    await self.push.send_message(chat, "Secretary · Tomorrow", question)
+                await self.push.send_message(chat, TITLE, question)
             except Exception:
                 log.exception("couldn't push the day plan question")
         return True
@@ -282,15 +250,6 @@ class DayPlanner:
                 pass
 
 
-def _shorten(text: str, most: int) -> str:
-    """At most `most` characters, cut after a sentence when one ends in the second half."""
-    if len(text) <= most:
-        return text
-    cut = text[:most]
-    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
-    return cut[:end + 1] if end > most // 2 else cut[:most - 1].rstrip() + "…"
-
-
 def _local(value: str, day: date, tz: ZoneInfo) -> datetime:
     """'14:30' on `day`, or a full local date-time."""
     value = str(value).strip()
@@ -309,7 +268,7 @@ def dayplan_tools(planner: DayPlanner, where=None) -> list[Tool]:
         d = date.fromisoformat(day) if day else now.astimezone(planner.tz).date() + timedelta(days=1)
         if len(items or []) > MOST_ITEMS:
             raise ValueError(f"at most {MOST_ITEMS} things")
-        conversation, agent = where() if where else (None, "secretary")
+        conversation, agent = where() if where else (None, AGENT)
         plan, left = await planner.propose(d, items or [], conversation, agent, now)
         if plan is None:
             return (f"Nothing to propose for {d:%a %d %b}: no study left in the exam plan and nothing new."

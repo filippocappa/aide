@@ -56,18 +56,20 @@ async def test_it_asks_once_in_the_evening_then_falls_back(tmp_path):
     assert await planner.tick(evening(20, 55)) is None and not agent.posts
     assert await planner.tick(evening(21, 5)) == "asked"
     chat, note, text, cards = agent.posts[0]
-    assert text.startswith(f"Tomorrow, {TOMORROW:%a %d %b}:") and "13:00–13:30 Easy run" in text
+    assert text.startswith("Anything else tomorrow besides ") and "Or just say that's all." in text  # asked first
+    assert f"\n\nTomorrow, {TOMORROW:%a %d %b}:" in text and "13:00–13:30 Easy run" in text
     assert "Call the bank (10:00)" in text and "Study from the exam plan: Macroeconomics" in text
-    assert "Anything else you have to do tomorrow?" in text and "plan_tomorrow" in note and cards is None
-    assert push.sent[0][1] == "Secretary · Tomorrow"
+    assert "plan_tomorrow" in note and cards is None
+    assert push.sent[0][1] == "Aide · Tomorrow" and push.sent[0][2] == text.split("?")[0] + "?"
     row = db.app_conversation(chat)
-    assert row["title"] == "Tomorrow" and row["agent"] == "secretary"
+    assert row["title"] == "Tomorrow" and row["agent"] == "aide"
+    assert planner.routes_here(chat) and not planner.routes_here("c_other") and not planner.routes_here(None)
     assert await planner.tick(evening(21, 30)) is None and len(agent.posts) == 1  # once an evening
     assert await planner.tick(evening(22, 40)) == "fallback"  # no answer in 90 minutes
     _, _, said, cards = agent.posts[1]
     assert said.startswith("No answer") and cards[0]["type"] == "events"
     assert all(session_course(e["title"]) == "Macroeconomics" for e in cards[0]["events"])
-    assert len(push.sent) == 2 and push.sent[1][1] == "Secretary · Tomorrow"
+    assert len(push.sent) == 2 and push.sent[1][1] == "Aide · Tomorrow"
     assert push.sent[1][2].startswith("Tomorrow's plan is ready: ") and "Tap Add" in push.sent[1][2]
     assert await planner.tick(evening(23)) is None and len(agent.posts) == 2 and len(push.sent) == 2
 
@@ -114,34 +116,13 @@ async def test_no_question_without_study_tomorrow(tmp_path):
     assert plan.caps()["day_plan"] is False and plan.update_caps(day_plan_at="21:30")["day_plan_at"] == "21:30"
 
 
-async def test_with_the_evening_digest_its_one_message_and_one_push(tmp_path):
+async def test_secretarys_old_tomorrow_chat_gives_way_to_aides(tmp_path):
     db, study, plan, plans, planner, agent, push = await setup(tmp_path)
-    planner.digest_at = lambda: time(21)
-    assert await planner.tick(evening(21, 5)) is None and not agent.posts  # the digest asks, when it's made
-    greeting = "Tomorrow is light. Leave by 8:50 for the lecture, tram 4."
-    assert await planner.with_digest({"greeting": greeting}, evening(21, 2)) is True
-    chat, note, text, cards = agent.posts[0]
-    assert text.startswith(greeting + "\n\nTomorrow, ") and text.endswith("Or just say that's all.")
-    assert "plan_tomorrow" in note and cards is None
-    assert push.sent == [(chat, push.sent[0][1], greeting)]
-    assert push.sent[0][1].startswith("Tomorrow · Anything else tomorrow besides ") and "of study?" in push.sent[0][1]
-    assert await planner.with_digest({"greeting": greeting}, evening(21, 3)) is False  # once an evening
-    assert await planner.tick(evening(21, 30)) is None and len(agent.posts) == 1
-    assert await planner.tick(evening(22, 40)) == "fallback" and len(push.sent) == 2
-
-
-async def test_the_question_goes_alone_when_the_digest_is_late_or_far(tmp_path):
-    db, study, plan, plans, planner, agent, push = await setup(tmp_path)
-    planner.digest_at = lambda: time(21)
-    assert await planner.tick(evening(21, 10)) is None
-    assert await planner.tick(evening(21, 16)) == "asked" and push.sent[0][1] == "Secretary · Tomorrow"
-    assert await planner.with_digest({"greeting": "Hi."}, evening(21, 20)) is False  # it pushes by itself
-    assert not agent.posts[0][2].startswith("Hi.")
-
-    db, study, plan, plans, planner, agent, push = await setup(tmp_path / "far")
-    planner.digest_at = lambda: time(22)  # an hour apart: each on its own
-    assert await planner.tick(evening(21, 5)) == "asked"
-    assert await planner.with_digest({"greeting": "Hi."}, evening(22)) is False
+    old = db.new_app_conversation("secretary")["public_id"]
+    plan._save(plan.settings() | {"day_chat": old})
+    chat = planner.chat()
+    assert chat != old and db.app_conversation(chat)["agent"] == "aide" and planner.chat() == chat
+    assert planner.routes_here(chat) and not planner.routes_here(old)
 
 
 async def test_a_newer_plan_for_the_day_drops_the_older_card(tmp_path):

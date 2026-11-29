@@ -385,10 +385,9 @@ def main() -> None:
     tools += studyplan_tools(studyplans, study)
     tools += examplan_tools(examplan, study, plans if cal is not None else None,
                             lambda: (agent._conversation, calling_agent.get()))
-    # Evenings: Secretary asks what else tomorrow holds, then proposes the day with the study around it (#84).
+    # Evenings: Aide asks what else tomorrow holds, then proposes the day with the study around it (#84).
     day_planner = DayPlanner(examplan, plans if cal is not None else None, None, push, reminders,
-                             calendar_events if cal else None, settings.default_calendar,
-                             lambda: evening_at(digest))  # with the evening digest: one push for both
+                             calendar_events if cal else None, settings.default_calendar)
     if cal is not None:
         tools += dayplan_tools(day_planner, lambda: (agent._conversation, calling_agent.get()))
 
@@ -423,6 +422,7 @@ def main() -> None:
     agent.voice_quiz = VoiceQuiz(quizzes, study)  # "B" by voice in a quiz: marked with no model call
     if settings.router_model:  # a message to Aide goes straight to the specialist when it's clear whose it is (#59)
         agent.router = Router(client, settings.router_model, db.conn, key=settings.openrouter_api_key)
+        agent.unrouted = day_planner.routes_here  # the Tomorrow chat's answer is Aide's own
     agent.short_chat = lambda conversation: conversation == food.chat()  # the Food log reads its last few meals
     # Coach sees today's food against the day's targets on every message: a run uploaded after the last meal was
     # logged raises them, and an old tool result in the chat would still say the lower ones.
@@ -449,7 +449,6 @@ def main() -> None:
     digest.bedtime = bedtime
     digest.nudges = nudges
     digest.drafts = drafts if gmail else None
-    digest.evening_hook = day_planner.with_digest
 
     if not whisper_available():
         log.warning("faster-whisper not installed (uv sync --extra whisper): lecture recordings not accepted")

@@ -49,8 +49,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `reminders.py`: reminders store and the sync rules. `scheduler.py`: background jobs (a push for reminders not yet on the phone).
 - `push.py`: APNs sender and the devices table (off without `APNS_*` in `.env`; then nothing is pushed). Every alert
   is kept 90 days in `pushes`: "how many notifications" means `ssh cappa 'cd ~/Developer/aide && uv run --no-sync
-  python -m aide.push 1'` (the last 24 hours). The evening is one notification: the evening digest and tomorrow's plan
-  question go out together (`dayplan.py`), and never miss twice says nothing of its own while the digest is on.
+  python -m aide.push 1'` (the last 24 hours). The evening is two notifications at 21:00: the evening digest and
+  tomorrow's plan question, each its own (together, the question went unseen: 2026-11-30), and never miss twice says
+  nothing of its own while the digest is on.
 - `photos.py`: photos for chat and food, files in `data/photos/` (backed up once each). `food.py`: meals and food goals (a food day runs 04:00 to 04:00: a snack after midnight is the day before's).
   `foods.py`: saved foods per 100 g with the usual portion, which meals are added up from (`tools/nutrition.py`: Open Food Facts).
 - `health.py`: Apple Health days, "usual" numbers, sleep and recovery. `wake.py`: the wake-up briefing.
@@ -107,8 +108,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `examplan.py`: the exam plan (#68): the hours each course's next exam still needs (learn, practise, mocks, review,
   less what's known; at most the credits' own study: 25 h a CFU from Esse3 less the lectures in UniTo's timetable)
   against the free days before it, under a daily cap; no model call. Professor's `study_plan`.
-- `dayplan.py` (#84): tomorrow's plan the evening before: at `day_plan_at` (21:00) Secretary asks in its Tomorrow
-  chat what else the day holds; `plan_tomorrow` places those things, the exam plan's review sessions around them
+- `dayplan.py` (#84): tomorrow's plan the evening before: at `day_plan_at` (21:00) Aide asks in its Tomorrow
+  chat what else the day holds (the question first, in the push too; the router leaves that chat to Aide); `plan_tomorrow` places those things, the exam plan's review sessions around them
   (`ExamPlan.week(days=1, busy=…)`), one card to Add; no answer in 90 min: the study around the calendar alone.
 - `studynow.py`: Study now, one ~25-min round for the nearest exam (what's due, then the exam plan's next lesson,
   practice, mock or review, a recall after a lesson), no model call; it and finishing a lesson write two lessons ahead.
