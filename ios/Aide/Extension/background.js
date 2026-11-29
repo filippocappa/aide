@@ -1,0 +1,211 @@
+// Aide's browser extension (Mac/MacExtension.swift): stops the pages Aide's Screen Time holds before they load,
+// and shows blocked.html instead. The rules come from Aide on the Mac: Chrome, Arc and Brave through a native
+// messaging port to Aide Guard (kept open: it beats for the browser while it's open), Safari through the app
+// extension's handler (a message each time). Matching is MacSites's (ScreenTime/SiteRule.swift), the same here.
+(() => {
+  const api = globalThis.browser ?? globalThis.chrome;
+  const VERSION = api.runtime.getManifest().version;
+  const HOST = "app.aide.guard";
+  // Safari has no native messaging port: it answers one message at a time.
+  const SAFARI = typeof api.runtime.connectNative !== "function" || /^safari-web-extension:/.test(api.runtime.getURL(""));
+  const BLOCKED = api.runtime.getURL("blocked.html");
+
+  let rules = { holds: [] };
+  let port = null;
+  let loaded = null;
+
+  // MARK: Matching (MacSites)
+
+  /** A page as host and path: "youtube.com" and "/shorts/abc" (lowercase, no www., no query), or null. */
+  function pageOf(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    let host = u.hostname.toLowerCase();
+    for (const prefix of ["www.", "m.", "mobile."]) if (host.startsWith(prefix)) host = host.slice(prefix.length);
+    if (!host.includes(".")) return null;
+    let path = u.pathname || "/";
+    try { path = decodeURIComponent(path); } catch {}
+    return pattern(host + path);
+  }
+
+  /** "youtube.com", "youtube.com/shorts", "youtube.com/" as a host and a path (null: the whole site). */
+  function pattern(text) {
+    text = String(text).toLowerCase();
+    const slash = text.indexOf("/");
+    const host = slash < 0 ? text : text.slice(0, slash);
+    if (!host) return null;
+    let path = slash < 0 ? null : text.slice(slash);
+    if (path && path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+    return { host, path };
+  }
+
+  function takes(p, page) {
+    if (!p || !(page.host === p.host || page.host.endsWith("." + p.host))) return false;
+    if (p.path === null) return true;
+    if (page.path === null) return false;
+    if (p.path === "/") return page.path === "/";
+    return page.path === p.path || page.path.startsWith(p.path + "/");
+  }
+
+  /** The hold that stops this page (the one that ends last) and the site it names, or null. */
+  function blockedBy(url) {
+    const page = pageOf(url);
+    if (!page) return null;
+    const now = Date.now();
+    let found = null;
+    for (const hold of rules.holds || []) {
+      if (hold.until != null && hold.until <= now) continue;
+      const site = (hold.block || []).find((s) => takes(pattern(s), page));
+      if (!site || (hold.allow || []).some((s) => takes(pattern(s), page))) continue;
+      if (!found || (hold.until ?? Infinity) > (found.hold.until ?? Infinity)) found = { hold, site };
+    }
+    return found;
+  }
+
+  // MARK: Rules from Aide
+
+  async function load() {
+    try {
+      const got = await api.storage.local.get("rules");
+      if (got && got.rules) rules = got.rules;
+    } catch {}
+  }
+
+  function setRules(next) {
+    rules = next && Array.isArray(next.holds) ? next : { holds: [] };
+    api.storage.local.set({ rules, at: Date.now() }).catch(() => {});
+    updateNetRules();
+    sweep();
+  }
+
+  async function incognito() {
+    try { return await api.extension.isAllowedIncognitoAccess(); } catch { return undefined; }
+  }
+
+  async function message(type, extra = {}) {
+    const body = { type, version: VERSION, incognito: await incognito(), ...extra };
+    if (SAFARI) {
+      try {
+        const reply = await api.runtime.sendNativeMessage(HOST, body);
+        if (reply && reply.type === "rules") setRules(reply.rules);
+      } catch {}
+      return;
+    }
+    if (!port) connect();
+    try { port && port.postMessage(body); } catch { port = null; }
+  }
+
+  function connect() {
+    if (SAFARI || port) return;
+    try {
+      port = api.runtime.connectNative(HOST);
+    } catch {
+      port = null;
+      return;
+    }
+    port.onMessage.addListener((m) => { if (m && m.type === "rules") setRules(m.rules); });
+    port.onDisconnect.addListener(() => {
+      port = null;
+      setTimeout(() => message("hello"), 5000);
+    });
+    incognito().then((allowed) => {
+      try { port && port.postMessage({ type: "hello", version: VERSION, incognito: allowed }); } catch {}
+    });
+  }
+
+  // MARK: Stopping pages
+
+  const lastTried = new Map();
+
+  function blockURL(url) { return BLOCKED + "#" + url; }
+
+  function stop(tabId, url) {
+    if (!blockedBy(url)) return false;
+    api.tabs.update(tabId, { url: blockURL(url) }).catch(() => {});
+    const now = Date.now();
+    if ((lastTried.get(url) || 0) < now - 2000) {
+      lastTried.set(url, now);
+      message("tried", { url });
+    }
+    return true;
+  }
+
+  /** Every open tab showing a page that's held now. */
+  async function sweep() {
+    try {
+      for (const tab of await api.tabs.query({})) if (tab.url && tab.id != null) stop(tab.id, tab.url);
+    } catch {}
+  }
+
+  /** The held sites as network rules, so a page never starts loading. Only for holds with no allow under that site
+   * (an exception needs the page's path: the navigation listeners do those). */
+  async function updateNetRules() {
+    if (!api.declarativeNetRequest) return;
+    const now = Date.now();
+    const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const add = [];
+    for (const hold of rules.holds || []) {
+      if (hold.until != null && hold.until <= now) continue;
+      for (const site of hold.block || []) {
+        const p = pattern(site);
+        if (!p) continue;
+        const excepted = (hold.allow || []).some((a) => {
+          const q = pattern(a);
+          return q && (q.host === p.host || q.host.endsWith("." + p.host) || p.host.endsWith("." + q.host));
+        });
+        if (excepted) continue;
+        const tail = p.path === null ? "(:[0-9]+)?([/?#]|$)"
+          : p.path === "/" ? "(:[0-9]+)?/?([?#]|$)"
+          : "(:[0-9]+)?" + escape(p.path) + "([/?#]|$)";
+        add.push({
+          id: add.length + 1,
+          priority: 1,
+          action: { type: "redirect", redirect: { regexSubstitution: BLOCKED + "#\\0" } },
+          condition: {
+            regexFilter: "^https?://([^/?#]*\\.)?" + escape(p.host) + tail,
+            isUrlFilterCaseSensitive: false,
+            resourceTypes: ["main_frame"],
+          },
+        });
+      }
+    }
+    try {
+      const old = await api.declarativeNetRequest.getDynamicRules();
+      await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: add.slice(0, 900) });
+    } catch {}
+  }
+
+  // Each where the browser has it (Safari lacks some): a site that changes page without loading one (YouTube
+  // opening a Short) comes as a history change, or as the tab's new address.
+  const navigation = (event) => event?.addListener((d) => { if (d.frameId === 0) stop(d.tabId, d.url); });
+  navigation(api.webNavigation?.onBeforeNavigate);
+  navigation(api.webNavigation?.onHistoryStateUpdated);
+  navigation(api.webNavigation?.onCommitted);
+  api.tabs.onUpdated.addListener((tabId, change) => { if (change.url) stop(tabId, change.url); });
+
+  // The block page asks whether its page is still held, and to close its tab.
+  api.runtime.onMessage.addListener((m, sender, reply) => {
+    if (m && m.type === "check") {
+      (loaded || Promise.resolve()).then(() => {
+        const found = blockedBy(m.url);
+        reply(found ? { blocked: true, site: found.site, ...found.hold } : { blocked: false });
+      });
+      return true;
+    }
+    if (m && m.type === "close" && sender.tab && sender.tab.id != null) api.tabs.remove(sender.tab.id).catch(() => {});
+    if (m && m.type === "refresh") message("beat");
+    return false;
+  });
+
+  // Woken at least every half minute (Safari: every minute): Aide hears it's here, Safari gets the rules again.
+  api.alarms.create("beat", { periodInMinutes: 0.5 });
+  api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === "beat") message(port ? "beat" : "hello"); });
+  api.runtime.onStartup.addListener(() => message("hello"));
+  api.runtime.onInstalled.addListener(() => message("hello"));
+
+  loaded = load().then(() => {
+    updateNetRules();
+    message("hello");
+  });
+})();

@@ -258,10 +258,15 @@ targets:
       - Shared/MealIntents.swift
       - ScreenTime/ScreenLock.swift
       - ScreenTime/LockClock.swift
+      - ScreenTime/SiteRule.swift
       - Usage/UsageMath.swift
       - Usage/UsageReportView.swift
     dependencies:
       - package: SwiftMath
+      # Aide's browser extension in Safari (Mac/MacExtension.swift): Safari takes it from the app.
+      - target: AideSafari
+        embed: true
+        codeSign: true
       # Aide Guard (Mac/MacGuard.swift): Screen Time with or without the app, a LaunchAgent inside Aide.app.
       - target: AideGuard
         embed: true
@@ -327,9 +332,12 @@ targets:
       - Mac/MacBrowser.swift
       - Mac/MacUsage.swift
       - Mac/MacNudges.swift
+      - Mac/MacExtension.swift
+      - Mac/ExtensionFiles.swift
       - Mac/iOSCompat.swift
       - ScreenTime/ScreenLock.swift
       - ScreenTime/LockClock.swift
+      - ScreenTime/SiteRule.swift
       - Usage/UsageMath.swift
       - Aide/Networking/APIClient.swift
       - Aide/Models/Models.swift
@@ -338,6 +346,10 @@ targets:
       - Aide/Support/Theme.swift
       - Aide/Support/Figure.swift
       - Aide/Views/LivePebble.swift
+      # The browser extension, which the Guard copies where Chrome loads it from (MacExtension.install).
+      - path: Extension
+        type: folder
+        buildPhase: resources
     info:
       path: Guard/Info.plist
       properties:
@@ -354,6 +366,31 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) AIDE_GUARD
+  AideSafari:
+    # Aide's browser extension in Safari (Extension/, the same files Chrome loads), and its handler.
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - SafariExtension
+      - Mac/ExtensionFiles.swift
+      - path: Extension
+        buildPhase: resources
+    info:
+      path: SafariExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Aide Screen Time
+        NSHumanReadableDescription: Keeps the websites Aide's locks, limits and rations hold closed.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(AIDE_BUNDLE_ID).mac.safari
+        PRODUCT_NAME: AideSafari
+        CODE_SIGN_ENTITLEMENTS: SafariExtension/AideSafari.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
   AideTests:
     type: bundle.unit-test
     platform: iOS

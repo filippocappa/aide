@@ -39,19 +39,7 @@ enum MacBrowser {
     }
 
     /// The site of an address: its host without "www." or "m.", for web pages only.
-    nonisolated static func site(of url: URL) -> String? {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              var host = url.host()?.lowercased() else { return nil }
-        for prefix in ["www.", "m.", "mobile."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
-        return host.contains(".") ? host : nil
-    }
-
-    /// A site as typed ("YouTube.com", "https://www.youtube.com/watch…"), or nil.
-    nonisolated static func site(typed: String) -> String? {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !text.isEmpty, !text.contains(" ") else { return nil }
-        return URL(string: text.contains("://") ? text : "https://\(text)").flatMap(site(of:))
-    }
+    nonisolated static func site(of url: URL) -> String? { MacSites.host(of: url) }
 
     // MARK: Asking the browser
 
@@ -130,25 +118,5 @@ private final class Scripts: @unchecked Sendable {
         let result = script.executeAndReturnError(&error)
         guard error == nil else { return nil }
         return result.stringValue
-    }
-}
-
-/// Sites in a lock's or a limit's list, kept beside the apps' bundle IDs as "site:youtube.com".
-enum MacSites {
-    static let prefix = "site:"
-
-    static func entry(_ site: String) -> String { prefix + site }
-
-    static func site(of entry: String) -> String? {
-        entry.hasPrefix(prefix) ? String(entry.dropFirst(prefix.count)) : nil
-    }
-
-    /// The list covers this app, or this site ("site:music.youtube.com" under "site:youtube.com").
-    static func covers(_ entries: Set<String>, _ id: String) -> Bool {
-        if entries.contains(id) { return true }
-        guard let host = site(of: id) else { return false }
-        return entries.contains { entry in
-            site(of: entry).map { host == $0 || host.hasSuffix(".\($0)") } == true
-        }
     }
 }

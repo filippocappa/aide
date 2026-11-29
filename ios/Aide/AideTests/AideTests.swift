@@ -1755,6 +1755,44 @@ final class ScreenTimeTests: XCTestCase {
         // A plain schedule seen as pieces: Bedtime every night is 14 of them.
         XCTAssertTrue(LockWeek.covers([LockWindow(day: 2, start: "00:00", end: "07:00")], day: 2, minute: 6 * 60 + 59))
     }
+
+    /// Sites, parts of sites and exceptions in a list (ScreenTime/SiteRule.swift; Extension/background.js reads them
+    /// the same way).
+    func testSitesPartsAndExceptions() {
+        func page(_ url: String) -> String { MacSites.entry(for: URL(string: url)!)! }
+        XCTAssertEqual(page("https://www.YouTube.com/Shorts/abc?x=1"), "site:youtube.com/Shorts/abc")
+        XCTAssertEqual(page("https://m.youtube.com"), "site:youtube.com/")
+        XCTAssertNil(MacSites.entry(for: URL(string: "chrome-extension://abc/blocked.html")!))
+
+        let whole: Set = ["site:youtube.com"]
+        XCTAssertTrue(MacSites.covers(whole, page("https://music.youtube.com/watch?v=1")))
+        XCTAssertTrue(MacSites.covers(whole, "site:youtube.com"))
+        XCTAssertFalse(MacSites.covers(whole, page("https://notyoutube.com/")))
+
+        let shorts: Set = ["site:youtube.com/shorts"]
+        XCTAssertTrue(MacSites.covers(shorts, page("https://youtube.com/shorts/abc")))
+        XCTAssertTrue(MacSites.covers(shorts, page("https://youtube.com/shorts")))
+        XCTAssertFalse(MacSites.covers(shorts, page("https://youtube.com/shortsfoo")))
+        XCTAssertFalse(MacSites.covers(shorts, page("https://youtube.com/watch?v=1")))
+        XCTAssertFalse(MacSites.covers(shorts, "site:youtube.com"), "the usage's site alone isn't a part")
+
+        let home: Set = ["site:youtube.com/"]
+        XCTAssertTrue(MacSites.covers(home, page("https://www.youtube.com/?feature=x")))
+        XCTAssertFalse(MacSites.covers(home, page("https://www.youtube.com/watch?v=1")))
+
+        let excepted: Set = ["site:youtube.com", "allow:youtube.com/watch", "allow:youtube.com/@mkbhd"]
+        XCTAssertFalse(MacSites.covers(excepted, page("https://youtube.com/watch?v=1")))
+        XCTAssertFalse(MacSites.covers(excepted, page("https://youtube.com/@MKBHD/videos")))
+        XCTAssertTrue(MacSites.covers(excepted, page("https://youtube.com/shorts/1")))
+        XCTAssertTrue(MacSites.covers(excepted, page("https://youtube.com/")))
+        XCTAssertTrue(MacSites.covers(excepted, "com.apple.Safari") == false)
+
+        XCTAssertEqual(MacSites.site(typed: "YouTube.com/Shorts/"), "youtube.com/shorts")
+        XCTAssertEqual(MacSites.site(typed: "https://www.youtube.com/"), "youtube.com/")
+        XCTAssertEqual(MacSites.site(typed: "youtube.com"), "youtube.com")
+        XCTAssertNil(MacSites.site(typed: "you tube"))
+        XCTAssertEqual(MacSites.name("youtube.com/"), "youtube.com home page")
+    }
 }
 
 final class ErrandTests: XCTestCase {

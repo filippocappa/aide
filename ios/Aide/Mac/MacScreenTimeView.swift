@@ -249,6 +249,7 @@ struct MacScreenTimeView: View {
                  + "its own pick of each. For Work Focus: System Settings → Focus → Work → Add Filter → Aide, and "
                  + "choose a list" + (screenTime.list(screenTime.focusFilterList).map { " (now: \($0.name))" } ?? "") + ".")
         }
+        MacExtensionSection()
     }
 
     static func length(_ minutes: Int) -> String {
@@ -269,6 +270,7 @@ private struct AppList: View {
     var sites = true
     let set: (Set<String>) -> Void
     @State private var site = ""
+    @State private var allow = ""
 
     var body: some View {
         ForEach(MacApp.sorted(apps)) { app in
@@ -288,26 +290,37 @@ private struct AppList: View {
         }
         Button { pick() } label: { Label("Add Apps…", systemImage: "plus") }
             .disabled(locked)
-        if sites { siteRow }
+        if sites {
+            webRow("globe", text: $site, prompt: "Add a website: youtube.com, or a part: youtube.com/shorts") {
+                MacSites.entry($0)
+            }
+            // An exception inside a site on the list: youtube.com/watch while youtube.com is.
+            if apps.contains(where: { MacSites.site(of: $0) != nil }) {
+                webRow("checkmark.circle", text: $allow, prompt: "Keep a part open: youtube.com/watch") {
+                    MacSites.allowPrefix + $0
+                }
+            }
+        }
     }
 
-    private var siteRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "globe").foregroundStyle(.secondary).frame(width: 22)
-            TextField("Add a website", text: $site, prompt: Text("Add a website, like youtube.com"))
+    /// A website typed in: the whole site, a part of it (youtube.com/shorts), or its home page (youtube.com/).
+    private func webRow(_ symbol: String, text: Binding<String>, prompt: String,
+                        entry: @escaping (String) -> String) -> some View {
+        let add = {
+            guard let found = MacSites.site(typed: text.wrappedValue) else { return }
+            set(apps.union([entry(found)]))
+            text.wrappedValue = ""
+        }
+        return HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
+            TextField(prompt, text: text, prompt: Text(prompt))
                 .textFieldStyle(.plain)
-                .onSubmit(addSite)
-            if MacBrowser.site(typed: site) != nil {
-                Button("Add", action: addSite)
+                .onSubmit(add)
+            if MacSites.site(typed: text.wrappedValue) != nil {
+                Button("Add", action: add)
             }
         }
         .disabled(locked)
-    }
-
-    private func addSite() {
-        guard let found = MacBrowser.site(typed: site) else { return }
-        set(apps.union([MacSites.entry(found)]))
-        site = ""
     }
 
     private func pick() {
@@ -334,8 +347,11 @@ private struct MacApp: Identifiable {
     init(_ id: String) {
         self.id = id
         if let site = MacSites.site(of: id) {
-            name = site
+            name = MacSites.name(site)
             icon = NSImage(systemSymbolName: "globe", accessibilityDescription: site) ?? NSImage()
+        } else if let site = MacSites.allowed(of: id) {
+            name = "Open: " + MacSites.name(site)
+            icon = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: site) ?? NSImage()
         } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
             name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
             icon = NSWorkspace.shared.icon(forFile: url.path)

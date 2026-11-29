@@ -2843,6 +2843,12 @@ entries, which aren't secret, so an agent or another Mac can fill them); the pho
 on each device: only the list's own apps there, so on a device that hasn't picked the list yet (or a Mac list with no
 `mac` entries) it locks and counts nothing.
 
+Websites in `mac` (since 2026-11-29; plain strings to the server, read by the Mac and its browser extension,
+`ScreenTime/SiteRule.swift`): `"site:youtube.com"` the whole site and its subdomains, `"site:youtube.com/shorts"`
+only the pages under that path, `"site:youtube.com/"` only the home page, and `"allow:youtube.com/watch"` a part kept
+open while that same list covers the site (another list covering it still holds it). Older Macs read only the
+whole-site entries: a path entry is a site they never see, an allow is ignored.
+
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/locks` | | carries `"lists": [{"id": 1, "name": "Work", "mac": ["com.valvesoftware.steam", "site:youtube.com"]}]` |

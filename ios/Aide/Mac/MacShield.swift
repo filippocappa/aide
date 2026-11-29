@@ -24,6 +24,13 @@ final class MacShield {
     private var lastTry: (bundleID: String, at: Date)?
     private var observers: [NSObjectProtocol] = []
     private var changes: AnyCancellable?
+    /// Every 2 s: the rules for the browser extension, the pages it stopped, the browsers without it.
+    private var extensionTimer: Timer?
+    /// The last page each browser's extension stopped that Pebble has said why for (seconds since 1970).
+    private var seenTries: [String: Double] = [:]
+    private let started = Date().timeIntervalSince1970
+    /// Browsers being closed for want of the extension: once each.
+    private var closingBrowsers: Set<pid_t> = []
 
     init(screenTime: ScreenTimeService) {
         self.screenTime = screenTime
@@ -41,6 +48,12 @@ final class MacShield {
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.check() }
         MacUsage.shared.onTabs = { [weak self] tabs in self?.saw(tabs) }
+        MacExtension.install()
+        let timer = Timer(timeInterval: 2, repeats: true) { _ in
+            Task { @MainActor [weak self] in self?.followExtension() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        extensionTimer = timer
         check()
     }
 
@@ -51,13 +64,16 @@ final class MacShield {
         observers = []
         changes = nil
         MacUsage.shared.onTabs = nil
+        extensionTimer?.invalidate()
+        extensionTimer = nil
         nudge.close()
     }
 
     /// The browsers' tabs at a tick: close one showing a site that's covered, and say so above its browser.
     private func saw(_ tabs: [MacBrowser.Tab]) {
         for tab in tabs {
-            let entry = MacSites.entry(tab.site)
+            // The page, for lists that name parts of a site (youtube.com/shorts); the extension usually got there first.
+            let entry = MacSites.entry(for: tab.url) ?? MacSites.entry(tab.site)
             guard let hold = screenTime.covering(entry) else {
                 screenTime.rationInUse(entry) // a ration's open goes on while its site is used
                 continue
@@ -70,6 +86,60 @@ final class MacShield {
             lastTry = (entry, Date())
             nudge.show(app: tab.site, bundleID: entry, hold: hold, above: icon)
         }
+    }
+
+    // MARK: The browser extension (MacExtension)
+
+    private func followExtension() {
+        let holds = screenTime.siteHolds()
+        ExtensionFiles.write(ExtensionFiles.Rules(holds: holds.map { Self.rule($0.hold, $0.entries) }))
+        let beats = ExtensionFiles.readBeats()
+        let now = Date().timeIntervalSince1970
+
+        // A page the extension stopped: Pebble says why, above its browser.
+        for (browser, beat) in beats {
+            guard let at = beat.triedAt, at > (seenTries[browser] ?? started) else { continue }
+            seenTries[browser] = at
+            guard now - at < 10, let url = beat.tried.flatMap(URL.init(string:)), let entry = MacSites.entry(for: url),
+                  let hold = screenTime.covering(entry) else { continue }
+            if let lastTry, lastTry.bundleID == entry, Date().timeIntervalSince(lastTry.at) < 1.5 { continue }
+            lastTry = (entry, Date())
+            let site = holds.lazy.compactMap { held in
+                held.entries.compactMap(MacSites.site(of:)).first { MacSites.covers([MacSites.entry($0)], entry) }
+            }.first
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: browser).first
+            nudge.show(app: site.map(MacSites.name) ?? url.host() ?? "This site", bundleID: entry, hold: hold,
+                       above: app.flatMap(DockIcon.top(of:)))
+        }
+
+        // No way around it: while websites are held, a browser without the extension closes.
+        closingBrowsers = closingBrowsers.filter { pid in NSRunningApplication(processIdentifier: pid)?.isTerminated == false }
+        guard !MacExtension.settingUp, let strongest = holds.max(by: { $0.hold.until < $1.hold.until }),
+              let entry = strongest.entries.filter({ MacSites.site(of: $0) != nil }).sorted().first else { return }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isTerminated {
+            guard let id = app.bundleIdentifier, MacExtension.isBrowser(id),
+                  !closingBrowsers.contains(app.processIdentifier) else { continue }
+            let state = MacExtension.state(of: app, beats: beats)
+            guard state != .fine, state != .starting else { continue }
+            let name = app.localizedName ?? "This browser"
+            NSLog("Aide: closing \(id), \(state) while \(strongest.hold.title) holds websites")
+            closingBrowsers.insert(app.processIdentifier)
+            let icon = DockIcon.top(of: app)
+            app.terminate()
+            // A browser asking about its tabs: closed anyway after a few seconds (it opens them again next time).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if !app.isTerminated { app.forceTerminate() } }
+            nudge.show(app: name, bundleID: entry, hold: strongest.hold, above: icon,
+                       note: MacExtension.note(state, browser: name))
+        }
+    }
+
+    /// A hold as the extension reads it.
+    private static func rule(_ hold: MacHold, _ entries: Set<String>) -> ExtensionFiles.Hold {
+        let kind = hold.lock != nil ? "lock" : hold.limit != nil ? "limit" : hold.list != nil ? "focus" : "ration"
+        return ExtensionFiles.Hold(
+            title: hold.title, until: hold.until == .distantFuture ? nil : hold.until.timeIntervalSince1970 * 1000,
+            strict: hold.isStrict, kind: kind, block: entries.compactMap(MacSites.site(of:)).sorted(),
+            allow: entries.compactMap(MacSites.allowed(of:)).sorted())
     }
 
     private static let me = ProcessInfo.processInfo.processIdentifier
@@ -211,6 +281,8 @@ enum DockIcon {
 private final class LockNudgeModel: ObservableObject {
     @Published var appName = ""
     @Published var bundleID: String?
+    /// A line of its own under the headline (a browser closed for want of the extension), else the hold's.
+    @Published var note: String?
     @Published var hold: MacHold?
     @Published var shown = false
     @Published var expanded = false
@@ -259,9 +331,10 @@ private final class LockNudge {
     /// The app being opened anyway: brought back once its lock is gone.
     var opening: String? { model.expanded ? model.bundleID : model.rationOpening }
 
-    func show(app: String, bundleID: String, hold: MacHold, above icon: NSPoint?) {
+    func show(app: String, bundleID: String, hold: MacHold, above icon: NSPoint?, note: String? = nil) {
         if model.bundleID != bundleID { model.expanded = false; model.typing = false }
         model.appName = app
+        model.note = note
         model.bundleID = bundleID
         model.hold = hold
         model.happy = false
@@ -495,6 +568,7 @@ private struct LockNudgeView: View {
     private var detail: String? {
         guard let hold, !model.happy else { return nil }
         if noPasses { return "No emergency passes left this month" }
+        if let note = model.note { return note }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
         if let ration = hold.ration, let left = opensLeft {
             return left == 0 ? "\(ration.summary): they come back at midnight"

@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Aide Screen Time",
+  "short_name": "Aide",
+  "version": "1.0",
+  "description": "Keeps the websites Aide's locks, limits and rations hold closed, and the parts of a site they name.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAte57l1rTvzokGGzlcRsRv2L9q4RkCS6QqoeVqDl95Ew5T49hnl/dunN7gpspv52kc6gzQSuJJrdeKCHE61wu/JhSr1mw3DfPYXqPnajCXVsBjNuCAwzdoE9kVpAHlXTwkjMoKbfJthULouYyq2pp+LCWnH/oAW2heKVLP2ZVN2yVaPeELzMZzEeQHH+WcUJRA+FxgmKYUv6k3urXxkGGIsVfTQZCKiMnYcYalmJwgiGQKPYnYs75LFdSGsRcLhEveZu4mnQbahG3jR4k99kQO/0RBu5h1rbu8h/MqS7g+x8uARywr5nV1Uer34JME7whXlB1lM6cOZqyw8RJnQT2CwIDAQAB",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "tabs",
+    "webNavigation",
+    "storage",
+    "alarms",
+    "nativeMessaging",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "incognito": "spanning",
+  "web_accessible_resources": [
+    {
+      "resources": ["blocked.html", "blocked.css", "blocked.js"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

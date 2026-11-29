@@ -1,0 +1,119 @@
+:root {
+  --ground: #ECE5D8;
+  --ink: #34413F;
+  --soft: rgba(52, 65, 63, 0.62);
+  --faint: rgba(52, 65, 63, 0.4);
+  --button: #34413F;
+  --button-ink: #ECE5D8;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1C2221;
+    --ink: #ECE5D8;
+    --soft: rgba(236, 229, 216, 0.66);
+    --faint: rgba(236, 229, 216, 0.4);
+    --button: #ECE5D8;
+    --button-ink: #34413F;
+    color-scheme: dark;
+  }
+  .pebble { fill: #94ADA8; }
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 15px/1.45 ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+main {
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+}
+
+.pebble {
+  width: 120px;
+  height: 120px;
+  fill: var(--ink);
+  animation: breathe 4.5s ease-in-out infinite;
+  transform-origin: 50% 80%;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.03, 0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pebble { animation: none; }
+}
+
+h1 {
+  margin: 18px 0 4px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 0;
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.hint {
+  margin: 18px 0 0;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.actions {
+  margin-top: 22px;
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 20px;
+  background: var(--button);
+  color: var(--button-ink);
+  cursor: pointer;
+}
+
+button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.quiet {
+  color: var(--soft);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.quiet:hover { color: var(--ink); }
+
+.page {
+  margin: 28px 0 0;
+  color: var(--faint);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

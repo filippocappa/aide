@@ -161,6 +161,24 @@ final class ScreenTimeService: ObservableObject {
             .map { MacHold(ration: $0, until: Calendar.current.startOfDay(for: midnight)) }
     }
 
+    /// What holds websites now, each with its list (sites and allows), for Aide's browser extension and the browsers
+    /// it closes (`MacExtension`). A focus round never holds a website.
+    func siteHolds(_ now: Date = Date()) -> [(hold: MacHold, entries: Set<String>)] {
+        let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86400 + 3600))
+        var out: [(hold: MacHold, entries: Set<String>)] = []
+        for lock in locks where lock.focus == nil {
+            if let until = LockClock.until(lock, at: now) { out.append((MacHold(lock: lock, until: until), apps(for: lock))) }
+        }
+        for limit in limits where heldLimits.contains(limit.id) {
+            out.append((MacHold(limit: limit, until: midnight), apps(for: limit)))
+        }
+        if let list = list(focusFilterList) { out.append((MacHold(list: list, until: .distantFuture), Set(list.mac))) }
+        for ration in rations where rationHolds(ration, now) {
+            out.append((MacHold(ration: ration, until: midnight), apps(for: ration)))
+        }
+        return out.filter { $0.entries.contains { MacSites.site(of: $0) != nil } }
+    }
+
     // MARK: Rations (docs/API.md, "Rations")
 
     func rationHolds(_ ration: ScreenRation, _ now: Date = Date()) -> Bool {

@@ -288,6 +288,21 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   in the shared view). Locks and limits take sites beside apps ("site:youtube.com" in the same sets, `MacSites.covers`
   matches subdomains), counted in any browser in front or playing on the side; when one holds `MacShield` closes the
   tab (not the browser) at the next tick and Open anyway opens it again.
+  Parts of sites and the browser extension (2026-11-29, `ScreenTime/SiteRule.swift`, `Mac/MacExtension.swift`,
+  `Extension/`): a list takes "site:youtube.com/shorts" (a path), "site:youtube.com/" (the home page) and
+  "allow:youtube.com/watch" (an exception, that list's only). One MV3 extension for Chrome, Arc, Brave and Safari stops
+  a held page before it loads (network rules where no allow is under the site, else the navigation and history
+  events) and shows `blocked.html`, which goes back by itself once the page is free (Pebble's Open anyway, the hold's
+  end). `MacShield` writes `rules.json` every 2 s and reads each browser's beat in
+  ~/Library/Application Support/Aide/extension/ (`ExtensionFiles`): Chromium reaches them through Aide Guard's own
+  binary as its native messaging host (`MacExtension.runHost`, `Guard/main.swift`; the host manifest written into
+  each browser's folder, the unpacked extension copied to ~/Library/Application Support/Aide/Browser extension, a
+  fixed ID from the manifest's `key`), Safari through the `AideSafari` app extension (sandboxed, that one folder
+  opened). A page it stopped makes Pebble say why on the Mac. No way around it: while any hold has websites, a
+  browser without the extension beating (or kept out of private windows) and Firefox and the like are quit, with
+  Pebble saying why (not in the first hour after the folder first appears: time to set it up). Settings → This Mac →
+  Screen Time → Browser extension shows each browser and how to turn it on. The extension's test:
+  `node ios/Aide/ExtensionTests/background.test.js`.
 - Course folders (#73, `Mac/MacCourseFolders.swift`, Settings → This Mac → Course folders): each subfolder of the
   chosen folder is a course (guessed by name, or chosen); its PDFs go up once (`POST /v1/files?from=folder`, by SHA-256),
   the course's Moodle files come down into `<course>/slides/`, `exercises/`, `exams/`, `infos/` or `readings/`
