@@ -549,6 +549,8 @@ class TransitAlertPatch(BaseModel):
 class LockIn(BaseModel):
     title: str
     minutes: int | None = None  # a one-off from now; else a schedule
+    until: datetime | None = None  # a one-off from now to then (instead of minutes)
+    sealed: bool = False  # a one-off no pass ends (strict too)
     start: str | None = None  # HH:MM local
     end: str | None = None
     days: list[int] = []
@@ -3354,9 +3356,12 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.post("/v1/locks", dependencies=[Depends(auth)])
     async def create_lock(body: LockIn):
-        if body.minutes is not None:
-            return locks.as_json(locks.lock_for(body.title, minutes=body.minutes, strict=body.strict,
-                                                list_id=body.list_id))
+        if body.minutes is not None or body.until is not None:
+            until = body.until
+            if until is not None and until.tzinfo is None:
+                until = until.replace(tzinfo=locks.tz)
+            return locks.as_json(locks.lock_for(body.title, minutes=body.minutes, until=until, strict=body.strict,
+                                                list_id=body.list_id, sealed=body.sealed))
         if body.windows is None and (body.start is None or body.end is None):
             raise HTTPException(400, "a lock needs minutes, a start and an end, or windows")
         return locks.as_json(locks.schedule(body.title, body.start, body.end, body.days, strict=body.strict,

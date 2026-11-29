@@ -2746,7 +2746,8 @@ time with the app closed. What a lock shields is chosen on the phone and never l
 device-only): every app except the ones the user allows (Phone and emergency calls always work). Coach sets locks in
 chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and needs the user's reason.
 
-- **One-off** (`once` true): from `starts_at` to `ends_at`, 15 minutes to 24 hours. Dropped once over.
+- **One-off** (`once` true): from `starts_at` to `ends_at`, 15 minutes to 14 days (24 hours until 2026-11-29). Dropped
+  once over. The phone watches one longer than 23 h as its first 23 h and its last (`LockBook.schedules`).
 - **Schedule** (`once` false): every week from `start` to `end` (HH:MM local; an `end` before `start` is the next
   morning, and the two can't be the same) on the ISO weekdays in `days` it starts on (`[]` every day). At least 15 minutes (DeviceActivity's floor).
 - **Painted on the week** (since 2026-11-29, the week grid): a schedule can instead hold in `windows`, pieces of the
@@ -2764,11 +2765,13 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   still with a reason); there are 3 a calendar month (`passes`). It can't be loosened (`strict: false`) or deleted
   while it's on, and Coach can't end it from chat. Making a lock strict is fine any time. While one is on, the app
   locks its Screen Time page, leaving only the emergency pass.
+- **Sealed** (`sealed` true, 2026-11-29, one-offs only, set when made): strict, and no pass ends it either; the unlock
+  is `400` and the apps offer nothing. Only the user makes one (Lock now's Until on the Mac), never an agent.
 
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence on the phone's Screen tab, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
-| `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` (a one-off from now), `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}` or `{"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"}]}`; any with `"strict": true` | the lock |
+| `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` or `{"title": "Exams", "until": "2026-12-04T18:00:00+01:00"}` (a one-off from now; `"sealed": true` too: strict, and no pass ends it), `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}` or `{"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"}]}`; any with `"strict": true` | the lock |
 | `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict"}` (a one-off: only `title` and `strict`) | the lock; `400` for a lock that's on now (but the title, or making it strict) |
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, or no passes are left |
 | `DELETE /v1/locks/{id}` | | `{"ok": true}`; `400` for a strict lock that's on |
@@ -2778,7 +2781,7 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 {
   "id": 2, "title": "Bedtime", "once": false, "start": "23:00", "end": "07:00", "days": [7, 1, 2, 3, 4],
   "windows": [{"day": 7, "start": "23:00", "end": "24:00"}, {"day": 1, "start": "00:00", "end": "07:00"}, …],
-  "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "agent": "coach",
+  "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "sealed": false, "agent": "coach",
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
   "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null
 }

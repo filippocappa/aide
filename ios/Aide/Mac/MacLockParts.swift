@@ -403,9 +403,44 @@ struct MacLockNowPanel: View {
     let done: () -> Void
     /// 0: Distractions; else a list's id.
     @AppStorage("lockNowPick") private var pick = 0
+    /// Minutes, or `untilChoice`: to a day and time.
     @AppStorage("lockNowMinutes") private var minutes = 60
+    @State private var until = Self.firstUntil()
     @State private var strict = false
+    @State private var sealed = false
+    /// Sealed asks once more: nothing ends it.
+    @State private var confirming = false
     @State private var busy = false
+
+    private static let untilChoice = -1
+    private var byDate: Bool { minutes == Self.untilChoice }
+
+    /// Tomorrow at this hour, on the hour.
+    private static func firstUntil() -> Date {
+        let next = Date().addingTimeInterval(86400)
+        return Calendar.current.date(bySetting: .minute, value: 0, of: next) ?? next
+    }
+
+    private var range: ClosedRange<Date> {
+        let now = Date()
+        return now.addingTimeInterval(16 * 60)...now.addingTimeInterval(14 * 86400 - 60)
+    }
+
+    /// "Lock Work until Fri 18:00" or "for 1 hour".
+    private var buttonTitle: String {
+        if busy { return "Locking…" }
+        let how = byDate ? "until \(LockClock.when(until))" : "for \(MacScreenTimeView.length(minutes))"
+        if sealed { return confirming ? "Yes, seal it" : "Seal \(chosen.name) \(how)" }
+        return "Lock \(chosen.name) \(how)"
+    }
+
+    /// How long the date is from now: "4 days 20 h".
+    private var span: String {
+        let minutes = max(0, Int(until.timeIntervalSinceNow / 60))
+        let days = minutes / 1440, hours = (minutes % 1440) / 60
+        if days == 0 { return hours == 0 ? "\(minutes) min" : "\(hours) h \(minutes % 60) min" }
+        return hours == 0 ? "\(days) day\(days == 1 ? "" : "s")" : "\(days) day\(days == 1 ? "" : "s") \(hours) h"
+    }
 
     private struct Choice: Identifiable {
         let id: Int
@@ -440,8 +475,9 @@ struct MacLockNowPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let endEarly, screenTime.strictOn == nil {
                 Button("End early…") { done(); endEarly(lock) }
-            } else if screenTime.strictOn != nil {
-                Text("Strict: only an emergency pass ends it, on the Locks page.")
+            } else if let (strictLock, _) = screenTime.strictOn {
+                Text(strictLock.isSealed ? "Sealed: nothing ends it early."
+                     : "Strict: only an emergency pass ends it, on the Locks page.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -475,29 +511,63 @@ struct MacLockNowPanel: View {
             ForEach([15, 30, 60, 120, 240], id: \.self) { m in
                 Text(m < 60 ? "\(m) min" : "\(m / 60) h").tag(m)
             }
+            Text("Until…").tag(Self.untilChoice)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Strict")
-                Text("No Open anyway: only an emergency pass ends it.").font(.caption).foregroundStyle(.secondary)
+        if byDate {
+            HStack(spacing: 10) {
+                DatePicker("Until", selection: $until, in: range, displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .datePickerStyle(.field)
+                Spacer()
+                Text(span).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
-            Spacer()
-            Toggle("Strict", isOn: $strict).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            .onAppear { until = min(max(until, range.lowerBound), range.upperBound) }
+        }
+        switchRow("Strict", "No Open anyway: only an emergency pass ends it.", isOn: $strict)
+        if strict {
+            switchRow("Sealed", "No emergency pass either: nothing ends it early.", isOn: $sealed)
         }
         if chosen.apps.isEmpty {
             Text("\(chosen.name) has nothing in it yet: add apps on the Locks page, under Lists.")
                 .font(.caption).foregroundStyle(.orange)
         }
-        MacProminentButton(title: busy ? "Locking…" : "Lock \(chosen.name) for \(MacScreenTimeView.length(minutes))",
-                           systemImage: "lock.fill", enabled: !busy && !chosen.apps.isEmpty) {
+        if confirming {
+            Text("Nothing will open \(chosen.name) before \(byDate ? LockClock.when(until) : "it's over"): not you, "
+                 + "not a pass, not Coach.")
+                .font(.callout.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        MacProminentButton(title: buttonTitle, systemImage: sealed ? "lock.shield.fill" : "lock.fill",
+                           enabled: !busy && !chosen.apps.isEmpty) {
+            if sealed && !confirming {
+                confirming = true
+                return
+            }
             Task {
                 busy = true
-                await screenTime.lockNow(minutes: minutes, strict: strict, list: pick == 0 ? nil : pick)
+                await screenTime.lockNow(minutes: byDate ? nil : minutes, until: byDate ? until : nil,
+                                         strict: strict, sealed: strict && sealed, list: pick == 0 ? nil : pick)
                 busy = false
                 done()
             }
+        }
+        .onChange(of: strict) { _, on in if !on { sealed = false } }
+        .onChange(of: sealed) { confirming = false }
+        .onChange(of: until) { confirming = false }
+        .onChange(of: minutes) { confirming = false }
+        .onChange(of: pick) { confirming = false }
+    }
+
+    private func switchRow(_ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 }

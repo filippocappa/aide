@@ -408,10 +408,14 @@ final class ScreenTimeService: ObservableObject {
 
     // MARK: Changes from the app (the same endpoints as the phone, so Coach sees the Mac's unlocks too)
 
-    func lockNow(minutes: Int, strict: Bool = false, list: Int? = nil) async {
+    /// A one-off from now, for `minutes` or until `until` (at most 14 days); `sealed`: strict, and no pass ends it.
+    func lockNow(minutes: Int? = nil, until: Date? = nil, strict: Bool = false, sealed: Bool = false,
+                 list: Int? = nil) async {
         await change {
-            _ = try await self.api.createLock(NewLock(title: self.list(list)?.name ?? "Distractions",
-                                                      minutes: minutes, strict: strict ? true : nil, list: list))
+            _ = try await self.api.createLock(NewLock(title: self.list(list)?.name ?? "Distractions", minutes: minutes,
+                                                      until: until.map { ISO8601DateFormatter().string(from: $0) },
+                                                      sealed: sealed ? true : nil,
+                                                      strict: strict || sealed ? true : nil, list: list))
         }
     }
 
@@ -588,12 +592,11 @@ struct MacHold: Equatable {
 
     var title: String { lock?.title ?? limit?.title ?? list?.name ?? ration?.title ?? "" }
     var isStrict: Bool { lock?.isStrict ?? limit?.strict ?? false }
+    /// No pass ends it either.
+    var isSealed: Bool { lock?.isSealed ?? false }
     var agent: String? { lock?.agent }
     /// A time as the shield and the glance say it: 07:00 today, else with the day.
-    static func time(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    }
+    static func time(_ date: Date) -> String { LockClock.when(date) }
 
     /// What ending it early does.
     var afterUnlock: String {

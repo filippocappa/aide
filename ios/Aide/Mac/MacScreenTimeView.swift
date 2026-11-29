@@ -258,13 +258,18 @@ struct MacScreenTimeView: View {
             VStack(spacing: 10) {
                 LivePebble(mood: "sleeping", size: 72).foregroundStyle(Theme.accent)
                 Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
-                Text("\(lock.title) is strict: nothing here changes until it's over.")
-                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                let left = screenTime.passes?.left
-                Button("Use an emergency pass…") { unlocking = Unlocking(lock: lock, pass: true) }
-                    .disabled(left == 0)
-                    .padding(.top, 6)
-                Text(passesText(left)).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if lock.isSealed {
+                    Text("\(lock.title) is sealed: no pass ends it, and nothing here changes until it's over.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                } else {
+                    Text("\(lock.title) is strict: nothing here changes until it's over.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    let left = screenTime.passes?.left
+                    Button("Use an emergency pass…") { unlocking = Unlocking(lock: lock, pass: true) }
+                        .disabled(left == 0)
+                        .padding(.top, 6)
+                    Text(passesText(left)).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
@@ -295,10 +300,7 @@ struct MacScreenTimeView: View {
         minutes < 60 ? "\(minutes) minutes" : "\(minutes / 60) hour\(minutes > 60 ? "s" : "")"
     }
 
-    static func time(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    }
+    static func time(_ date: Date) -> String { LockClock.when(date) }
 }
 
 /// A lock as a card: its colour and name, when, what it closes as icons, and a switch for a weekly one.

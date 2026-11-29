@@ -3483,10 +3483,14 @@ struct ScreenTimeDevice: Codable {
     var allowedApps: Int
 }
 
-/// `minutes`: a one-off from now. Else a schedule: `start` to `end` on `days`.
+/// `minutes` or `until`: a one-off from now. Else a schedule: `start` to `end` on `days`.
 struct NewLock: Encodable {
     var title: String
     var minutes: Int?
+    /// ISO with an offset: a one-off from now to then (at most 14 days), instead of minutes.
+    var until: String? = nil
+    /// Strict, and no emergency pass ends it.
+    var sealed: Bool? = nil
     var start: String?
     var end: String?
     var days: [Int]?

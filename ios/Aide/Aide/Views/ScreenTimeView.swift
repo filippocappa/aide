@@ -71,13 +71,15 @@ struct ScreenTimeView: View {
             VStack(spacing: 10) {
                 Image("Pebble-sleeping").resizable().scaledToFit().frame(width: 72, height: 72)
                 Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
-                Text("\(lock.title) is strict: nothing here changes until it's over.")
+                Text(lock.isSealed ? "\(lock.title) is sealed: no pass ends it, nothing here changes until it's over."
+                     : "\(lock.title) is strict: nothing here changes until it's over.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         }
         let left = screenTime.passes?.left
+        if !lock.isSealed {
         Section {
             Button {
                 unlocking = Unlocking(lock: lock, pass: true)
@@ -89,6 +91,7 @@ struct ScreenTimeView: View {
             Text("Emergency")
         } footer: {
             Text(passesText(left))
+        }
         }
         if let used = screenTime.passes?.used, !used.isEmpty {
             Section("Used this month") {
@@ -276,10 +279,7 @@ struct ScreenTimeView: View {
         minutes < 60 ? "\(minutes) minutes" : "\(minutes / 60) hour\(minutes > 60 ? "s" : "")"
     }
 
-    static func time(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    }
+    static func time(_ date: Date) -> String { LockClock.when(date) }
 }
 
 /// A row that opens something: its value and a chevron, so it reads as tappable.

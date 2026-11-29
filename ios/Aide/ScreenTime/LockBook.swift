@@ -417,6 +417,9 @@ enum LockBook {
     }
 
     /// A lock's activity: "lock-3" for a one-off or a schedule's first time of day, "lock-3-1" and on for the others.
+    /// The longest interval given to Screen Time in one go (a one-off of days goes as two, `schedules`).
+    static let longestInterval: TimeInterval = 23 * 3600
+
     static func activity(_ id: Int, _ n: Int = 0) -> DeviceActivityName {
         DeviceActivityName(n == 0 ? "lock-\(id)" : "lock-\(id)-\(n)")
     }
@@ -460,9 +463,20 @@ enum LockBook {
         if lock.once {
             guard let start = LockClock.date(lock.startsAt), let end = LockClock.date(lock.endsAt), end > now else { return [] }
             let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
-            let schedule = DeviceActivitySchedule(intervalStart: Calendar.current.dateComponents(fields, from: max(start, now)),
-                                                  intervalEnd: Calendar.current.dateComponents(fields, from: end), repeats: false)
-            return [(activity(lock.id), schedule, "\(lock.startsAt ?? "")-\(lock.endsAt ?? "")")]
+            func interval(_ from: Date, _ to: Date) -> DeviceActivitySchedule {
+                DeviceActivitySchedule(intervalStart: Calendar.current.dateComponents(fields, from: from),
+                                       intervalEnd: Calendar.current.dateComponents(fields, from: to), repeats: false)
+            }
+            let key = "\(lock.startsAt ?? "")-\(lock.endsAt ?? "")"
+            let from = max(start, now)
+            // Screen Time won't watch a long interval: a lock of days is watched as its first day, which shields it,
+            // and its last, which opens it at the end. The shield stays up between (the end of the first checks it
+            // still holds, LockMonitor).
+            guard end.timeIntervalSince(from) > Self.longestInterval else { return [(activity(lock.id), interval(from, end), key)] }
+            let firstEnd = from.addingTimeInterval(Self.longestInterval)
+            let lastStart = max(end.addingTimeInterval(-Self.longestInterval), firstEnd)
+            return [(activity(lock.id), interval(from, firstEnd), key + "-first"),
+                    (activity(lock.id, 1), interval(lastStart, end), key + "-last")]
         }
         guard lock.enabled else { return [] }
         return LockClock.dailyTimes(lock).enumerated().map { n, time in

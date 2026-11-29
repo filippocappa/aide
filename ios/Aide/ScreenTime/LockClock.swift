@@ -3,6 +3,13 @@ import Foundation
 /// When a lock holds, worked out on the device so it starts and ends on time without asking the server. Plain
 /// Foundation, so the phone (and its extensions) and the Mac share it; the phone's DeviceActivity side is in LockBook.
 enum LockClock {
+    /// When a lock ends, said short: "18:00" today, "Fri 18:00" this week, "Fri 11 Dec 18:00" further on.
+    static func when(_ date: Date, now: Date = Date()) -> String {
+        if Calendar.current.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+        if date.timeIntervalSince(now) < 6 * 86400 { return date.formatted(.dateTime.weekday(.abbreviated).hour().minute()) }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+    }
+
     static func date(_ iso: String?) -> Date? {
         guard let iso else { return nil }
         return ISO8601DateFormatter().date(from: iso)

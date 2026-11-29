@@ -563,6 +563,8 @@ private struct LockNudgeView: View {
     /// A ration's opens left today, when a ration holds it.
     private var opensLeft: Int? { hold?.ration.map { screenTime.opensLeft($0) } }
     private var noPasses: Bool { isStrict && screenTime.passes?.left == 0 }
+    /// No pass ends it: nothing to offer.
+    private var sealed: Bool { hold?.isSealed == true }
     /// The content moves with the icon only as far as the panel lets it; Pebble goes the rest of the way.
     private var slide: CGFloat { max(-20, min(20, model.shift)) }
     private var pebbleX: CGFloat { model.shift - slide }
@@ -598,6 +600,7 @@ private struct LockNudgeView: View {
 
     private var detail: String? {
         guard let hold, !model.happy else { return nil }
+        if sealed { return "Sealed: nothing ends it early" }
         if noPasses { return "No emergency passes left this month" }
         if let note = model.note { return note }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
@@ -634,7 +637,7 @@ private struct LockNudgeView: View {
                     }
                 } else if hold?.list != nil {
                     // Ends with the Focus: nothing to open here.
-                } else if !model.expanded && !model.happy && !noPasses && hold != nil {
+                } else if !model.expanded && !model.happy && !noPasses && !sealed && hold != nil {
                     NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
                         .transition(.opacity)
                 }
@@ -661,7 +664,7 @@ private struct LockNudgeView: View {
         }
         .fixedSize()
         .padding(.leading, 18)
-        .padding(.trailing, model.expanded || model.happy || noPasses || hold?.list != nil || opensLeft == 0
+        .padding(.trailing, model.expanded || model.happy || noPasses || sealed || hold?.list != nil || opensLeft == 0
                  || model.title != nil ? 18 : 6)
         .padding(.vertical, 6)
         .frame(minHeight: 46)

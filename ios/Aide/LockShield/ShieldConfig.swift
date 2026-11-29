@@ -64,8 +64,9 @@ final class ShieldConfig: ShieldConfigurationDataSource {
         } else {
             title = "Locked for now"
         }
-        let strict = LockBook.locks.contains { $0.isStrict && LockClock.until($0) != nil }
-        lines.append(strict ? "It's strict: only an emergency pass in Aide ends it early."
+        let held = LockBook.locks.filter { LockClock.until($0) != nil }
+        lines.append(held.contains(where: \.isSealed) ? "It's sealed: nothing ends it early."
+                     : held.contains(where: \.isStrict) ? "It's strict: only an emergency pass in Aide ends it early."
                      : "To end it early, open Aide and give a reason.")
         return configuration(title: title, lines: lines)
     }

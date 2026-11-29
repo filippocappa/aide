@@ -33,7 +33,12 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     /// or from an older server: then `start`, `end` and `days`.
     var windows: [LockWindow]? = nil
 
+    /// Strict with no emergency pass either: it holds to its end (a one-off from Lock now's Until). nil from an older
+    /// server.
+    var sealed: Bool? = nil
+
     var isStrict: Bool { strict == true }
+    var isSealed: Bool { sealed == true }
 }
 
 /// A piece of a schedule's week (docs/API.md, "Screen Time"): a day (ISO, 1 = Monday) from `start` to `end` within it

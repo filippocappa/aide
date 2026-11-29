@@ -44,8 +44,8 @@ def test_one_off_lengths(store):
     now = at("2026-10-27T15:00")
     with pytest.raises(ValueError, match="15 minutes"):
         store.lock_for("Focus", minutes=10, now=now)
-    with pytest.raises(ValueError, match="24 hours"):
-        store.lock_for("Focus", minutes=25 * 60, now=now)
+    with pytest.raises(ValueError, match="14 days"):
+        store.lock_for("Focus", until=now + timedelta(days=14, minutes=1), now=now)
     with pytest.raises(ValueError, match="15 minutes"):
         store.schedule("Nap", "14:00", "14:10")
     with pytest.raises(ValueError, match="same time"):
@@ -197,6 +197,31 @@ def test_api_strict_and_passes(client):
     assert passes["left"] == 2 and passes["used"][0]["reason"] == "an emergency"
     feed = client.get("/v1/activity", headers=AUTH).json()
     assert any(item["title"] == "You unlocked 'Exam prep' early with an emergency pass" for item in feed["items"])
+
+
+def test_a_sealed_lock_holds_to_its_end(store):
+    now = at("2026-11-29T22:00")
+    lock = store.lock_for("Exams", until=at("2026-12-04T18:00"), sealed=True, now=now)
+    assert lock["strict"] and lock["sealed"]
+    assert store.locked_until(lock, at("2026-12-02T12:00")) == at("2026-12-04T18:00")
+    with pytest.raises(ValueError, match="sealed"):
+        store.unlock(lock["id"], "an emergency", use_pass=True, now=at("2026-11-30T10:00"))
+    with pytest.raises(ValueError, match="strict"):
+        store.delete(lock["id"], now=at("2026-11-30T10:00"))
+    assert store.passes(at("2026-11-30T10:00"))["left"] == 3
+    assert "sealed" in store.line(lock, now)
+
+
+def test_api_lock_until(client):
+    until = (datetime.now(ROME) + timedelta(days=3)).replace(second=0, microsecond=0)
+    made = client.post("/v1/locks", json={"title": "Exams", "until": until.isoformat(), "sealed": True},
+                       headers=AUTH).json()
+    assert made["once"] and made["locked"] and made["sealed"] and made["strict"]
+    assert datetime.fromisoformat(made["ends_at"]) == until
+    assert client.post(f"/v1/locks/{made['id']}/unlock", json={"reason": "x", "pass": True},
+                       headers=AUTH).status_code == 400
+    too_long = (datetime.now(ROME) + timedelta(days=15)).isoformat()
+    assert client.post("/v1/locks", json={"title": "Long", "until": too_long}, headers=AUTH).status_code == 400
 
 
 def test_limits_reached_unlocked_and_strict(store):

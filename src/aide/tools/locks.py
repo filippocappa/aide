@@ -193,7 +193,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
              "daily app limits and when they were reached are in list_locks.",
              _obj({"days": {"type": "integer", "description": "how many days back, default 14"}}, []), screen_usage),
         Tool("lock_now", "Lock the phone's apps for a while (all but Phone and the ones the user allows): from now, "
-             "or from `start`, for `minutes` or until `until`. 15 minutes to 24 hours. Runs immediately.",
+             "or from `start`, for `minutes` or until `until`. 15 minutes to 14 days. Runs immediately.",
              _obj({"title": {"type": "string", "description": "short, shown on the lock screen: Focus, Study, Dinner"},
                    "minutes": {"type": "integer", "description": "how long; or give until"},
                    "until": {**hhmm, "description": "HH:MM local, when it ends (the next time it comes)"},

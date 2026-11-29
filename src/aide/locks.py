@@ -25,7 +25,7 @@ from .db import utcnow
 from .routines import DAY_NAMES, check_days, check_time, days_text
 
 SHORTEST = timedelta(minutes=15)  # DeviceActivity won't watch a shorter interval
-LONGEST = timedelta(hours=24)  # a one-off
+LONGEST = timedelta(days=14)  # a one-off
 AHEAD = timedelta(days=7)  # how far ahead a one-off can start
 UNLOCKS_SHOWN = timedelta(days=7)  # unlocks the agents see with the list
 PASSES = 3  # emergency passes a month (local calendar month), the only way to end a strict lock early
@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS screen_locks (
     ends_at    TEXT,              -- UTC, a one-off's
     enabled    INTEGER NOT NULL DEFAULT 1,
     strict     INTEGER NOT NULL DEFAULT 0, -- ends early only with an emergency pass
+    sealed     INTEGER NOT NULL DEFAULT 0, -- strict, and no pass ends it: it holds to its end
     open_until TEXT,              -- UTC: unlocked early, open until the end of that time
     agent      TEXT,              -- who set it; NULL: the user, in the app
     created_at TEXT NOT NULL
@@ -230,6 +231,8 @@ class LockStore:
             self.conn.execute("ALTER TABLE screen_unlocks ADD COLUMN pass INTEGER NOT NULL DEFAULT 0")
         if "limit_id" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_unlocks)")}:
             self.conn.execute("ALTER TABLE screen_unlocks ADD COLUMN limit_id INTEGER")  # lock_id 0 then
+        if "sealed" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
+            self.conn.execute("ALTER TABLE screen_locks ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")
         if "focus" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
             self.conn.execute("ALTER TABLE screen_locks ADD COLUMN focus TEXT")  # a focus session's round (focus.py)
         if "windows" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
@@ -255,6 +258,7 @@ class LockStore:
         lock["windows"] = [tuple(w) for w in json.loads(lock["windows"])] if lock.get("windows") else None
         lock["enabled"] = bool(lock["enabled"])
         lock["strict"] = bool(lock["strict"])
+        lock["sealed"] = bool(lock.get("sealed"))
         return lock
 
     # -- the locks -----------------------------------------------------------
@@ -274,10 +278,10 @@ class LockStore:
     def lock_for(self, title: str, minutes: int | None = None, until: datetime | None = None,
                  start: datetime | None = None, agent: str | None = None, strict: bool = False,
                  now: datetime | None = None, focus: str | None = None, quiet: bool = False,
-                 list_id: int | None = None) -> dict:
+                 list_id: int | None = None, sealed: bool = False) -> dict:
         """A one-off: from `start` (default now) for `minutes`, or until `until`. `focus`: a focus session's round
         (focus.py). `quiet`: no change hooks (the caller makes several and calls them once). `list_id`: a list's
-        apps, else each device's usual ones."""
+        apps, else each device's usual ones. `sealed`: strict with no pass either (the user's, in the app)."""
         now = (now or utcnow()).replace(microsecond=0)
         start = max(start or now, now)
         if (minutes is None) == (until is None):
@@ -286,14 +290,14 @@ class LockStore:
         if end - start < SHORTEST:
             raise ValueError("a lock lasts at least 15 minutes (Screen Time won't watch a shorter one)")
         if end - start > LONGEST:
-            raise ValueError("a one-off lasts at most 24 hours; for every night, make a schedule")
+            raise ValueError("a one-off lasts at most 14 days; for every night, make a schedule")
         if start - now > AHEAD:
             raise ValueError("a one-off starts within the next 7 days")
         cur = self.conn.execute(
-            "INSERT INTO screen_locks (title, starts_at, ends_at, agent, strict, focus, list_id, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO screen_locks (title, starts_at, ends_at, agent, strict, sealed, focus, list_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (_title(title), start.astimezone(timezone.utc).isoformat(), end.astimezone(timezone.utc).isoformat(),
-             agent, int(strict), focus, self._list_id(list_id), now.isoformat()))
+             agent, int(strict or sealed), int(sealed), focus, self._list_id(list_id), now.isoformat()))
         if not quiet:
             self._changed()
         return self.get(cur.lastrowid)
@@ -389,6 +393,8 @@ class LockStore:
         until = self.locked_until(lock, now)
         if until is None:
             raise ValueError(f"'{lock['title']}' isn't on now")
+        if lock["sealed"]:
+            raise ValueError(f"'{lock['title']}' is sealed: no pass ends it; it opens at {self._when(until, now)}")
         if lock["strict"]:
             if not use_pass:
                 raise ValueError(f"'{lock['title']}' is strict: only an emergency pass, used in the app, ends it early")
@@ -909,7 +915,8 @@ class LockStore:
                 if lock["days"] is not None else None,
                 "starts_at": self._local(datetime.fromisoformat(lock["starts_at"])) if lock["starts_at"] else None,
                 "ends_at": self._local(datetime.fromisoformat(lock["ends_at"])) if lock["ends_at"] else None,
-                "enabled": lock["enabled"], "strict": lock["strict"], "agent": lock["agent"],
+                "enabled": lock["enabled"], "strict": lock["strict"], "sealed": lock["sealed"],
+                "agent": lock["agent"],
                 "locked": until is not None, "until": self._local(until),
                 "open_until": self._local(window[1]) if opened else None,
                 "next": self._local(self.next_start(lock, now)), "summary": self.summary(lock, now),
@@ -917,7 +924,7 @@ class LockStore:
 
     def line(self, lock: dict, now: datetime) -> str:
         """'[3] Bedtime · every day 22:30–07:00 · on now, until 07:00 · set by Coach', for the agents."""
-        text = f"[{lock['id']}] {lock['title']} · {self.summary(lock, now)}" + (" · strict" if lock["strict"] else "")
+        text = f"[{lock['id']}] {lock['title']} · {self.summary(lock, now)}" + (" · sealed" if lock["sealed"] else " · strict" if lock["strict"] else "")
         if until := self.locked_until(lock, now):
             text += f" · on now, until {self._when(until, now)}"
         elif not lock["enabled"]:
