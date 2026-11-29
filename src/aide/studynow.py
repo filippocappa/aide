@@ -27,7 +27,7 @@ from datetime import datetime
 ROUND = 25  # minutes
 WARM_SHARE = 0.2  # of the round, at most, for what's due
 ITEM_MIN = 0.4  # minutes a due item takes (mostly flashcards)
-STEP_MIN = 1.5  # minutes a lesson's step takes
+STEP_MIN = 3.0  # minutes a lesson's step takes: reading it and its check
 UNWRITTEN_STEPS = 8  # a lesson not written yet, for the minutes
 QUESTION_MIN, CARD_MIN = 1.5, 0.5
 AFTER_MIN = 5  # minutes of practice after a lesson

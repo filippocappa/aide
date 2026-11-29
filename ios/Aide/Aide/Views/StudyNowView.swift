@@ -18,6 +18,8 @@ struct StudyNowView: View {
     @State private var loading = false
     /// The step whose cover is open: `opened` is nil again by the time the cover's `onDismiss` runs.
     @State private var lastOpened: StudyRound.Step?
+    /// Study sessions answered all the way through (their steps' ids).
+    @State private var answered: Set<String> = []
 
     private func close() {
         if let coverClose { coverClose() } else { dismiss() }
@@ -167,7 +169,8 @@ struct StudyNowView: View {
                 LessonView(topic: topic, course: id, courseName: name)
             }
         case "review":
-            StudySessionView(course: id, courseName: name, due: true, preset: StudyPreset(limit: step.count))
+            StudySessionView(course: id, courseName: name, due: true, preset: StudyPreset(limit: step.count),
+                             answered: { answered.insert(step.id) })
         case "mocks":
             if let course = courses.first(where: { $0.id == id }) {
                 MocksCover(course: course)
@@ -176,14 +179,32 @@ struct StudyNowView: View {
             }
         default:
             StudySessionView(course: id, courseName: name, focus: (step.topics ?? []).map(\.id),
-                             preset: StudyPreset(count: step.count ?? 0, cards: step.cards ?? 0))
+                             preset: StudyPreset(count: step.count ?? 0, cards: step.cards ?? 0),
+                             answered: { answered.insert(step.id) })
         }
     }
 
-    /// A step's cover closed: it counts as done (tap it again to go back to it).
+    /// A step's cover closed: done only if it was. A study session when its questions were answered all the way
+    /// through; a lesson when it's finished (the server's next round no longer has it, else its line is brought up to
+    /// date: "From step 4 of 15"); a mock when one was finished (the server's mock step changed).
     private func finished() {
         guard let step = lastOpened else { return }
-        withAnimation { _ = done.insert(step.id) }
+        switch step.kind {
+        case "review", "practice":
+            if answered.contains(step.id) { withAnimation { _ = done.insert(step.id) } }
+        default:
+            Task {
+                guard let fresh = try? await env.api.studyNow(course: round?.course) else { return }
+                let same: (StudyRound.Step) -> Bool = step.kind == "lesson"
+                    ? { $0.kind == "lesson" && $0.topic?.id == step.topic?.id }
+                    : { $0.kind == step.kind && $0.title == step.title && $0.detail == step.detail }
+                if let still = fresh.steps.first(where: same) {
+                    if let i = round?.steps.firstIndex(where: { $0.id == step.id }) { round?.steps[i] = still }
+                } else {
+                    withAnimation { _ = done.insert(step.id) }
+                }
+            }
+        }
     }
 
     private func load(again: Bool = false) async {
@@ -194,6 +215,7 @@ struct StudyNowView: View {
             withAnimation {
                 round = fresh
                 done = []
+                answered = []
             }
             error = nil
         } catch {

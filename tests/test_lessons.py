@@ -259,3 +259,8 @@ def test_the_path_puts_what_a_topic_builds_on_first_and_says_so(ls):
     asyncio.run(ls.store.finish(islm_lesson["id"], None))
     path = ls.api.get(f"/v1/lessons?course={ls.cid}", headers=AUTH).json()
     assert {t["title"]: t["missing"] for t in path["topics"]}["Demand"] == []
+
+
+def test_a_lessons_length_follows_its_notes():
+    from aide.lessons import steps_for
+    assert steps_for("word " * 300) == 4 and steps_for("word " * 2800) == 10 and steps_for("word " * 9000) == 18

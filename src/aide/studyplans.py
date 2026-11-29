@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS study_plans_course ON study_plans(course_id, status);
 """
 
 KINDS = ("learn", "mocks", "review")
-STEP_MIN, UNWRITTEN_STEPS, RECALL_MIN = 1.5, 8, 5  # as Study now counts a lesson
+STEP_MIN, UNWRITTEN_STEPS, RECALL_MIN = 3.0, 8, 5  # as Study now counts a lesson
 REVIEW_COUNT = 15  # questions and flashcards that make a review done
 REVIEW_MIN = 30
 MOCK_DAY_COUNT = 4  # mocks on the mock day when nothing says how many

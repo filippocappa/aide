@@ -18,6 +18,9 @@ struct StudySessionView: View {
     /// Started at once with these numbers (Study now's steps): with `due`, what's due alone, at most `limit`; else
     /// `count` questions and `cards` flashcards on the `focus` topics.
     var preset: StudyPreset? = nil
+    /// Told when the first round has been answered all the way through (Study now ticks its step then, not when
+    /// the session is only opened and closed).
+    var answered: (() -> Void)? = nil
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.coverClose) private var coverClose
@@ -43,8 +46,9 @@ struct StudySessionView: View {
             Group {
                 if let quiz {
                     StudyRunView(quiz: quiz, again: { withAnimation { self.quiz = nil } }, close: { close() },
-                                 firstRound: afterFocus.map { id in
-                                     { right, total in
+                                 firstRound: { right, total in
+                                     answered?()
+                                     if let id = afterFocus {
                                          Task { _ = try? await env.api.checkFocus(id, right: right, total: total) }
                                      }
                                  })

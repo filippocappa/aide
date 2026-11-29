@@ -1843,7 +1843,7 @@ tomorrow.
 Since 2026-10-31 (`lessons.py`): a topic taught a step at a time, Brilliant's way, for learning it rather than
 practising it. Professor writes a lesson once per topic from its notes (the smart model, through the notes engine: the
 Claude plan when it's on, where a lesson waits at the plan's limit like notes do; ~$0.10 a topic on OpenRouter): a
-hook and goals, then 4–10 steps, each one idea in a short read, the same idea told another way ("Not quite"), and two
+hook and goals, then 4–18 steps (about one per 280 words of the topic's notes, since 2026-11-29), each one idea in a short read, the same idea told another way ("Not quite"), and two
 checks, a multiple choice and a question answered in words (asked when the first is missed). A lesson is kept; it's
 written again when the notes changed and it isn't started (a started one is `stale` until asked `again`). While the
 user goes through it, Ask, a written check's mark and the explanation back call the fast model while they wait: the

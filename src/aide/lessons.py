@@ -2,7 +2,8 @@
 "Lessons".
 
 A lesson is written once per topic from its notes (the smart model, through the engine: the Claude plan when the
-user chose it for notes): a hook and the goals, then 4–10 steps, each one idea in a short read, the same idea told
+user chose it for notes): a hook and the goals, then 4–18 steps (about one per `WORDS_PER_STEP` words of notes, so a
+long topic's lesson covers it as fully as a short one's), each one idea in a short read, the same idea told
 another way for "Not quite", and two checks: multiple choice with why each option is right or wrong (no model call
 to answer it), then a question answered in words for when the first was missed. It's kept, and written again when
 the notes change and the lesson hasn't been started. The model writes it as tagged text, not JSON: LaTeX's
@@ -61,10 +62,12 @@ CREATE TABLE IF NOT EXISTS lessons (
 CREATE INDEX IF NOT EXISTS lessons_course ON lessons(course_id);
 """
 
-BUILD_TOKENS = 16_000
+BUILD_TOKENS = 32_000
 ASK_TOKENS = 900
 EXPLAIN_TOKENS = 1_200
-MAX_STEPS = 10
+MAX_STEPS = 18
+MIN_STEPS = 4
+WORDS_PER_STEP = 280  # of notes: a lesson's length follows its topic's
 AHEAD = 2  # lessons kept written ahead on the path
 ASK_CHARS = 2_000  # a question, at most
 EXPLAIN_CHARS = 6_000  # an explanation back, at most
@@ -80,8 +83,9 @@ and the notes (markdown, formulas in LaTeX, figures as ![caption](figure:…) li
 Teach, don't summarise:
 - The hook: 1–3 sentences on why this topic matters, and how the exam asks about it when the notes or the exam \
 line say so. Then 2–4 goals, each "You'll be able to …".
-- 4–10 steps, in the order that builds understanding (not always the notes' order), together covering everything \
-in the notes the exam could ask. Each step is one idea in 60–170 words, talking to the student ("you"): concrete \
+- The number of steps the input asks for (4–18: fewer only when the notes really hold fewer ideas), in the order \
+that builds understanding (not always the notes' order), together covering everything in the notes the exam could \
+ask: the lesson replaces reading the notes. Each step is one idea in 60–200 words, talking to the student ("you"): concrete \
 before abstract (an example, a number, an everyday picture), then the general rule. Use the notes' own terms, \
 symbols and formulas, so the lesson matches them and the exam. Nothing the notes don't support, except examples \
 and analogies, which must be right. Bold a key term the first time it comes.
@@ -267,6 +271,7 @@ class LessonStore:
                 + (f"Topics before this one (already taught): {'; '.join(titles[max(0, i - 4):i])}\n" if i > 0 else "")
                 + (f"After it: {'; '.join(titles[i + 1:i + 3])}\n" if 0 <= i < len(titles) - 1 else "")
                 + f"\nTopic: {topic['title']}\n" + (f"In one line: {topic['summary']}\n" if topic["summary"] else "")
+                + f"Steps: {steps_for(topic['body'])} (the notes are {len(topic['body'].split())} words)\n"
                 + f"\nThe notes:\n\n{topic['body']}")
 
     # -- going through it --------------------------------------------------------------
@@ -484,6 +489,11 @@ def _load(row) -> dict:
     out["answers"] = json.loads(out["answers"] or "{}")
     out["explained"] = json.loads(out["explained"]) if out["explained"] else None
     return out
+
+
+def steps_for(notes: str) -> int:
+    """How many steps a lesson on these notes has: about one per WORDS_PER_STEP words."""
+    return max(MIN_STEPS, min(MAX_STEPS, round(len(notes.split()) / WORDS_PER_STEP)))
 
 
 def _hash(text: str) -> str:

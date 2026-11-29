@@ -2489,7 +2489,7 @@ struct StudyRound: Decodable {
     /// The course's study plan, when the round follows one.
     var plan: PlanBrief?
     let minutes: Int
-    let steps: [Step]
+    var steps: [Step]
 
     struct PlanBrief: Decodable, Hashable {
         let id: String
