@@ -112,8 +112,10 @@ enum MacMenuBarIcon {
     }()
 }
 
-/// The menu bar: a new chat with Aide, and each section of the sidebar on ⌘1…⌘6.
+/// The menu bar: a new chat with Aide, and each section of the sidebar on ⌘1…⌘6. While a card covers the window (a
+/// lesson, the Study page, a practice exam) the sections and a new chat are off: they'd change the page under it.
 struct MacCommands: Commands {
+    @ObservedObject private var covers = MacCoverStack.shared
     @AppStorage("menuBarItem") private var menuBarItem = true
     @AppStorage("macSidebarCollapsed") private var sidebarCollapsed = false
 
@@ -121,6 +123,7 @@ struct MacCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Chat with Aide") { MacWindow.newChat() }
                 .keyboardShortcut("n")
+                .disabled(!covers.entries.isEmpty)
         }
         CommandGroup(before: .toolbar) {
             Toggle("Show Section Names", isOn: Binding(get: { !sidebarCollapsed }, set: { sidebarCollapsed = !$0 }))
@@ -134,6 +137,7 @@ struct MacCommands: Commands {
             ForEach(MacSection.allCases) { section in
                 Button(section.title) { MacNavigation.shared.section = section }
                     .keyboardShortcut(section.shortcut)
+                    .disabled(!covers.entries.isEmpty)
             }
             Divider()
             Button("Refresh") { Task { await AppEnvironment.shared.refreshAll() } }
