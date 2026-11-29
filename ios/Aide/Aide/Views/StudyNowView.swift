@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Study now (docs/API.md, "Study now"): one round of about 25 minutes for the nearest exam (or this course), put
+/// Study now (docs/API.md, "Study now"): one round (about 25 minutes, longer with a whole lesson) for the nearest exam (or this course), put
 /// together by the server from the exam plan: what's due, then the plan's next lesson, practice, mock or review, and a
 /// recall after a lesson. Each step opens the view that already does it; the round ticks them off and offers another.
 struct StudyNowView: View {

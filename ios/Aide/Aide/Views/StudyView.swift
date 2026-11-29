@@ -25,6 +25,8 @@ struct StudyView: View {
     /// Study now's round (nil for the nearest exam's course).
     @State private var studyNow: StudyNowTarget?
     @State private var studyPlans: [StudyPlan] = []
+    /// Study now's round as it stands, for the card's minutes and what it starts with.
+    @State private var nowRound: StudyRound?
 
     private struct LinkedLesson: Identifiable {
         let course: StudyCourse
@@ -168,7 +170,7 @@ struct StudyView: View {
     @ViewBuilder private var studyNowCard: some View {
         if courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
             let target: PlanTarget? = plan?.targets.first { $0.needMin > 0 }
-            StudyNowCard(target: target) { studyNow = StudyNowTarget() }
+            StudyNowCard(target: target, round: nowRound) { studyNow = StudyNowTarget() }
         }
     }
 
@@ -223,6 +225,7 @@ struct StudyView: View {
             reviews = (try? await env.api.reviewSessions()) ?? []
             plan = try? await env.api.examPlan() // an older server has none
             studyPlans = (try? await env.api.studyPlans()) ?? []
+            nowRound = try? await env.api.studyNow()
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -303,9 +306,11 @@ struct StudyNowTarget: Identifiable {
     var course: Int?
 }
 
-/// Study now on the Study tab: one tap to a 25-minute round for the nearest exam.
+/// Study now on the Study tab: one tap to the next round for the nearest exam, as long as its steps are (a lesson
+/// is done whole, so a round with one is longer than the ~25 minutes of the rest).
 private struct StudyNowCard: View {
     let target: PlanTarget?
+    var round: StudyRound?
     let start: () -> Void
 
     var body: some View {
@@ -328,10 +333,25 @@ private struct StudyNowCard: View {
     }
 
     private var detail: String {
-        guard let target else { return "About 25 minutes: what's due, then what comes next" }
-        let when = target.daysLeft == 0 ? "today" : target.daysLeft == 1 ? "tomorrow" : "in \(target.daysLeft) days"
-        let name = target.name.prefix(1).uppercased() + target.name.dropFirst()
-        return "About 25 minutes for \(name): \(target.what) \(when)"
+        var exam: String?
+        if let target {
+            let when = target.daysLeft == 0 ? "today" : target.daysLeft == 1 ? "tomorrow" : "in \(target.daysLeft) days"
+            exam = "\(target.name.prefix(1).uppercased() + target.name.dropFirst()): \(target.what) \(when)"
+        }
+        guard let round, !round.steps.isEmpty else {
+            return exam.map { "What's due, then what comes next for \($0)" } ?? "What's due, then what comes next"
+        }
+        // The main step: the first that isn't the warm-up of what's due.
+        let main = round.steps.first { $0.title != "Warm up" } ?? round.steps[0]
+        var line = "About \(Self.duration(round.minutes)): \(main.title)"
+        if main.kind == "lesson", round.steps.last?.kind == "practice" { line += ", then a recall" }
+        return exam.map { line + " · " + $0 } ?? line
+    }
+
+    static func duration(_ minutes: Int) -> String {
+        guard minutes >= 60 else { return "\(minutes) min" }
+        let h = minutes / 60, m = (minutes % 60) / 5 * 5
+        return m == 0 ? "\(h) h" : "\(h) h \(m)"
     }
 }
 

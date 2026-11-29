@@ -1306,7 +1306,8 @@ says that lands on study already added is placed anyway, and Secretary says it c
 
 ### Study now
 
-Since 2026-11-29 (`studynow.py`, both sides): one round of study, about 25 minutes, ready to start with one tap. It's
+Since 2026-11-29 (`studynow.py`, both sides): one round of study, about 25 minutes, ready to start with one tap (a lesson is done whole, so
+a round with one takes as long as the lesson: `minutes` says). It's
 put together from the exam plan, the spaced-repetition schedule and the lessons on every ask, with no model call and
 nothing stored.
 

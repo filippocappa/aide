@@ -1,4 +1,4 @@
-"""Study now: one round of study, about 25 minutes, ready to start with one tap. The contract is docs/API.md,
+"""Study now: one round of study, about 25 minutes (a lesson is done whole, so longer with one), ready to start with one tap. The contract is docs/API.md,
 "Study now".
 
 The exam plan (examplan.py) already knows what each course's next exam still needs and which topic comes next; this
