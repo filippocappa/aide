@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// A week of locks as a grid, Monday to Sunday, midnight to midnight, the way Cold Turkey draws its schedules. Two
 /// ways to use it:
@@ -32,6 +35,8 @@ struct WeekGrid: View {
 
     /// The drag going on: where it started and where it is (day 1–7, minute snapped down to 15).
     @State private var stroke: (start: Cell, now: Cell, add: Bool)?
+    /// The overview's lock under the pointer: drawn brighter, the others dimmed.
+    @State private var hovered: Int?
 
     struct Cell: Equatable {
         var day: Int
@@ -58,14 +63,16 @@ struct WeekGrid: View {
                 ZStack(alignment: .topLeading) {
                     lines(column: column)
                     ForEach(layers) { layer in
+                        let lit = hovered == layer.id && stroke == nil
                         blocks(layer.pieces, column: column, color: layer.color,
-                               faded: editing != nil, title: editing == nil ? layer.title : nil)
+                               opacity: editing != nil ? 0.22 : lit ? 1 : hovered != nil && stroke == nil ? 0.5 : 0.85,
+                               title: editing == nil ? layer.title : nil, outlined: lit)
                     }
                     if let editing {
-                        blocks(editing.wrappedValue, column: column, color: tint, faded: false, title: nil)
+                        blocks(editing.wrappedValue, column: column, color: tint, opacity: 0.85, title: nil)
                     }
                     if !draft.isEmpty {
-                        blocks(draft, column: column, color: tint, faded: false, title: nil, outlined: true)
+                        blocks(draft, column: column, color: tint, opacity: 0.85, title: nil, outlined: true)
                     }
                     if let stroke { preview(stroke, column: column) }
                     nowLine(column: column)
@@ -73,6 +80,8 @@ struct WeekGrid: View {
                 .frame(width: geo.size.width, height: header + 24 * hourHeight, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .gesture(disabled || !interactive ? nil : drag(column: column, origin: origin))
+                .onContinuousHover { phase in hover(phase, column: column) }
+                .animation(.easeOut(duration: 0.12), value: hovered)
             }
             .frame(height: header + 24 * hourHeight)
         }
@@ -123,7 +132,7 @@ struct WeekGrid: View {
         }
     }
 
-    private func blocks(_ pieces: [LockWindow], column: CGFloat, color: Color, faded: Bool, title: String?,
+    private func blocks(_ pieces: [LockWindow], column: CGFloat, color: Color, opacity: Double, title: String?,
                         outlined: Bool = false) -> some View {
         let spans = LockWeek.spans(pieces)
         let rects: [(day: Int, a: Int, b: Int)] = spans.keys.sorted().flatMap { day in
@@ -132,7 +141,7 @@ struct WeekGrid: View {
         return ForEach(Array(rects.enumerated()), id: \.offset) { _, rect in
             let height = max(y(rect.b) - y(rect.a), 2)
             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(color.opacity(faded ? 0.22 : 0.85))
+                .fill(color.opacity(opacity))
                 .overlay {
                     if outlined {
                         RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 1.5)
@@ -187,6 +196,11 @@ struct WeekGrid: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let now = cell(value.location, column: column)
+                // A press on a lock picks it: no new block unless it really moves.
+                if stroke == nil, editing == nil, layer(at: cell(value.startLocation, column: column)) != nil,
+                   hypot(value.translation.width, value.translation.height) < 8 {
+                    return
+                }
                 if let current = stroke {
                     if current.now != now { stroke = (current.start, now, current.add) }
                 } else {
@@ -197,16 +211,17 @@ struct WeekGrid: View {
             }
             .onEnded { value in
                 defer { stroke = nil }
+                let distance = hypot(value.translation.width, value.translation.height)
+                if editing == nil, distance < 8, let layer = layer(at: cell(value.startLocation, column: column)) {
+                    onSelect?(layer.id)
+                    return
+                }
                 guard let stroke else { return }
-                let moved = hypot(value.translation.width, value.translation.height) > 4
+                let moved = distance > 4
                 let (days, from, to) = Self.rect(stroke.start, stroke.now)
                 if let editing {
                     editing.wrappedValue = LockWeek.paint(editing.wrappedValue, days: days, from: from, to: to,
                                                           add: stroke.add)
-                } else if !moved, let layer = layers.last(where: {
-                    LockWeek.covers($0.pieces, day: stroke.start.day, minute: stroke.start.minute)
-                }) {
-                    onSelect?(layer.id)
                 } else if moved || onDrawAt != nil {
                     // A click draws an hour from there (to midnight at most).
                     let to = moved ? to : min(from + 60, 24 * 60)
@@ -217,6 +232,23 @@ struct WeekGrid: View {
                                               height: y(to) - y(from)))
                 }
             }
+    }
+
+    /// The overview's lock at a cell (the one drawn on top).
+    private func layer(at cell: Cell) -> Layer? {
+        layers.last { LockWeek.covers($0.pieces, day: cell.day, minute: cell.minute) }
+    }
+
+    private func hover(_ phase: HoverPhase, column: CGFloat) {
+        guard editing == nil, interactive else { return }
+        var id: Int?
+        if case .active(let point) = phase, point.y >= header, point.x >= gutter {
+            id = layer(at: cell(point, column: column))?.id
+        }
+        if id != hovered { hovered = id }
+        #if os(macOS)
+        (id == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
+        #endif
     }
 
     /// The days and minutes between two cells, both included.
@@ -234,6 +266,9 @@ struct WeekGrid: View {
             return "\(stroke.add ? "Lock" : "Open") \(dayText) \(LockWeek.hhmm(from))–\(LockWeek.hhmm(to))"
         }
         if disabled { return "On now: it can change once it's over." }
+        if let hovered, let layer = layers.first(where: { $0.id == hovered }) {
+            return "\(layer.title): click to change it"
+        }
         if editing != nil { return "Drag to paint when it holds; start on a block to rub it out." }
         if onDrawAt != nil {
             return layers.isEmpty ? "Click or drag on the week to add a lock."
