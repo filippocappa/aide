@@ -151,6 +151,17 @@ private struct LessonRun: View {
 
     private var steps: [LessonStep] { lesson.steps }
 
+    /// On the Mac a lesson reads like a page: a narrower column, larger type, the buttons under the text's column.
+    #if os(macOS)
+    private static let column: CGFloat = 700
+    private static let reading = Font.title3
+    private static let stepTitle = Font.title.bold()
+    #else
+    private static let column: CGFloat = 860
+    private static let reading = Font.body
+    private static let stepTitle = Font.title2.bold()
+    #endif
+
     var body: some View {
         VStack(spacing: 0) {
             if case .step(let i) = phase { bar(i) }
@@ -169,7 +180,10 @@ private struct LessonRun: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .pageColumn()
+                    #if os(macOS)
+                    .padding(.top, 28)
+                    #endif
+                    .pageColumn(Self.column)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: phase) { scroll.scrollTo("top", anchor: .top) }
@@ -194,7 +208,7 @@ private struct LessonRun: View {
             #endif
         }
         .macSheetTitle(lesson.topic.title)
-        .bottomBar { bottom.padding(.horizontal, 16).padding(.vertical, 8) }
+        .bottomBar { bottom.padding(.horizontal, 16).padding(.vertical, 8).pageColumn(Self.column) }
         .sensoryFeedback(trigger: result) { _, new in
             guard let correct = new?.correct else { return nil }
             return correct ? .success : .error
@@ -215,6 +229,7 @@ private struct LessonRun: View {
             }
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
+        .pageColumn(Self.column)
         .animation(.snappy, value: i)
     }
 
@@ -223,7 +238,7 @@ private struct LessonRun: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 16) {
             TopBlock(lesson.topic.title, overline: courseName) {
-                Text("\(steps.count) steps · about \(max(3, steps.count * 2)) min")
+                Text("\(steps.count) steps · about \(max(3, steps.count * 3)) min")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
             }
             if let hook = lesson.hook, !hook.isEmpty {
@@ -271,7 +286,7 @@ private struct LessonRun: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("STEP \(s.n) OF \(steps.count)").font(.caption.weight(.semibold)).tracking(0.5)
                         .foregroundStyle(Theme.study)
-                    Text(s.title).font(.title2.bold())
+                    Text(s.title).font(Self.stepTitle)
                 }
                 Spacer()
                 Button { voice.toggle(s.say ?? s.body) } label: {
@@ -283,13 +298,13 @@ private struct LessonRun: View {
                 .buttonStyle(CardPress())
                 .accessibilityLabel(voice.speaking ? "Stop reading" : "Read it to me")
             }
-            NoteText(markdown: s.body)
+            NoteText(markdown: s.body).font(Self.reading)
                 .askingProfessor(course: nil, source: AskSource(lesson: lesson.id, step: s.n)) // #64
             if anotherWay {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("ANOTHER WAY TO SEE IT").font(.caption2.weight(.semibold)).tracking(0.5)
                         .foregroundStyle(Theme.study)
-                    NoteText(markdown: s.again)
+                    NoteText(markdown: s.again).font(Self.reading)
                         .askingProfessor(course: nil, source: AskSource(lesson: lesson.id, step: s.n))
                 }
                 .padding(16)
@@ -568,7 +583,8 @@ private struct LessonRun: View {
             big("Back to the step", filled: false) { withAnimation(.snappy) { asking = false; typing = false } }
         } else if !gotIt {
             HStack(spacing: 10) {
-                pill(anotherWay ? "Still not clear" : "Not quite", anotherWay ? "questionmark" : "arrow.uturn.left", .orange) {
+                pill(anotherWay ? "Still not clear" : "Not quite", anotherWay ? "questionmark" : "arrow.uturn.left", .orange,
+                     filled: false) {
                     voice.stop()
                     if anotherWay {
                         withAnimation(.snappy) { asking = true }
@@ -577,7 +593,7 @@ private struct LessonRun: View {
                         withAnimation(.snappy) { anotherWay = true }
                     }
                 }
-                pill(anotherWay ? "Got it now" : "Got it", "checkmark", Theme.study) {
+                pill(anotherWay ? "Got it now" : "Got it", "checkmark", Theme.study, filled: true) {
                     voice.stop()
                     withAnimation(.snappy) { gotIt = true; asking = false }
                 }
@@ -619,12 +635,16 @@ private struct LessonRun: View {
             .frame(height: 30)
     }
 
-    private func pill(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    /// Filled: the step's main answer, in its colour; else a quiet one, its colour only on the symbol.
+    private func pill(_ title: String, _ symbol: String, _ color: Color, filled: Bool,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.body.weight(.semibold)).foregroundStyle(color)
-                .frame(maxWidth: .infinity).frame(height: 52)
-                .background(color.opacity(0.14), in: Capsule())
+            Label { Text(title).foregroundStyle(filled ? Color.white : Color.primary) } icon: {
+                Image(systemName: symbol).foregroundStyle(filled ? Color.white : color)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity).frame(height: 52)
+            .background(filled ? color : Theme.chip, in: Capsule())
         }
         .buttonStyle(CardPress())
         .disabled(busy)
