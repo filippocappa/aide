@@ -433,7 +433,8 @@ card's answer and pass right (the gist is there) or wrong; blank for "I don't kn
 whether it was right and why (the explanation it returns), and ask the next question it gives you. If they stop, \
 end_quiz. Answers count for what comes back next time, so record every one. When they'd rather do it in the app (a \
 practice exam, flashcards, a lesson), open_page puts the button under your reply: practice_exam, study_session \
-(a topic or the whole course) or lesson (a topic).
+(a topic or the whole course) or lesson (a topic). When they just want to study, or you'd offer them a review, \
+study_now: one tap to a ~25-minute round for the course (what's due, then the exam plan's next lesson or practice).
 - Course dates: course_dates lists a course's exams, mid-terms and deadlines; when the user corrects one or tells you \
 of one, edit_course_date, add_course_date or hide_course_date (a wrong one). Their changes stay when the course is \
 read again.

@@ -9,10 +9,17 @@ turns that into something to do right now, for the course whose exam is nearest 
    practice on the topic with the most left, or a mock exam when only mocks are left, or the weakest topic's review;
 3. after a lesson, a few questions and flashcards on its topic, so what was just read is recalled once.
 
+In an exam's last week (`CRAM_DAYS`) spaced repetition's long gaps don't fit, so there's no warm-up of what's due:
+the day's first round starts with a short recap of the topics whose lessons were finished on the last day before
+today, then the next lesson and its recall, about three topics a day; on the last day before the exam a mock (while
+mocks are left), then the weakest topics, and no new lesson.
+
 No model call: it's put together from the plan, the schedule and the lessons on every ask, and nothing is stored.
 """
 
 from __future__ import annotations
+
+from datetime import datetime
 
 ROUND = 25  # minutes
 WARM_SHARE = 0.2  # of the round, at most, for what's due
@@ -21,6 +28,8 @@ STEP_MIN = 1.5  # minutes a lesson's step takes
 UNWRITTEN_STEPS = 8  # a lesson not written yet, for the minutes
 QUESTION_MIN, CARD_MIN = 1.5, 0.5
 AFTER_MIN = 5  # minutes of practice after a lesson
+CRAM_DAYS = 7  # an exam this close: a recap of yesterday's topics instead of what's due
+RECAP_EACH = 2  # questions, and flashcards, per topic in the recap
 
 
 class NothingToStudy(Exception):
@@ -58,20 +67,25 @@ class StudyNow:
         left = float(minutes)
         steps: list[dict] = []
 
-        if due := self.quizzes.due_json(course_id)["due"]:
+        cram = target is not None and target["days_left"] <= CRAM_DAYS
+        if cram:
+            if recap := self._recap(course_id):
+                steps.append(recap)
+                left -= recap["minutes"]
+        elif due := self.quizzes.due_json(course_id)["due"]:
             n = min(due, max(5, round(minutes * WARM_SHARE / ITEM_MIN)))
             took = max(1, round(n * ITEM_MIN))
             steps.append({"kind": "review", "title": "Warm up", "count": n, "minutes": took,
                           "detail": _count(n, "due card or question", "due cards and questions")})
             left -= took
 
-        main = self._main(course_id, target, left)
+        main = self._main(course_id, target, left, last_day=cram and target["days_left"] <= 1)
         if main:
             steps.append(main)
             left -= main["minutes"]
             if main["kind"] == "lesson":
                 topic = self.notebook.topic(main["topic"]["id"])
-                if after := self._practice(course_id, topic, max(AFTER_MIN, left), "Recall it"):
+                if after := self._practice(course_id, [topic], max(AFTER_MIN, left), "Recall"):
                     steps.append(after)
         self.lessons.ahead(course_id)  # the lessons after this one, written while this one is done
         return {"course": course_id, "name": course["name"] if course else None,
@@ -83,18 +97,46 @@ class StudyNow:
     def _has_topics(self, course_id: int) -> bool:
         return any(t["body"].strip() for t in self.notebook.topics(course_id))
 
-    def _main(self, course_id: int, target: dict | None, room: float) -> dict | None:
-        """The round's main part: the plan's next step for the course."""
+    def _recap(self, course_id: int) -> dict | None:
+        """A few questions and flashcards on the topics whose lessons were finished on the last day before today
+        that had any, in the exam's topics; nothing once any of them has been answered today."""
+        tz, today = self.study.tz, self.quizzes.today()
+        scope = self.quizzes.scope(course_id)
+        days: dict = {}
+        for r in self.notebook.conn.execute(
+                "SELECT t.public_id, t.title, l.finished_at FROM lessons l JOIN topics t ON t.id = l.topic_id "
+                "WHERE l.course_id = ? AND l.finished_at IS NOT NULL", (course_id,)):
+            day = datetime.fromisoformat(r[2]).astimezone(tz).date()
+            if day < today and (scope is None or r[0] in scope):
+                days.setdefault(day, []).append({"public_id": r[0], "title": r[1]})
+        if not days:
+            return None
+        topics = days[max(days)]
+        ids = [t["public_id"] for t in topics]
+        items = self.quizzes.bank(course_id, ids) + self.quizzes.cards(course_id, ids)
+        if any(q["last"] and datetime.fromisoformat(q["last"]["answered_at"]).astimezone(tz).date() == today
+               for q in items):
+            return None
+        step = self._practice(course_id, topics, len(topics) * RECAP_EACH * (QUESTION_MIN + CARD_MIN), "Recap",
+                              most=len(topics) * RECAP_EACH)
+        if step and len(topics) > 1:
+            step["title"] = f"Recap {_count(len(topics), 'topic', 'topics')} from {_day(max(days), today)}"
+        return step
+
+    def _main(self, course_id: int, target: dict | None, room: float, last_day: bool = False) -> dict | None:
+        """The round's main part: the plan's next step for the course. The day before the exam: mocks, then the
+        weakest topics, and nothing new to learn."""
         rows = (target or {}).get("topics") or []
-        learn = next((r for r in rows if r["learn_min"] >= 1), None)
+        learn = None if last_day else next((r for r in rows if r["learn_min"] >= 1), None)
         if learn is None and not rows:  # no exam ahead: the path's next topic
             nxt = self.lessons.next_topic(course_id)
             learn = {"id": nxt["public_id"], "title": nxt["title"]} if nxt else None
         if learn is not None and (topic := self.notebook.topic(learn["id"])) is not None:
             return self._lesson(topic)
-        practise = max((r for r in rows if r["practise_min"] >= 1), key=lambda r: r["practise_min"], default=None)
+        practise = None if last_day else max((r for r in rows if r["practise_min"] >= 1),
+                                             key=lambda r: r["practise_min"], default=None)
         if practise is not None and (topic := self.notebook.topic(practise["id"])) is not None:
-            return self._practice(course_id, topic, room, "Practise")
+            return self._practice(course_id, [topic], room, "Practise")
         mocks = (target or {}).get("mocks") or {}
         if mocks.get("taken", 0) < mocks.get("count", 0):
             return {"kind": "mocks", "title": "Take a mock exam",
@@ -102,7 +144,7 @@ class StudyNow:
                     "minutes": int(mocks.get("minutes_each") or 60)}
         weakest = min((r for r in rows if r["items"]), key=lambda r: r["known"] / r["items"], default=None)
         if weakest is not None and (topic := self.notebook.topic(weakest["id"])) is not None:
-            return self._practice(course_id, topic, room, "Review")
+            return self._practice(course_id, [topic], room, "Review")
         return None
 
     def _lesson(self, topic: dict) -> dict:
@@ -125,18 +167,26 @@ class StudyNow:
                 "lesson": self.lessons.brief(lesson, topic) if lesson else None,
                 "minutes": max(3, round((steps - at) * STEP_MIN))}
 
-    def _practice(self, course_id: int, topic: dict, room: float, verb: str) -> dict | None:
-        """A study session on the topic sized to `room` minutes: about two flashcards a question."""
-        bank = self.quizzes.bank(course_id, [topic["public_id"]])
-        cards = self.quizzes.cards(course_id, [topic["public_id"]])
+    def _practice(self, course_id: int, topics: list[dict], room: float, verb: str,
+                  most: int | None = None) -> dict | None:
+        """A study session on the topics sized to `room` minutes: about two flashcards a question (at most `most`
+        of each)."""
+        ids = [t["public_id"] for t in topics]
+        bank, cards = self.quizzes.bank(course_id, ids), self.quizzes.cards(course_id, ids)
         if not bank and not cards:
             return None
         count = min(len(bank), max(1, round(room * 0.5 / QUESTION_MIN))) if bank else 0
         flash = min(len(cards), max(2, round((room - count * QUESTION_MIN) / CARD_MIN))) if cards else 0
+        if most is not None:
+            count, flash = min(count, most), min(flash, most)
         parts = [p for p in (_count(count, "question", "questions"), _count(flash, "flashcard", "flashcards")) if p]
-        return {"kind": "practice", "title": f"{verb} {topic['title']}", "detail": " and ".join(parts),
-                "topics": [{"id": topic["public_id"], "title": topic["title"]}], "count": count, "cards": flash,
+        return {"kind": "practice", "title": f"{verb} {topics[0]['title']}", "detail": " and ".join(parts),
+                "topics": [{"id": t["public_id"], "title": t["title"]} for t in topics], "count": count, "cards": flash,
                 "minutes": max(2, round(count * QUESTION_MIN + flash * CARD_MIN))}
+
+
+def _day(day, today) -> str:
+    return "yesterday" if (today - day).days == 1 else day.strftime("%A")
 
 
 def _count(n: int, one: str, many: str) -> str:

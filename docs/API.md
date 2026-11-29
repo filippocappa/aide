@@ -166,7 +166,7 @@ from the tools the assistant used in that turn, not parsed from its text:
   - `aide://study`: the Study tab. `aide://study/<course id>`: the course's page. `…/practice`: its practice exam.
     `…/quiz`: the Study page for the course, or one topic with `?topic=<t_…>&title=<title>`. `…/due` (since
     2026-11-07): the course's Due today deck (spaced repetition). `…/lesson?topic=<t_…>
-    &title=<title>`: that topic's lesson.
+    &title=<title>`: that topic's lesson. `…/now` (since 2026-11-29): Study now's round for the course.
   - `aide://settings`: Settings. `aide://settings/<page>`, `<page>` one of `digests`, `memory`, `voice`, `plan`
     (Claude plan), `browser`, `nutrition`, `videos`, `notifications`, `reminders`, `health`, `bedtime` (since
     2026-11-03), `location` (location and trams), `screentime`, `payments`, `moodle`, `obsidian`. A page the device doesn't have (the Mac has no
@@ -1318,8 +1318,14 @@ exam), else the course with the most written topics. The steps, in order:
    ahead, the Learn path's `next`; the lesson is asked for here if it isn't written, so it may be `building`), else
    `practice` on the topic with the most practice left ("Practise …"), else `mocks` while mocks are left, else
    `practice` on the weakest topic ("Review …").
-3. After a lesson, `practice` "Recall it" on its topic: a few questions and flashcards.
+3. After a lesson, `practice` "Recall …" on its topic: a few questions and flashcards.
 Each ask also has the next two lessons written ahead (as finishing a lesson does).
+
+In the exam's last 7 days (`days_left` ≤ 7) spaced repetition's gaps don't fit, so there's no warm-up of what's due.
+Instead the day's first round starts with `practice` "Recap …": up to 2 questions and 2 flashcards a topic, on the
+exam's topics whose lessons were finished on the last day before today that had any; once any of them is answered
+today it's gone. On the last day (`days_left` ≤ 1) the main part is a mock while mocks are left, then the weakest
+topic, never a new lesson or practice.
 
 | Endpoint | Body | Response |
 |---|---|---|

@@ -24,8 +24,8 @@ class FakePlan:
         return {"targets": self.targets}
 
 
-def target(cid, rows, mocks=None):
-    return {"course": cid, "what": "2nd mid-term", "kind": "mid-term", "date": "2026-12-03", "days_left": 4,
+def target(cid, rows, mocks=None, days_left=4):
+    return {"course": cid, "what": "2nd mid-term", "kind": "mid-term", "date": "2026-12-03", "days_left": days_left,
             "need_min": 600, "status": "short", "topics": rows,
             "mocks": mocks or {"count": 2, "taken": 0, "minutes_each": 60}}
 
@@ -71,7 +71,7 @@ def test_a_round_is_the_plans_next_lesson_then_a_recall_and_the_lesson_is_writte
 
 def test_due_items_warm_up_first_and_only_whats_due(now):
     islm = now.t["islm"]
-    now.plan.targets = [target(now.cid, [row(islm, practise=30)])]
+    now.plan.targets = [target(now.cid, [row(islm, practise=30)], days_left=30)]
     q = now.quizzes.bank(now.cid)[0]
     now.quizzes._record(now.cid, q, "Z", ago(1))  # missed yesterday: due today
     r = run(now.store.round())
@@ -124,3 +124,27 @@ def test_the_endpoint(now, nb):
     deck = nb.api.post("/v1/quizzes", json={"course": now.cid, "kind": "study", "due": True, "new": False},
                        headers=AUTH)
     assert deck.status_code == 409  # nothing due, and no new ones asked for
+
+
+def test_in_the_last_week_yesterdays_lessons_come_back_once_instead_of_whats_due(now):
+    islm, pc = now.t["islm"], now.t["pc"]
+    now.plan.targets = [target(now.cid, [row(pc, learn=40), row(islm, practise=30)])]
+    now.quizzes._record(now.cid, now.quizzes.bank(now.cid, [pc["public_id"]])[0], "Z", ago(2))  # due, but not now
+    lid = now.lessons.want(islm)["public_id"]
+    now.nb.db.conn.execute("UPDATE lessons SET finished_at = ? WHERE public_id = ?", (ago(1), lid))
+    recap, lesson, recall = run(now.store.round())["steps"]
+    assert recap["title"] == "Recap The IS-LM model" and [t["id"] for t in recap["topics"]] == [islm["public_id"]]
+    assert 0 < recap["count"] <= 2 and recap["cards"] <= 2
+    assert lesson["kind"] == "lesson" and lesson["topic"]["id"] == pc["public_id"] and recall["title"].startswith("Recall")
+    now.quizzes._record(now.cid, now.quizzes.bank(now.cid, [islm["public_id"]])[0], "A", ago(0))  # recapped today
+    assert run(now.store.round())["steps"][0]["kind"] == "lesson"
+
+
+def test_the_day_before_the_exam_is_a_mock_then_the_weakest_and_nothing_new(now):
+    islm, pc = now.t["islm"], now.t["pc"]
+    rows = [row(pc, learn=40, known=0), row(islm, practise=30, known=2)]
+    now.plan.targets = [target(now.cid, rows, days_left=1)]
+    assert [s["kind"] for s in run(now.store.round())["steps"]] == ["mocks"]
+    now.plan.targets = [target(now.cid, rows, {"count": 2, "taken": 2}, days_left=1)]
+    [review] = run(now.store.round())["steps"]
+    assert review["title"] == "Review Phillips curve"

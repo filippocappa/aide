@@ -230,6 +230,7 @@ struct StudyView: View {
         case .quiz: studying = StudyTarget(course: course.id, name: course.title, topics: link.topic.map { [$0] } ?? [],
                                            afterFocus: link.focus)
         case .due: studying = StudyTarget(course: course.id, name: course.title, due: true)
+        case .now: studyNow = StudyNowTarget(course: course.id)
         case .lesson:
             guard let topic = link.topic else { return }
             lesson = LinkedLesson(course: course, topic: LessonTopicRef(id: topic, title: link.title ?? "Lesson"))

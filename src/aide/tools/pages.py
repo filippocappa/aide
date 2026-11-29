@@ -21,6 +21,7 @@ PAGES = {
     "practice_exam": ("Practice exam", "aide://study/{id}/practice"),
     "study_session": ("Study", "aide://study/{id}/quiz"),
     "due_today": ("Due today", "aide://study/{id}/due"),
+    "study_now": ("Study now", "aide://study/{id}/now"),
     "lesson": ("Lesson", "aide://study/{id}/lesson"),
     "settings": ("Settings", "aide://settings"),
     "settings_digests": ("Digests", "aide://settings/digests"),
@@ -40,7 +41,7 @@ PAGES = {
     "settings_moodle": ("Moodle", "aide://settings/moodle"),
     "settings_obsidian": ("Obsidian", "aide://settings/obsidian"),
 }
-COURSE_PAGES = ("course", "practice_exam", "study_session", "due_today", "lesson")
+COURSE_PAGES = ("course", "practice_exam", "study_session", "due_today", "study_now", "lesson")
 
 
 def open_card(title: str, subtitle: str | None, url: str) -> dict:
@@ -80,11 +81,12 @@ def page_tools(study=None, notebook=None) -> list[Tool]:
         "never jumps by itself). Use it when the user asks to go somewhere or start something that happens in the "
         "app (a practice exam, a study session, a lesson), and for what only the phone can do: picking Screen Time "
         "apps, permissions, the server connection, the camera. course_* pages need `course`; a lesson needs "
-        "`topic`, a study session may take one.",
+        "`topic`, a study session may take one. study_now is a ~25-minute round put together for the course (what's "
+        "due, then the exam plan's next lesson or practice): the button when they just want to study.",
         {"type": "object", "additionalProperties": False, "required": ["page"], "properties": {
             "page": {"type": "string", "enum": list(PAGES)},
             "course": {"type": "string", "description": "the course's name, for course, practice_exam, "
-                       "study_session, due_today and lesson"},
+                       "study_session, due_today, study_now and lesson"},
             "topic": {"type": "string", "description": "a notebook topic's id or title, for lesson and study_session"},
             "note": {"type": "string", "description": "a few words under the button, e.g. what to do there"}}},
         open_page)]
