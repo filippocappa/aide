@@ -257,8 +257,9 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   this Mac (`MacLockApps`). `Mac/MacShield.swift` quits a covered app when it opens or comes forward (hides it if it
   won't quit) and Pebble pops up asleep over its Dock icon with Open anyway. The Locks page
   (`Mac/MacScreenTimeView.swift`, its pieces in `Mac/MacLockParts.swift`; 2026-11-29), tabs Schedule · Limits · Lists ·
-  Browsers: the week with every lock painted (drag to draw a new one, a suggested name like "Mornings"), a card per lock,
-  each lock's editor its name, the week, a list to close (chips) and Strict; Lock now is a popover (a list, how long,
+  Browsers: the week with every lock painted (a click or drag on it opens a popover by the block, `Mac/MacLockTimes.swift`:
+  a suggested name like "Mornings", from and to, the days it repeats on like an alarm, the list, Strict), a card per lock,
+  each lock's editor its name, its times as rows over the week, a list to close (chips) and Strict; Lock now is a popover (a list, how long,
   strict). The old "usual apps" (`MacLockApps.usual`) show as the list Distractions: Lock now's and Coach's. Debug builds:
   `-shieldTest 2` adds a local 2-minute lock.
   Aide Guard (#85, 2026-11-23, `Mac/MacGuard.swift`, `Guard/`): a quit Aide left Bedtime unenforced, so the shield,
