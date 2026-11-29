@@ -129,6 +129,15 @@ struct MacScreenTimeView: View {
             .padding(.bottom, 32)
             .pageColumn(1040)
         }
+        .overlay {
+            // A click anywhere outside the week's popover or Lock now's closes it (the popover doesn't by itself
+            // for clicks on this page, and a click on the week would otherwise do nothing).
+            if drawn != nil || lockingNow {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { drawn = nil; lockingNow = false }
+            }
+        }
         .background(Theme.grouped)
         .navigationTitle("Locks")
         .sheet(item: $unlocking) { item in MacUnlockSheet(hold: item.hold, pass: item.pass) }
