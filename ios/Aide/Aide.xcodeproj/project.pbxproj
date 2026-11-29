@@ -93,6 +93,7 @@
 		3C0ACD19CCAFE22FFC075630 /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEB482052BA9CB53D3B8410 /* ChatsView.swift */; };
 		3C310BD9B33D48E1640A8288 /* BedtimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C7557E4884EAD2417AE8DA /* BedtimeView.swift */; };
 		3CA6E37A3296746227026CF7 /* ShieldConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21264FA61ED8665DC82B517 /* ShieldConfig.swift */; };
+		3CAFDECE9227B0600F15BFD6 /* MacLockTimes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 128665A1BED26EB8F6AEEC61 /* MacLockTimes.swift */; };
 		3D0111BD8AD5B12BEFAD16CF /* ScanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC045FC4847C746FA98D8C55 /* ScanViews.swift */; };
 		3D533DFC5B0CE8E94D3D2FD2 /* WeightViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */; };
 		3DD8BDBFB9B9E68501A77B7D /* icon-16.png in Resources */ = {isa = PBXBuildFile; fileRef = E271A9C084A21D473B7EAFD9 /* icon-16.png */; };
@@ -483,6 +484,7 @@
 		0ED3D94C12E8FE5324793C80 /* LockMonitor.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LockMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		105404D7A7140F4B8B3BBAF8 /* AgentInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentInfoView.swift; sourceTree = "<group>"; };
 		11CFF731DF48A1AB94AD7194 /* PaymentIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentIntent.swift; sourceTree = "<group>"; };
+		128665A1BED26EB8F6AEEC61 /* MacLockTimes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLockTimes.swift; sourceTree = "<group>"; };
 		1292B0F4A4E45229FB6C10E0 /* LockMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockMonitor.swift; sourceTree = "<group>"; };
 		148A57EF978A9887AF00FE8A /* ReminderSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderSyncService.swift; sourceTree = "<group>"; };
 		14EA91472361A6FFD6974E45 /* LectureRecorderViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LectureRecorderViews.swift; sourceTree = "<group>"; };
@@ -943,6 +945,7 @@
 				66A2A8015904AED87DD8DC10 /* MacGuard.swift */,
 				3D3CFB8E6C336BE4768DB561 /* MacList.swift */,
 				4BE6BBD840B8A2499AAE3962 /* MacLockParts.swift */,
+				128665A1BED26EB8F6AEEC61 /* MacLockTimes.swift */,
 				ED75A40C75D31819393889F1 /* MacLoginItem.swift */,
 				0A8D813CE0493DAE81AB8566 /* MacMenuBarPanel.swift */,
 				E82E2D2F31C60F70DB974B92 /* MacNavigationStack.swift */,
@@ -1680,6 +1683,7 @@
 				66D37279292EF350D6D65C72 /* MacGuard.swift in Sources */,
 				560B7380C6D9D3882D360581 /* MacList.swift in Sources */,
 				73D43C9CCBDBBF37A3789B8A /* MacLockParts.swift in Sources */,
+				3CAFDECE9227B0600F15BFD6 /* MacLockTimes.swift in Sources */,
 				F2942EA09BFC19DE9E840178 /* MacLoginItem.swift in Sources */,
 				18FD927E56D5759F9BF2BFA6 /* MacMenuBarPanel.swift in Sources */,
 				48987567C6B9D6E88B770CC3 /* MacNavigationStack.swift in Sources */,

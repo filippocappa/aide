@@ -19,6 +19,16 @@ struct MacScreenTimeView: View {
     @State private var editingList: EditingList?
     @State private var editingRation: EditingRation?
     @State private var lockingNow = false
+    /// A block drawn on the week: its popover, pointing at it.
+    @State private var drawn: Drawn?
+    /// The drawn lock as the popover has it now, shown on the week behind.
+    @State private var draft: [LockWindow] = []
+
+    struct Drawn: Identifiable {
+        let id = UUID()
+        let windows: [LockWindow]
+        let rect: CGRect
+    }
 
     enum Tab: String, CaseIterable {
         case schedule, limits, lists, browsers
@@ -69,8 +79,8 @@ struct MacScreenTimeView: View {
     /// A lock to change, or a new one (nil).
     struct Editing: Identifiable {
         let lock: ScreenLock?
-        /// A new lock's week, drawn on the overview.
-        var windows: [LockWindow] = []
+        /// A new lock as the week's popover had it.
+        var draft = MacLockDraft(windows: [])
         var id: Int { lock?.id ?? 0 }
     }
 
@@ -132,7 +142,7 @@ struct MacScreenTimeView: View {
         .sheet(item: $editing) { item in
             NavigationStack {
                 MacLockEditor(lock: item.lock, apps: item.lock.map { screenTime.lockApps[$0.id] } ?? nil,
-                              windows: item.windows)
+                              draft: item.draft)
             }
         }
         .task { await screenTime.sync() }
@@ -158,8 +168,16 @@ struct MacScreenTimeView: View {
         }
         MacCard {
             WeekGrid(layers: weekly.filter(\.enabled).map(WeekGrid.Layer.init), hourHeight: 17,
-                     onDraw: { editing = Editing(lock: nil, windows: $0) },
-                     onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } })
+                     onDrawAt: { windows, rect in drawn = Drawn(windows: windows, rect: rect) },
+                     onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } },
+                     draft: draft)
+                .popover(item: $drawn, attachmentAnchor: .rect(.rect(drawn?.rect ?? .zero)), arrowEdge: .trailing) { item in
+                    MacQuickLock(windows: item.windows, onChange: { draft = $0 }, more: { more in
+                        drawn = nil
+                        editing = Editing(lock: nil, draft: more)
+                    }, done: { drawn = nil })
+                }
+                .onChange(of: drawn == nil) { _, gone in if gone { draft = [] } }
         }
         MacCardsHeading(title: "Your locks",
                         detail: "Each holds on your phone too. Coach can set them in chat: \"no Mac after 23:00\".")
@@ -402,14 +420,14 @@ private struct MacLockEditor: View {
     @State private var list: Int?
     @State private var confirmDelete = false
 
-    /// `windows`: a new lock's week, drawn on the overview.
-    init(lock: ScreenLock?, apps: Set<String>?, windows: [LockWindow] = []) {
+    /// `draft`: a new lock as the week's popover had it.
+    init(lock: ScreenLock?, apps: Set<String>?, draft: MacLockDraft = MacLockDraft(windows: [])) {
         self.lock = lock
-        _list = State(initialValue: lock?.list)
-        _title = State(initialValue: lock?.title ?? "")
-        _windows = State(initialValue: lock.map(LockClock.pieces) ?? windows)
+        _list = State(initialValue: lock?.list ?? draft.list)
+        _title = State(initialValue: lock?.title ?? draft.title)
+        _windows = State(initialValue: lock.map(LockClock.pieces) ?? draft.windows)
         _enabled = State(initialValue: lock?.enabled ?? true)
-        _strict = State(initialValue: lock?.isStrict ?? false)
+        _strict = State(initialValue: lock?.isStrict ?? draft.strict)
         _ownApps = State(initialValue: apps != nil)
         _apps = State(initialValue: apps ?? [])
     }
@@ -436,6 +454,7 @@ private struct MacLockEditor: View {
                             Button("Clear") { windows = [] }.buttonStyle(.borderless)
                         }
                     }
+                    MacLockTimeRows(windows: $windows, tint: tint, disabled: on)
                     WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.id >= 0 && $0.id != lock?.id }
                                 .map(WeekGrid.Layer.init),
                              editing: $windows, tint: tint, hourHeight: 15, disabled: on)
@@ -505,7 +524,7 @@ private struct MacLockEditor: View {
                 }
             }
             Text(on ? "On now: its week and what it closes change once it's over."
-                 : windows.isEmpty ? "Drag on the week to paint when it holds."
+                 : windows.isEmpty ? "Add a time, or drag on the week to paint when it holds."
                  : "\(LockWords.when(windows)) · \(LockWords.hours(windows))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

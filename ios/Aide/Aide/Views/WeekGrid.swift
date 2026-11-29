@@ -23,7 +23,12 @@ struct WeekGrid: View {
     /// Drawn only (a preview that opens a page): no gestures, no caption.
     var interactive = true
     var onDraw: (([LockWindow]) -> Void)? = nil
+    /// The same, with where the drawn block is in the grid (for a popover pointing at it); a click on empty time
+    /// draws an hour from there.
+    var onDrawAt: (([LockWindow], CGRect) -> Void)? = nil
     var onSelect: ((Int) -> Void)? = nil
+    /// A lock being made (the overview's popover): drawn over the others, outlined.
+    var draft: [LockWindow] = []
 
     /// The drag going on: where it started and where it is (day 1–7, minute snapped down to 15).
     @State private var stroke: (start: Cell, now: Cell, add: Bool)?
@@ -33,6 +38,7 @@ struct WeekGrid: View {
         var minute: Int
     }
 
+    private static let space = "weekGrid"
     private let gutter: CGFloat = 30
     private let header: CGFloat = 20
     private static let step = 15
@@ -48,6 +54,7 @@ struct WeekGrid: View {
             }
             GeometryReader { geo in
                 let column = max((geo.size.width - gutter) / 7, 1)
+                let origin = geo.frame(in: .named(Self.space)).origin
                 ZStack(alignment: .topLeading) {
                     lines(column: column)
                     ForEach(layers) { layer in
@@ -57,15 +64,19 @@ struct WeekGrid: View {
                     if let editing {
                         blocks(editing.wrappedValue, column: column, color: tint, faded: false, title: nil)
                     }
+                    if !draft.isEmpty {
+                        blocks(draft, column: column, color: tint, faded: false, title: nil, outlined: true)
+                    }
                     if let stroke { preview(stroke, column: column) }
                     nowLine(column: column)
                 }
                 .frame(width: geo.size.width, height: header + 24 * hourHeight, alignment: .topLeading)
                 .contentShape(Rectangle())
-                .gesture(disabled || !interactive ? nil : drag(column: column))
+                .gesture(disabled || !interactive ? nil : drag(column: column, origin: origin))
             }
             .frame(height: header + 24 * hourHeight)
         }
+        .coordinateSpace(name: Self.space)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }
@@ -112,7 +123,8 @@ struct WeekGrid: View {
         }
     }
 
-    private func blocks(_ pieces: [LockWindow], column: CGFloat, color: Color, faded: Bool, title: String?) -> some View {
+    private func blocks(_ pieces: [LockWindow], column: CGFloat, color: Color, faded: Bool, title: String?,
+                        outlined: Bool = false) -> some View {
         let spans = LockWeek.spans(pieces)
         let rects: [(day: Int, a: Int, b: Int)] = spans.keys.sorted().flatMap { day in
             (spans[day] ?? []).map { (day, $0.0, $0.1) }
@@ -121,6 +133,11 @@ struct WeekGrid: View {
             let height = max(y(rect.b) - y(rect.a), 2)
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(color.opacity(faded ? 0.22 : 0.85))
+                .overlay {
+                    if outlined {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 1.5)
+                    }
+                }
                 .overlay(alignment: .topLeading) {
                     if let title, height >= 26 {
                         Text(title)
@@ -166,7 +183,7 @@ struct WeekGrid: View {
         return Cell(day: day, minute: minute)
     }
 
-    private func drag(column: CGFloat) -> some Gesture {
+    private func drag(column: CGFloat, origin: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let now = cell(value.location, column: column)
@@ -190,8 +207,14 @@ struct WeekGrid: View {
                     LockWeek.covers($0.pieces, day: stroke.start.day, minute: stroke.start.minute)
                 }) {
                     onSelect?(layer.id)
-                } else if moved {
-                    onDraw?(LockWeek.paint([], days: days, from: from, to: to, add: true))
+                } else if moved || onDrawAt != nil {
+                    // A click draws an hour from there (to midnight at most).
+                    let to = moved ? to : min(from + 60, 24 * 60)
+                    let windows = LockWeek.paint([], days: days, from: from, to: to, add: true)
+                    onDraw?(windows)
+                    onDrawAt?(windows, CGRect(x: origin.x + gutter + CGFloat(days.lowerBound - 1) * column,
+                                              y: origin.y + y(from), width: CGFloat(days.count) * column,
+                                              height: y(to) - y(from)))
                 }
             }
     }
@@ -212,6 +235,10 @@ struct WeekGrid: View {
         }
         if disabled { return "On now: it can change once it's over." }
         if editing != nil { return "Drag to paint when it holds; start on a block to rub it out." }
+        if onDrawAt != nil {
+            return layers.isEmpty ? "Click or drag on the week to add a lock."
+                : "Click a lock to change it; click or drag on empty time to add one."
+        }
         return layers.isEmpty ? "Drag on the week to draw a lock." : "Tap a lock to change it, or drag on the week to draw a new one."
     }
 
