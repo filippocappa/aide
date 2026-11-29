@@ -530,7 +530,7 @@ private struct MacLockEditor: View {
                     MacLockTimeRows(windows: $windows, tint: tint, disabled: on)
                     WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.id >= 0 && $0.id != lock?.id }
                                 .map(WeekGrid.Layer.init),
-                             editing: $windows, tint: tint, hourHeight: 15, disabled: on)
+                             editing: $windows, tint: tint, hourHeight: 26, disabled: on)
                 }
                 closesCard
                 MacCard {
