@@ -7,6 +7,24 @@
       buildImplicitDependencies = "YES"
       buildArchitectures = "Automatic"
       runPostActionsOnFailure = "NO">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Keep Safari to the installed extension"
+               scriptText = "app=&quot;${TARGET_BUILD_DIR}/${WRAPPER_NAME}&quot;&#10;case &quot;$app&quot; in /Applications/*) exit 0 ;; esac&#10;( sleep 3&#10;  pluginkit -r &quot;$app/Contents/PlugIns/AideSafari.appex&quot;&#10;  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u &quot;$app&quot;&#10;) &gt;/dev/null 2&gt;&amp;1 &amp;&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
+                     BuildableName = "AideMac.app"
+                     BlueprintName = "AideMac"
+                     ReferencedContainer = "container:Aide.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"

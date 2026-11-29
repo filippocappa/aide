@@ -418,5 +418,17 @@ schemes:
     build:
       targets:
         AideMac: all
+      # Xcode registers each build with Launch Services, and Safari then lists its extension a second time
+      # beside the one in /Applications. Only the installed copy should be there.
+      postActions:
+        - name: Keep Safari to the installed extension
+          settingsTarget: AideMac
+          script: |
+            app="${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
+            case "$app" in /Applications/*) exit 0 ;; esac
+            ( sleep 3
+              pluginkit -r "$app/Contents/PlugIns/AideSafari.appex"
+              /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app"
+            ) >/dev/null 2>&1 &
     run:
       config: Debug
