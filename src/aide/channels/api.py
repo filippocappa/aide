@@ -29,6 +29,7 @@ from ..drafts import Drafts
 from ..browser import BrowserError, check_site, full_url, site_of
 from ..engine import Engine
 from ..examplan import ExamPlan
+from ..studynow import ROUND, NothingToStudy, StudyNow
 from ..errands import ErrandRunner, ErrandStore
 from ..pricewatch import PriceWatches
 from ..releases import Releases
@@ -246,6 +247,8 @@ class QuizStart(BaseModel):
     kind: Literal["exam", "study"] = "exam"  # study: the Study page, untimed, each answer shown and marked as it comes
     write: int = Field(default=0, ge=0, le=MOST_QUESTIONS)  # study: flashcards answered in words, marked by the model
     due: bool = False  # study: the Due today deck (spaced repetition); count, cards, exercises, write, topics unused
+    new: bool = True  # the Due today deck: then never-answered ones too; false: only what's due
+    limit: int = Field(default=MOST_QUESTIONS, ge=1, le=MOST_QUESTIONS)  # the Due today deck: at most this many
 
 
 class WriterIn(BaseModel):
@@ -847,6 +850,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     lessons = lessons or LessonStore(notebook, lesson_ask, engine.plan_blocked if engine else None, decider=decider)
     lessons.mastery = lessons.mastery or quizzes.mastery
+    lessons.scope = lessons.scope or quizzes.scope
     asks = asks or AskStore(db.conn, study, notebook, study.files, agent, lesson_ask, lessons)
     reviews = reviews or ReviewStore(db.conn, tz, calendar, study)
     plans = plans or PlanStore(db.conn, tz, calendar, reviews)
@@ -1871,6 +1875,16 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, "the exam plan isn't set up")
         return examplan
 
+    now_round = StudyNow(examplan, quizzes, lessons, notebook, study)
+
+    @app.get("/v1/study/now", dependencies=[Depends(auth)])
+    async def study_now(course: int | None = None, minutes: int = Query(default=ROUND, ge=10, le=120)):
+        """One round of study, ready to start: what's due, the plan's next step, a recall after a lesson."""
+        try:
+            return await now_round.round(course_or_404(course) if course is not None else None, minutes)
+        except NothingToStudy as e:
+            raise HTTPException(409, str(e)) from None
+
     @app.get("/v1/study/plan", dependencies=[Depends(auth)])
     async def study_plan(fresh: bool = False):
         return await examplan_or_404().plan(fresh=fresh)
@@ -2588,7 +2602,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                     raise HTTPException(404, f"no mock exam {body.mock} in this course")
                 quiz = quizzes.start_mock(body.mock)
             elif body.due:
-                quiz = quizzes.start_due(cid)
+                quiz = quizzes.start_due(cid, new=body.new, limit=body.limit)
             else:
                 quiz = quizzes.start(cid, body.count, body.minutes, body.topics, body.cards, body.exercises,
                                      body.kind, body.write)

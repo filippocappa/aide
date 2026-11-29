@@ -1304,6 +1304,38 @@ times, the question goes alone as before. A newer plan for the same day (an answ
 "plan my day") marks what's still `proposed` on the older card `dropped`, so only one can be added; a thing the user
 says that lands on study already added is placed anyway, and Secretary says it clashes.
 
+### Study now
+
+Since 2026-11-29 (`studynow.py`, both sides): one round of study, about 25 minutes, ready to start with one tap. It's
+put together from the exam plan, the spaced-repetition schedule and the lessons on every ask, with no model call and
+nothing stored.
+
+The course: the one asked for, else the first exam plan target with time still needed and written notes (the nearest
+exam), else the course with the most written topics. The steps, in order:
+1. `review` "Warm up": what's due today (only what's due, no new ones), about a fifth of the round, at least 5 when
+   that many are due. Start it as the Due today deck with `"new": false, "limit": count`.
+2. The main part, the plan's next step for the course: `lesson` of the first topic with learning left (with no exam
+   ahead, the Learn path's `next`; the lesson is asked for here if it isn't written, so it may be `building`), else
+   `practice` on the topic with the most practice left ("Practise …"), else `mocks` while mocks are left, else
+   `practice` on the weakest topic ("Review …").
+3. After a lesson, `practice` "Recall it" on its topic: a few questions and flashcards.
+Each ask also has the next two lessons written ahead (as finishing a lesson does).
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `GET /v1/study/now` | `?course=5` (optional), `?minutes=25` (10–120) | Round. `409` no notes to study yet (`detail` says so); `404` unknown course; `400` minutes out of range |
+
+Round: `{"course": 5, "name": "macroeconomics", "exam": {"what": "2nd mid-term", "kind": "mid-term", "date":
+"2026-12-03", "days_left": 4, "need_min": 1812, "status": "short"} or null, "minutes": 27, "steps": [Step]}`.
+
+Step, by `kind`, each with `"title"`, `"detail"` (a line to show under it) and `"minutes"`:
+- `review`: `{"count": 6}`: the Due today deck, `new` false, `limit` count.
+- `lesson`: `{"topic": {"id": "t_…", "title": "…"}, "lesson": Lesson brief or null}`: open the topic's lesson (`POST
+  /v1/topics/{id}/lesson` gives it, `202` while it's written).
+- `practice`: `{"topics": [{"id": "t_…", "title": "…"}], "count": 4, "cards": 8}`: a study session (`POST /v1/quizzes`
+  `kind` study) on those topics with `count` questions and `cards` flashcards.
+- `mocks`: a mock exam (Mock exams); `detail` says how many are done.
+
 ### Study files
 
 PDFs: slides, handouts, the professor's notes (since 2026-10-21). A file belongs to a course (or none). Attached to a
@@ -1756,8 +1788,9 @@ turned and written. A study session is untimed (`minutes` ignored, null), its qu
 
 The Due today deck (since 2026-11-07): `POST /v1/quizzes` `{"course": 2, "kind": "study", "due": true}` (`count`,
 `cards`, `exercises`, `write`, `topics` unused): a study session of what's due (the least likely recalled first),
-then never-answered ones in the notebook's order up to the bank's `new`, 60 at most; questions and flashcards (turned),
-no exercises. The Quiz has `"deck": "due"` (null on every other quiz) and title "Due today". `409` "Nothing due
+then never-answered ones in the notebook's order up to the bank's `new`, 60 at most (since 2026-11-29: only the next
+exam's topics among the new ones, when a mid-term covers some; `"new": false` for what's due alone, `"limit": 1–60`
+for fewer); questions and flashcards (turned), no exercises. The Quiz has `"deck": "due"` (null on every other quiz) and title "Due today". `409` "Nothing due
 today." when nothing is due and no new ones are left. A question missed and asked again in the next round is due again
 tomorrow.
 
@@ -1770,7 +1803,8 @@ hook and goals, then 4–10 steps, each one idea in a short read, the same idea 
 checks, a multiple choice and a question answered in words (asked when the first is missed). A lesson is kept; it's
 written again when the notes changed and it isn't started (a started one is `stale` until asked `again`). While the
 user goes through it, Ask, a written check's mark and the explanation back call the fast model while they wait: the
-plan first, OpenRouter at its limit, never a wait. Finishing a lesson writes the next topic's in the background. Lesson
+plan first, OpenRouter at its limit, never a wait. Finishing a lesson writes the next two topics' lessons in the
+background (since 2026-11-29; the next exam's topics first). Lesson
 checks don't count for mastery or objectives.
 
 | Endpoint | Body | Response |
@@ -1809,7 +1843,8 @@ isn't known yet (retained below 0.6 and its lesson not finished).
 Path: `{"course": 2, "next": "t_…" or null, "topics": [{"id": "t_…", "title": "…", "summary": "…" or null, "lesson":
 Lesson brief or null, "known": 4, "learning": 1, "unseen": 3, "builds_on": ["t_…"], "missing": [{"id": "t_…", "title":
 "…"}]}]}`: the written topics in order, a topic after the ones it builds on (since 2026-11-11, #66). `next` is the
-first whose lesson isn't finished, skipping topics already known (every question and flashcard last answered right).
+first whose lesson isn't finished, skipping topics already known (every question and flashcard last answered right);
+since 2026-11-29 the next exam's topics come first when a mid-term covers only some (`topics` keeps the whole order).
 `missing`: what it builds on that isn't known yet (retained below 0.6, its lesson not finished), weakest first: the app
 asks before starting it ("Start X" or go ahead), never refuses.
 

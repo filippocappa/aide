@@ -22,6 +22,8 @@ struct StudyView: View {
     /// A lesson opened from an `open` card in chat.
     @State private var lesson: LinkedLesson?
     @State private var focusing: FocusTarget?
+    /// Study now's round (nil for the nearest exam's course).
+    @State private var studyNow: StudyNowTarget?
 
     private struct LinkedLesson: Identifiable {
         let course: StudyCourse
@@ -64,6 +66,7 @@ struct StudyView: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.toggle).card()
                     }
                     #endif
+                    studyNowCard
                     if !reviews.isEmpty {
                         UpNextCard(sessions: Array(reviews.prefix(3)), name: name) { session in
                             studying = StudyTarget(course: session.course, name: name(session.course), topics: session.topics)
@@ -131,6 +134,9 @@ struct StudyView: View {
             .macWindowCover(item: $lesson, onDismiss: { Task { await load() } }) { l in
                 LessonView(topic: l.topic, course: l.course.id, courseName: l.course.title)
             }
+            .macWindowCover(item: $studyNow, onDismiss: { Task { await load() } }) { target in
+                StudyNowView(course: target.course, courses: courses)
+            }
             .sheet(item: Binding(get: { result.map(QuizID.init) }, set: { result = $0?.id })) { QuizResultSheet(id: $0.id) }
             .sheet(item: $focusing, onDismiss: { Task { await env.refreshFocus() } }) { FocusStartSheet(target: $0) }
             .task {
@@ -145,6 +151,14 @@ struct StudyView: View {
     }
 
     private struct QuizID: Identifiable { let id: String }
+
+    /// Study now, once a course has a notebook: the nearest exam's round.
+    @ViewBuilder private var studyNowCard: some View {
+        if courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
+            let target: PlanTarget? = plan?.targets.first { $0.needMin > 0 }
+            StudyNowCard(target: target) { studyNow = StudyNowTarget() }
+        }
+    }
 
     /// A piece of today's plan, started: a topic to learn opens its lesson; practice, mocks and review open the
     /// Study page on the topic (or the whole course).
@@ -269,6 +283,44 @@ enum StudyDay {
 }
 
 /// A study session to open: the course, and the topics to start on (none: all).
+/// Study now, opened (nil course: the nearest exam's).
+struct StudyNowTarget: Identifiable {
+    let id = UUID()
+    var course: Int?
+}
+
+/// Study now on the Study tab: one tap to a 25-minute round for the nearest exam.
+private struct StudyNowCard: View {
+    let target: PlanTarget?
+    let start: () -> Void
+
+    var body: some View {
+        Button(action: start) {
+            HStack(spacing: 14) {
+                Image(systemName: "play.fill")
+                    .font(.title3.weight(.semibold)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(Theme.study, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Study now").font(.headline).foregroundStyle(.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .card()
+        }
+        .buttonStyle(CardPress())
+    }
+
+    private var detail: String {
+        guard let target else { return "About 25 minutes: what's due, then what comes next" }
+        let when = target.daysLeft == 0 ? "today" : target.daysLeft == 1 ? "tomorrow" : "in \(target.daysLeft) days"
+        let name = target.name.prefix(1).uppercased() + target.name.dropFirst()
+        return "About 25 minutes for \(name): \(target.what) \(when)"
+    }
+}
+
 struct StudyTarget: Identifiable {
     let id = UUID()
     let course: Int
@@ -542,6 +594,7 @@ struct CourseView: View {
     @State private var showPractice = false
     @State private var studying: StudyTarget?
     @State private var learning = false
+    @State private var studyingNow = false
     @State private var confirmStart = false
     @State private var importing: Import?
     @State private var openFile: StudyFile?
@@ -632,6 +685,17 @@ struct CourseView: View {
                             Task { await findFigures() }
                         }
                     }
+                    // Written once from the notes: the + menu, not the practice row (the row is for studying).
+                    if notebook?.started == true, !written.isEmpty {
+                        if (notebook?.exercises ?? 0) == 0 {
+                            Button("Write exercises", systemImage: "pencil.and.ruler") { Task { await writeExercises() } }
+                                .disabled(notebook?.busy == true)
+                        }
+                        if (notebook?.mocks ?? 0) == 0 {
+                            Button("Write a mock exam", systemImage: "doc.text.magnifyingglass") { Task { await writeMock() } }
+                                .disabled(notebook?.busy == true)
+                        }
+                    }
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -671,6 +735,9 @@ struct CourseView: View {
         }
         .macWindowCover(isPresented: $learning, onDismiss: { Task { await load() } }) {
             LearnPathView(course: course)
+        }
+        .macWindowCover(isPresented: $studyingNow, onDismiss: { Task { await load() } }) {
+            StudyNowView(course: course.id, courses: [course])
         }
         .macWindowCover(isPresented: $showPractice, onDismiss: { Task { await load() } }) {
             PracticeExamView(course: course.id, courseName: course.name)
@@ -718,7 +785,8 @@ struct CourseView: View {
         let questions = written.contains { ($0.questions ?? 0) > 0 }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Chip(title: "Learn", systemImage: "graduationcap", style: .prominent, tint: Theme.study) { learning = true }
+                Chip(title: "Study now", systemImage: "play.fill", style: .prominent, tint: Theme.study) { studyingNow = true }
+                Chip(title: "Learn", systemImage: "graduationcap") { learning = true }
                 if env.focus?.isOn != true {
                     Chip(title: "Focus", systemImage: "timer") {
                         focusing = FocusTarget(course: course.id, name: course.title)
@@ -741,15 +809,9 @@ struct CourseView: View {
                 }
                 if exercises > 0 {
                     Chip(title: "Exercises", systemImage: "pencil.and.ruler") { page = .exercises }
-                } else {
-                    Chip(title: "Write exercises", systemImage: "pencil.and.ruler") { Task { await writeExercises() } }
-                        .disabled(notebook?.busy == true)
                 }
                 if mocks > 0 {
                     Chip(title: "Mock exams", systemImage: "doc.text.magnifyingglass") { page = .mocks }
-                } else {
-                    Chip(title: "Write a mock exam", systemImage: "doc.text.magnifyingglass") { Task { await writeMock() } }
-                        .disabled(notebook?.busy == true)
                 }
             }
             .padding(.horizontal, 16)

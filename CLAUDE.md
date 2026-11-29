@@ -110,6 +110,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `dayplan.py` (#84): tomorrow's plan the evening before: at `day_plan_at` (21:00) Secretary asks in its Tomorrow
   chat what else the day holds; `plan_tomorrow` places those things, the exam plan's review sessions around them
   (`ExamPlan.week(days=1, busy=…)`), one card to Add; no answer in 90 min: the study around the calendar alone.
+- `studynow.py`: Study now, one ~25-min round for the nearest exam (what's due, then the exam plan's next lesson,
+  practice, mock or review, a recall after a lesson), no model call; it and finishing a lesson write two lessons ahead.
 - `lessons.py`: a lesson per notebook topic (hook, goals, steps with checks), written from the topic's notes through
   `engine.py`; marking, Ask and the explanation back.
 - `reading.py` (#64, #65): Ask Professor about a passage (a block of the notes, a lesson's step, text selected in a

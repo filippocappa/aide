@@ -2476,6 +2476,48 @@ struct QuizStartBody: Encodable {
     var write: Int?
     /// A study session of what spaced repetition has due, then new ones (since 2026-11-07).
     var due: Bool?
+    /// The due deck without new ones (Study now's warm-up), and at most `limit` (since 2026-11-29).
+    var new: Bool?
+    var limit: Int?
+}
+
+/// One round of study, about 25 minutes, ready to start (docs/API.md, "Study now").
+struct StudyRound: Decodable {
+    let course: Int
+    var name: String?
+    var exam: Exam?
+    let minutes: Int
+    let steps: [Step]
+
+    struct Exam: Decodable, Hashable {
+        let what: String
+        let kind: String
+        let date: String
+        let daysLeft: Int
+        var needMin: Int?
+        var status: String?
+    }
+
+    /// `review` (the due deck), `lesson`, `practice` (a study session on topics) or `mocks`.
+    struct Step: Decodable, Hashable, Identifiable {
+        let kind: String
+        let title: String
+        let detail: String
+        let minutes: Int
+        var topic: LessonTopicRef?
+        var lesson: Brief?
+        var topics: [LessonTopicRef]?
+        var count: Int?
+        var cards: Int?
+        var id: String { "\(kind):\(title)" }
+    }
+
+    struct Brief: Decodable, Hashable {
+        let id: String
+        let status: String
+        var count: Int?
+        var at: Int
+    }
 }
 
 /// An answer as handed in: a letter, or an open question's words and photos (`p_…` ids).

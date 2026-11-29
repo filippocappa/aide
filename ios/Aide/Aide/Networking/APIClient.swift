@@ -1434,8 +1434,17 @@ final class APIClient {
     }
 
     /// The Due today deck: what spaced repetition has due in the course, then new ones (409 when there's nothing).
-    func startDue(course: Int) async throws -> Quiz {
-        try await send("POST", "/v1/quizzes", body: QuizStartBody(course: course, kind: "study", due: true))
+    /// `new: false` for what's due alone, `limit` for fewer (Study now's warm-up).
+    func startDue(course: Int, new: Bool? = nil, limit: Int? = nil) async throws -> Quiz {
+        try await send("POST", "/v1/quizzes", body: QuizStartBody(course: course, kind: "study", due: true,
+                                                                  new: new, limit: limit))
+    }
+
+    /// Study now: one round for the nearest exam's course, or this one (409 when there are no notes to study).
+    func studyNow(course: Int? = nil) async throws -> StudyRound {
+        var query: [URLQueryItem] = []
+        if let course { query.append(URLQueryItem(name: "course", value: "\(course)")) }
+        return try await send("GET", "/v1/study/now", query: query)
     }
 
     // MARK: Lessons

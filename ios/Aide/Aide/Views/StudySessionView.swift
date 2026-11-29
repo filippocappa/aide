@@ -15,6 +15,9 @@ struct StudySessionView: View {
     var afterFocus: String? = nil
     /// The Due today deck: what spaced repetition has due, then new ones, started at once.
     var due = false
+    /// Started at once with these numbers (Study now's steps): with `due`, what's due alone, at most `limit`; else
+    /// `count` questions and `cards` flashcards on the `focus` topics.
+    var preset: StudyPreset? = nil
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.coverClose) private var coverClose
@@ -233,9 +236,21 @@ struct StudySessionView: View {
                 if !picked.isEmpty { scope = .picked }
             }
             bank = fresh
+            if let preset, !due {
+                do {
+                    let started = try await env.api.startStudy(course: course, count: preset.count, cards: preset.cards,
+                                                               write: 0, exercises: 0, topics: focus.isEmpty ? nil : focus)
+                    withAnimation { quiz = started }
+                    error = nil
+                    return
+                } catch {
+                    self.error = error.localizedDescription // the usual choices, on those topics
+                }
+            }
             if due {
                 do {
-                    let started = try await env.api.startDue(course: course)
+                    let started = try await env.api.startDue(course: course, new: preset == nil ? nil : false,
+                                                             limit: preset?.limit)
                     withAnimation { quiz = started }
                     error = nil
                     return
@@ -293,6 +308,14 @@ struct StudySessionView: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+/// A study session started without the setup (Study now, docs/API.md).
+struct StudyPreset: Hashable {
+    var count = 0
+    var cards = 0
+    /// The due deck's most.
+    var limit: Int?
 }
 
 enum StudyMode: String, CaseIterable, Identifiable {

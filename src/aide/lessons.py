@@ -12,7 +12,8 @@ While the user goes through it, three things call the model, each while they wai
 limit (OpenRouter then), all on the fast model: Ask (a question about the step), a written check's mark and, at the
 end, the topic explained back in their own words, which says what they got and which steps to look at again (Haiku
 was as good as Sonnet at these in a test on three courses, 2026-10-31, at a tenth of the price; Sonnet stays for
-writing the lesson, where it left out the least). Finishing one writes the next topic's lesson in the background.
+writing the lesson, where it left out the least). Finishing one writes the next two topics' lessons in the background
+(`ahead`), the next exam's topics first.
 
 The checks don't count for mastery (that's the notebook's questions and flashcards, quiz.py): a lesson is learning,
 the Study page is practice.
@@ -64,6 +65,7 @@ BUILD_TOKENS = 16_000
 ASK_TOKENS = 900
 EXPLAIN_TOKENS = 1_200
 MAX_STEPS = 10
+AHEAD = 2  # lessons kept written ahead on the path
 ASK_CHARS = 2_000  # a question, at most
 EXPLAIN_CHARS = 6_000  # an explanation back, at most
 HISTORY = 6  # earlier questions on the step sent with a new one
@@ -153,6 +155,9 @@ class LessonStore:
         self.rng = rng or random.Random()
         self.queue: asyncio.Queue[str] = asyncio.Queue()
         self.mastery: Callable[[int], list[dict]] | None = None  # quiz.QuizStore.mastery, for the path
+        # The topics the course's next exam covers (public ids; None: all), quiz.QuizStore.scope: the path takes
+        # those first, so a mid-term on Part II doesn't start the path back at Part I.
+        self.scope: Callable[[int], set[str] | None] | None = None
 
     # -- the store ---------------------------------------------------------------------
 
@@ -386,20 +391,32 @@ class LessonStore:
         now = utcnow().isoformat()
         self._save(lesson["id"], at=len(lesson["content"]["steps"]), explained=explained, finished_at=now,
                    started_at=lesson["started_at"] or now)
-        if nxt := self.next_topic(lesson["course_id"], after=lesson["topic_id"]):
-            if self.for_topic(nxt["id"]) is None:
-                self.want(nxt)
+        self.ahead(lesson["course_id"])
         return self.lesson(public_id)
+
+    def ahead(self, course_id: int, count: int = AHEAD) -> list[dict]:
+        """The next `count` topics on the path with their lessons asked for (written in the background when there's
+        none yet, it failed, or the notes changed before it was started), so a lesson is there when it's reached."""
+        out, after = [], None
+        while len(out) < count and (t := self.next_topic(course_id, after=after)) is not None:
+            after = t["id"]
+            lesson = self.for_topic(t["id"])
+            if lesson is None or lesson["status"] == "failed" or self.stale(lesson, t) and not lesson["started_at"]:
+                self.want(t)
+            out.append(t)
+        return out
 
     # -- a course's path ---------------------------------------------------------------
 
     def next_topic(self, course_id: int, after: int | None = None) -> dict | None:
         """The topic to learn next: the first written one in order (a topic after what it builds on; after `after`,
-        when given) whose lesson isn't
-        finished, skipping the ones already known (every question and flashcard last answered right)."""
+        when given; the next exam's topics before the others) whose lesson isn't finished, skipping the ones already
+        known (every question and flashcard last answered right)."""
         known = {t["id"] for t in (self.mastery(course_id) if self.mastery else [])
                  if t["known"] and not t["learning"] and not t["unseen"]}
         topics = [t for t in self.notebook.in_order(course_id) if t["body"].strip()]  # what it builds on first
+        if scope := (self.scope(course_id) if self.scope else None):  # the next exam's topics first, then the rest
+            topics = [t for t in topics if t["public_id"] in scope] + [t for t in topics if t["public_id"] not in scope]
         if after is not None:
             ids = [t["id"] for t in topics]
             topics = topics[ids.index(after) + 1:] if after in ids else topics

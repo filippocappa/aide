@@ -157,6 +157,11 @@ class QuizStore:
         d = next((d for d in self.notebook.dates(course_id, since=today) if d["kind"] in ("exam", "mid-term")), None)
         return (date.fromisoformat(d["date"]), None) if d else None
 
+    def scope(self, course_id: int) -> set[str] | None:
+        """The topics the course's next exam covers (public ids), or None for all of them."""
+        exam = self.exam(course_id)
+        return exam[1] if exam else None
+
     def _covered(self, course_id: int, topics: set[str]) -> set[str]:
         """The qkeys of the questions and flashcards in these topics."""
         out = set()
@@ -324,10 +329,12 @@ class QuizStore:
             (public_id, course_id, minutes, json.dumps(questions), utcnow().isoformat(), "study" if study else "exam"))
         return self.quiz(public_id)
 
-    def start_due(self, course_id: int) -> dict:
+    def start_due(self, course_id: int, new: bool = True, limit: int = MOST) -> dict:
         """The Due today deck: a study session of the course's questions and flashcards due today (the least likely
-        to be recalled first), then ones never answered, in the notebook's order, up to what's left of NEW_PER_DAY;
-        at most MOST. Flashcards are turned and marked, questions answered."""
+        to be recalled first), then ones never answered, in the notebook's order (the next exam's topics only, when
+        it covers some), up to what's left of NEW_PER_DAY; at most `limit` (MOST). `new` False: only what's due.
+        Flashcards are turned and marked, questions answered."""
+        limit = max(1, min(limit, MOST))
         bank, flash = self.bank(course_id), self.cards(course_id)
         if not bank and not flash:
             raise ValueError("This course's notebook has no questions yet.")
@@ -337,8 +344,10 @@ class QuizStore:
                      key=lambda q: (q["topic"] not in first, q["last"]["retention"], self.rng.random()))
         # New ones in the notebook's order, a topic after the ones it builds on.
         order = {t["public_id"]: n for n, t in enumerate(self.notebook.in_order(course_id))}
-        new = sorted((q for q in items if q["last"] is None), key=lambda q: order[q["topic"]])  # topics in order
-        picked = due[:MOST] + new[:min(self.new_left(course_id), MOST - min(len(due), MOST))]
+        scope = self.scope(course_id)
+        fresh = sorted((q for q in items if q["last"] is None and (scope is None or q["topic"] in scope)),
+                       key=lambda q: order[q["topic"]]) if new else []  # topics in order
+        picked = due[:limit] + fresh[:min(self.new_left(course_id), limit - min(len(due), limit))]
         if not picked:
             raise ValueError("Nothing due today.")
         keep = ("qkey", "topic", "topic_title", "text", "options", "key", "explanation")

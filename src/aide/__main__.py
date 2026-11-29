@@ -269,6 +269,7 @@ def main() -> None:
     decider = Decider(settings.openrouter_api_key, settings.decider_model) if settings.decider_model else None
     lessons = LessonStore(notebook, lesson_ask, engine.plan_blocked, decider=decider)
     lessons.mastery = quizzes.mastery
+    lessons.scope = quizzes.scope
     reviews = ReviewStore(db.conn, settings.timezone, cal, study)
     focus = FocusStore(db.conn, settings.timezone, locks, study)
     tools += quiz_tools(quizzes, reviews, study, notebook, settings.timezone, focus=focus)
