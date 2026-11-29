@@ -2647,6 +2647,8 @@ struct Lesson: Decodable, Hashable {
     var explained: LessonExplained?
     /// After finishing: the topic to learn next.
     var next: LessonTopicRef?
+    /// The language it's shown in when translated ("it"); nil: as written.
+    var lang: String?
 
     var ready: Bool { status == "ready" }
     var building: Bool { status == "building" }

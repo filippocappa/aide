@@ -1494,22 +1494,33 @@ final class APIClient {
         try await send("GET", "/v1/lessons", query: [URLQueryItem(name: "course", value: "\(course)")])
     }
 
-    func lesson(topic: String) async throws -> Lesson {
-        try await send("GET", "/v1/topics/\(topic)/lesson", query: Self.readable)
+    /// `lang`: in that language when it's been translated (`Lesson.lang` says), else as written.
+    func lesson(topic: String, lang: String? = nil) async throws -> Lesson {
+        try await send("GET", "/v1/topics/\(topic)/lesson", query: Self.readable(lang))
     }
 
     /// The topic's lesson, written first when there's none (or `again`); `restart` goes through it from the start.
-    func startLesson(topic: String, again: Bool = false, restart: Bool = false) async throws -> Lesson {
-        try await send("POST", "/v1/topics/\(topic)/lesson", query: Self.readable,
+    func startLesson(topic: String, again: Bool = false, restart: Bool = false, lang: String? = nil) async throws -> Lesson {
+        try await send("POST", "/v1/topics/\(topic)/lesson", query: Self.readable(lang),
                        body: LessonStartBody(again: again, restart: restart))
+    }
+
+    /// The lesson translated (once, then kept): it waits while that's done, ~15–30 s.
+    func translateLesson(_ id: String, lang: String) async throws -> Lesson {
+        try await send("POST", "/v1/lessons/\(id)/translate", query: Self.readable,
+                       body: ["lang": lang], timeout: 150)
+    }
+
+    private static func readable(_ lang: String?) -> [URLQueryItem] {
+        readable + (lang.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
     }
 
     func lessonProgress(_ id: String, at: Int) async throws -> LessonBrief {
         try await send("POST", "/v1/lessons/\(id)/progress", body: LessonProgressBody(at: at))
     }
 
-    func checkLesson(_ id: String, step: Int, check: Int, answer: String) async throws -> LessonCheckResult {
-        try await send("POST", "/v1/lessons/\(id)/check", query: Self.readable,
+    func checkLesson(_ id: String, step: Int, check: Int, answer: String, lang: String? = nil) async throws -> LessonCheckResult {
+        try await send("POST", "/v1/lessons/\(id)/check", query: Self.readable(lang),
                        body: LessonCheckBody(step: step, check: check, answer: answer), timeout: 60)
     }
 
@@ -1525,8 +1536,8 @@ final class APIClient {
         try await send("POST", "/v1/study/ask", query: Self.readable, body: body, timeout: 90)
     }
 
-    func finishLesson(_ id: String, explanation: String?) async throws -> Lesson {
-        try await send("POST", "/v1/lessons/\(id)/finish", query: Self.readable,
+    func finishLesson(_ id: String, explanation: String?, lang: String? = nil) async throws -> Lesson {
+        try await send("POST", "/v1/lessons/\(id)/finish", query: Self.readable(lang),
                        body: LessonFinishBody(explanation: explanation), timeout: 90)
     }
 

@@ -1860,9 +1860,14 @@ checks don't count for mastery or objectives.
 | `POST /v1/lessons/{id}/progress` | `{"at": 3}`: the steps done (0 to the count) | Lesson brief. `409` not written yet. |
 | `POST /v1/lessons/{id}/check` | `{"step": 1, "check": 1, "answer": "B"}`: a choice's letter or, for a `write` check, the words | Check result. `404` no such step or check; `400` an empty answer or no such letter. |
 | `POST /v1/lessons/{id}/ask` | `{"step": 2, "question": "why above 1?", "history": [{"q": "…", "a": "…"}]}`: earlier questions on this step, oldest first | `{"answer": "…", "markdown": "…"}`. `502` the model didn't answer. |
+| `POST /v1/lessons/{id}/translate` | `{"lang": "it"}` | Lesson in that language (since 2026-11-29): translated by the fast model the first time (~15–30 s, it waits), then kept until the lesson is written again. `400` a language it doesn't do (only `it`); `409` not written yet; `502` the translation failed. |
 | `POST /v1/lessons/{id}/finish` | optional `{"explanation": "…"}`: the topic explained back in the user's own words (typed or dictated) | Lesson with `explained`, plus `"next": {"id": "t_…", "title": "…"} or null`. `502` the explanation couldn't be read (nothing is saved: send it again, or without it). |
 
-Every endpoint that returns lesson text takes `plain`, `latex` and `inline` as `GET /v1/topics/{id}` does.
+Every endpoint that returns lesson text takes `plain`, `latex` and `inline` as `GET /v1/topics/{id}` does. The GET
+and POST of a topic's lesson, `check` and `finish` also take `lang=it` (since 2026-11-29): the lesson's text, a
+check's `feedback`, `key_why` and `expected`, and the explanation back's verdict come in Italian when the lesson has
+been translated (`translate`); else as written. A lesson's `lang` says which: `"it"`, or null (as written). Letters
+and steps are the same either way.
 
 Lesson brief: `{"id": "ls_…", "status": "building" | "ready" | "failed", "count": 6 or null, "at": 2, "started_at",
 "finished_at" (UTC or null), "verdict": "solid" | "partly" | "not_yet" | null (from the explanation back), "stale":
@@ -1875,7 +1880,7 @@ Lesson: a brief plus `{"topic": {"id": "t_…", "title": "…"}, "course": 2, "e
 "checks": [{"n": 1, "type": "choice", "question": "…", "options": [{"letter": "A", "text": "…"}]}, {"n": 2, "type":
 "write", "question": "…"}], "answers": {"1": {"answer": "B", "correct": false}}}], "explained": null or {"text": "…",
 "verdict": "partly", "got": ["…"], "missing": ["…"], "review": [2, 4] (step numbers), "feedback": "…"},
-"updated_at"}`. No keys or reasons until a check is answered. A step has at least the choice; the `write` one can be
+"lang": "it" or null, "updated_at"}`. No keys or reasons until a check is answered. A step has at least the choice; the `write` one can be
 missing.
 
 Check result: `{"step": 1, "check": 1, "type": "choice", "answer": "B", "correct": false, "key": "C", "feedback": "why

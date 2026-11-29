@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aide.channels.api import create_app
-from aide.lessons import ASK_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, LessonStore, parse_lesson
+from aide.lessons import ASK_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, TRANSLATE_PROMPT, LessonStore, parse_lesson
 from aide.quiz import MARK_PROMPT
 from aide.reminders import ReminderStore
 from test_api import AUTH, TOKEN
@@ -264,3 +264,45 @@ def test_the_path_puts_what_a_topic_builds_on_first_and_says_so(ls):
 def test_a_lessons_length_follows_its_notes():
     from aide.lessons import steps_for
     assert steps_for("word " * 300) == 4 and steps_for("word " * 2800) == 10 and steps_for("word " * 9000) == 18
+
+
+def test_a_lesson_read_in_italian(ls):
+    demand = ls.topics[0]
+    lesson = ls.api.post(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
+    build(ls)
+    italian = TRANSLATE_PROMPT.format(language="Italian")
+    seen = []
+
+    async def translate(system, content, max_tokens, fast, live):  # every block back with "IT " before it
+        if system != italian:
+            return await ls.ask(system, content, max_tokens, fast, live)
+        seen.append((content[0]["text"], fast, live))
+        out = []
+        for part in content[0]["text"].split("@@ ")[1:]:
+            key, _, text = part.partition("\n")
+            if key != "s1.again":  # one left out: it stays as written
+                out.append(f"@@ {key}\n" + ("IT " + text.strip() if key != "s2.body" else text.strip()))
+        return "\n\n".join(out)
+
+    ls.store.ask = translate
+    assert ls.api.post(f"/v1/lessons/{lesson['id']}/translate", json={"lang": "fr"}, headers=AUTH).status_code == 400
+    got = ls.api.post(f"/v1/lessons/{lesson['id']}/translate", json={"lang": "it"}, headers=AUTH).json()
+    assert len(seen) == 1 and seen[0][1] and seen[0][2] and "@@ s1.c1.A.why" in seen[0][0]
+    assert got["lang"] == "it" and got["hook"].startswith("IT Why do prices") and got["goals"][0].startswith("IT ")
+    one = got["steps"][0]
+    assert one["title"] == "IT Demand makes output" and one["again"].startswith("Think of a café")  # not back: as is
+    assert "$$Y = C + I + G$$" in one["body"] and all(o["text"].startswith("IT ") for o in one["checks"][0]["options"])
+    # kept: asked again, no call; without lang, as written
+    assert ls.api.get(f"/v1/topics/{demand['public_id']}/lesson?lang=it", headers=AUTH).json()["steps"][0]["title"] \
+        == "IT Demand makes output" and len(seen) == 1
+    plain = ls.api.get(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
+    assert plain["lang"] is None and plain["steps"][0]["title"] == "Demand makes output"
+    # a check says back in Italian; the letters are the same
+    raw = ls.store.lesson(lesson["id"])["content"]["steps"][0]["checks"][0]
+    r = ls.api.post(f"/v1/lessons/{lesson['id']}/check?lang=it", json={"step": 1, "check": 1, "answer": raw["key"]},
+                    headers=AUTH).json()
+    assert r["correct"] is True and r["key_why"] == "IT Firms make what's bought."
+    # written again: the translation no longer counts
+    ls.api.post(f"/v1/topics/{demand['public_id']}/lesson", json={"again": True}, headers=AUTH)
+    build(ls)
+    assert ls.api.get(f"/v1/topics/{demand['public_id']}/lesson?lang=it", headers=AUTH).json()["lang"] is None

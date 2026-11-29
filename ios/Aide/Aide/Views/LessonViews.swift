@@ -16,6 +16,8 @@ struct LessonView: View {
     @State private var lesson: Lesson?
     @State private var error: String?
     @State private var practising: StudyTarget?
+    /// "it" to read lessons in Italian (translated once, kept); "en": as written. One choice for every lesson.
+    @AppStorage("lessonLang") private var lessonLang = "en"
 
     init(topic: LessonTopicRef, course: Int, courseName: String? = nil) {
         self.course = course
@@ -51,7 +53,9 @@ struct LessonView: View {
             // While Professor writes it, follow it.
             while !Task.isCancelled, lesson?.building == true {
                 try? await Task.sleep(for: .seconds(3))
-                if let fresh = try? await env.api.lesson(topic: topic.id) { withAnimation { lesson = fresh } }
+                if let fresh = try? await env.api.lesson(topic: topic.id, lang: lessonLang == "it" ? "it" : nil) {
+                    withAnimation { lesson = fresh }
+                }
             }
         }
         .macWindowCover(item: $practising) { target in
@@ -105,7 +109,8 @@ struct LessonView: View {
     private func open(again: Bool = false, restart: Bool = false) async {
         if again { withAnimation { lesson = nil } }
         do {
-            let fresh = try await env.api.startLesson(topic: topic.id, again: again, restart: restart)
+            let fresh = try await env.api.startLesson(topic: topic.id, again: again, restart: restart,
+                                                      lang: lessonLang == "it" ? "it" : nil)
             withAnimation { lesson = fresh }
             error = nil
         } catch {
@@ -148,6 +153,10 @@ private struct LessonRun: View {
 
     // The end.
     @State private var explanation = ""
+
+    // The language: the one chosen for lessons; translating while it's being done.
+    @AppStorage("lessonLang") private var lessonLang = "en"
+    @State private var translating = false
 
     private var steps: [LessonStep] { lesson.steps }
 
@@ -214,6 +223,60 @@ private struct LessonRun: View {
             return correct ? .success : .error
         }
         .onDisappear { voice.stop() }
+        .task { if lessonLang == "it", lesson.lang != "it" { await show("it") } }
+    }
+
+    // MARK: Language
+
+    /// EN | IT: the lesson as written, or in Italian (translated the first time, ~20 s, then kept).
+    private var langSwitch: some View {
+        let shown = translating ? "it" : (lesson.lang ?? "en")
+        return HStack(spacing: 0) {
+            ForEach(["en", "it"], id: \.self) { code in
+                Button { switchTo(code) } label: {
+                    ZStack {
+                        if translating && code == "it" {
+                            ProgressView().controlSize(.small).tint(.white)
+                        } else {
+                            Text(code.uppercased()).font(.caption.weight(.bold))
+                                .foregroundStyle(shown == code ? Color.white : Theme.study)
+                        }
+                    }
+                    .frame(width: 34, height: 28)
+                    .background(shown == code ? Theme.study : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(code == "it" ? "Italian" : "English")
+            }
+        }
+        .padding(3)
+        .background(Theme.study.opacity(0.14), in: Capsule())
+        .disabled(translating || busy)
+        .animation(.snappy, value: shown)
+    }
+
+    private func switchTo(_ code: String) {
+        guard code != (lesson.lang ?? "en") else { return }
+        lessonLang = code
+        voice.stop()
+        Task { await show(code) }
+    }
+
+    private func show(_ code: String) async {
+        translating = code == "it"
+        defer { translating = false }
+        do {
+            let fresh = code == "it" ? try await env.api.translateLesson(lesson.id, lang: "it")
+                : try await env.api.lesson(topic: lesson.topic.id)
+            var kept = fresh
+            kept.next = fresh.next ?? lesson.next
+            withAnimation(.snappy) { lesson = kept }
+            error = nil
+        } catch {
+            if code == "it" { lessonLang = "en" }
+            self.error = error.localizedDescription
+        }
     }
 
     private func later(_ action: @escaping () -> Void) {
@@ -237,6 +300,7 @@ private struct LessonRun: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack { Spacer(); langSwitch }
             TopBlock(lesson.topic.title, overline: courseName) {
                 Text("\(steps.count) steps · about \(max(3, steps.count * 3)) min")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
@@ -289,6 +353,7 @@ private struct LessonRun: View {
                     Text(s.title).font(Self.stepTitle)
                 }
                 Spacer()
+                langSwitch
                 Button { voice.toggle(s.say ?? s.body) } label: {
                     Image(systemName: voice.speaking ? "stop.fill" : "speaker.wave.2.fill")
                         .font(.body.weight(.semibold)).foregroundStyle(Theme.study)
@@ -687,7 +752,7 @@ private struct LessonRun: View {
         busy = true
         defer { busy = false }
         do {
-            let got = try await env.api.checkLesson(lesson.id, step: s.n, check: c.n, answer: given)
+            let got = try await env.api.checkLesson(lesson.id, step: s.n, check: c.n, answer: given, lang: lesson.lang)
             withAnimation(.snappy) {
                 result = got
                 if got.correct == false { anotherWay = true }
@@ -721,7 +786,7 @@ private struct LessonRun: View {
         typing = false
         let text = explaining ? explanation.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         do {
-            lesson = try await env.api.finishLesson(lesson.id, explanation: text)
+            lesson = try await env.api.finishLesson(lesson.id, explanation: text, lang: lesson.lang)
             error = nil
             withAnimation(.snappy) { phase = .result }
         } catch {

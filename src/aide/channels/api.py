@@ -301,6 +301,10 @@ class AskIn(BaseModel):  # Ask Professor (#64, #65)
     thread: str | None = None  # a thread going on (a_…)
 
 
+class LessonTranslate(BaseModel):
+    lang: str  # "it"
+
+
 class LessonFinish(BaseModel):
     explanation: str | None = None  # the topic explained back in their own words
 
@@ -2454,24 +2458,25 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, f"no lesson {lesson_id}")
         return lesson
 
-    def lesson_json(lesson: dict, plain: bool, latex: bool, inline: bool) -> dict:
-        return lessons.json(lesson, (lambda s: readable(s, latex, inline)) if plain else (lambda s: s))
+    def lesson_json(lesson: dict, plain: bool, latex: bool, inline: bool, lang: str | None = None) -> dict:
+        return lessons.json(lesson, (lambda s: readable(s, latex, inline)) if plain else (lambda s: s), lang)
 
     @app.get("/v1/lessons", dependencies=[Depends(auth)])
     async def lesson_path(course: int):
         return lessons.path(course_or_404(course))
 
     @app.get("/v1/topics/{topic_id}/lesson", dependencies=[Depends(auth)])
-    async def get_lesson(topic_id: str, plain: bool = False, latex: bool = False, inline: bool = False):
+    async def get_lesson(topic_id: str, plain: bool = False, latex: bool = False, inline: bool = False,
+                         lang: str | None = None):
         if (t := notebook.topic(topic_id)) is None:
             raise HTTPException(404, f"no topic {topic_id}")
         if (lesson := lessons.for_topic(t["id"])) is None:
             raise HTTPException(404, "no lesson for this topic yet")
-        return lesson_json(lesson, plain, latex, inline)
+        return lesson_json(lesson, plain, latex, inline, lang)
 
     @app.post("/v1/topics/{topic_id}/lesson", dependencies=[Depends(auth)])
     async def start_lesson(topic_id: str, body: LessonStart | None = None, plain: bool = False, latex: bool = False,
-                           inline: bool = False):
+                           inline: bool = False, lang: str | None = None):
         if (t := notebook.topic(topic_id)) is None:
             raise HTTPException(404, f"no topic {topic_id}")
         body = body or LessonStart()
@@ -2481,7 +2486,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(409, str(e))
         if body.restart and lesson["status"] == "ready":
             lesson = lessons.restart(lesson["public_id"])
-        return JSONResponse(lesson_json(lesson, plain, latex, inline),
+        return JSONResponse(lesson_json(lesson, plain, latex, inline, lang),
                             status_code=202 if lesson["status"] == "building" else 200)
 
     @app.post("/v1/lessons/{lesson_id}/progress", dependencies=[Depends(auth)])
@@ -2494,17 +2499,20 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.post("/v1/lessons/{lesson_id}/check", dependencies=[Depends(auth)])
     async def lesson_check(lesson_id: str, body: LessonCheck, plain: bool = False, latex: bool = False,
-                           inline: bool = False):
+                           inline: bool = False, lang: str | None = None):
         lesson_or_404(lesson_id)
         try:
-            out = await lessons.answer(lesson_id, body.step, body.check, body.answer)
+            out = await lessons.answer(lesson_id, body.step, body.check, body.answer, lang)
         except LookupError as e:
             raise HTTPException(404, str(e))
         except ValueError as e:
             raise HTTPException(409 if "written" in str(e) else 400, str(e))
         except Exception as e:  # the mark couldn't be had: the app shows what was expected
             log.warning("lesson mark failed: %s", e)
-            c = lessons._check(lessons.lesson(lesson_id), body.step, body.check)
+            current = lessons.lesson(lesson_id)
+            c = lessons._check(current, body.step, body.check)
+            if t := lessons.translated(current, lang):
+                c = t["steps"][body.step - 1]["checks"][body.check - 1]
             out = {"step": body.step, "check": body.check, "type": c["type"], "answer": body.answer.strip(),
                    "correct": None, "awarded": None, "key": None, "feedback": None, "key_why": None,
                    "expected": c.get("answer")}
@@ -2555,18 +2563,31 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, f"no thread {thread_id}")
         return ask_json(t, plain, latex, inline)
 
-    @app.post("/v1/lessons/{lesson_id}/finish", dependencies=[Depends(auth)])
-    async def lesson_finish(lesson_id: str, body: LessonFinish | None = None, plain: bool = False,
-                            latex: bool = False, inline: bool = False):
+    @app.post("/v1/lessons/{lesson_id}/translate", dependencies=[Depends(auth)])
+    async def lesson_translate(lesson_id: str, body: LessonTranslate, plain: bool = False, latex: bool = False,
+                               inline: bool = False):
         lesson_or_404(lesson_id)
         try:
-            lesson = await lessons.finish(lesson_id, (body or LessonFinish()).explanation)
+            lesson = await lessons.translate(lesson_id, body.lang)
+        except ValueError as e:
+            raise HTTPException(409 if "written" in str(e) else 400, str(e))
+        except Exception as e:
+            log.warning("lesson translation failed: %s", e)
+            raise HTTPException(502, "The lesson couldn't be translated just now. Try again in a moment.")
+        return lesson_json(lesson, plain, latex, inline, body.lang)
+
+    @app.post("/v1/lessons/{lesson_id}/finish", dependencies=[Depends(auth)])
+    async def lesson_finish(lesson_id: str, body: LessonFinish | None = None, plain: bool = False,
+                            latex: bool = False, inline: bool = False, lang: str | None = None):
+        lesson_or_404(lesson_id)
+        try:
+            lesson = await lessons.finish(lesson_id, (body or LessonFinish()).explanation, lang)
         except ValueError as e:
             raise HTTPException(409, str(e))
         except Exception as e:
             log.warning("lesson explanation failed: %s", e)
             raise HTTPException(502, "Professor couldn't read your explanation just now. Try again in a moment.")
-        out = lesson_json(lesson, plain, latex, inline)
+        out = lesson_json(lesson, plain, latex, inline, lang)
         nxt = lessons.next_topic(lesson["course_id"], after=lesson["topic_id"])
         out["next"] = {"id": nxt["public_id"], "title": nxt["title"]} if nxt else None
         return out

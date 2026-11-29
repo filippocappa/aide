@@ -116,7 +116,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   made from the exam plan's topics or laid out by Professor (`make_study_plan`, `change_study_plan`); ticked from
   what was done (a lesson finished, a mock taken), late items kept in order; Study now takes its first item not done.
 - `lessons.py`: a lesson per notebook topic (hook, goals, steps with checks), written from the topic's notes through
-  `engine.py`; marking, Ask and the explanation back.
+  `engine.py`; marking, Ask and the explanation back; EN | IT in the lesson (`translate`: the fast model, kept).
 - `reading.py` (#64, #65): Ask Professor about a passage (a block of the notes, a lesson's step, text selected in a
   PDF) or a course file open beside him: the fast model, with the place's notes or the file's pages; answers cite
   pages, the words checked on the page for the app to highlight; each thread one folded message in the course chat
