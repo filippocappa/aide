@@ -468,6 +468,12 @@ class LessonStore:
         got: dict[str, str] = {}
         for part in await asyncio.gather(*(one(c) for c in calls)):
             got |= part
+        # What didn't come back (a call can stop a step short) is asked again once, side by side.
+        if missing := [(k, v) for c in calls for k, v in c if k not in got]:
+            again = [missing[i:i + 30] for i in range(0, len(missing), 30)]
+            for part in await asyncio.gather(*(one(c) for c in again), return_exceptions=True):
+                if isinstance(part, dict):
+                    got |= part
         if len(got) < sum(len(c) for c in calls) / 2:
             raise RuntimeError("the translation came back unreadable")
         current = self.lesson(lesson["public_id"])

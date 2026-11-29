@@ -280,21 +280,22 @@ def test_a_lesson_read_in_italian(ls):
         out = []
         for part in content[0]["text"].split("@@ ")[1:]:
             key, _, text = part.partition("\n")
-            if key != "s1.again":  # one left out: it stays as written
+            if key != "s1.again" or len(seen) > 1:  # left out the first time: asked again
                 out.append(f"@@ {key}\n" + ("IT " + text.strip() if key != "s2.body" else text.strip()))
         return "\n\n".join(out)
 
     ls.store.ask = translate
     assert ls.api.post(f"/v1/lessons/{lesson['id']}/translate", json={"lang": "fr"}, headers=AUTH).status_code == 400
     got = ls.api.post(f"/v1/lessons/{lesson['id']}/translate", json={"lang": "it"}, headers=AUTH).json()
-    assert len(seen) == 1 and seen[0][1] and seen[0][2] and "@@ s1.c1.A.why" in seen[0][0]
+    assert len(seen) == 2 and seen[0][1] and seen[0][2] and "@@ s1.c1.A.why" in seen[0][0]
+    assert seen[1][0].startswith("@@ s1.again\n") and seen[1][0].count("@@ ") == 1  # only what was missing
     assert got["lang"] == "it" and got["hook"].startswith("IT Why do prices") and got["goals"][0].startswith("IT ")
     one = got["steps"][0]
-    assert one["title"] == "IT Demand makes output" and one["again"].startswith("Think of a café")  # not back: as is
+    assert one["title"] == "IT Demand makes output" and one["again"].startswith("IT Think of a café")
     assert "$$Y = C + I + G$$" in one["body"] and all(o["text"].startswith("IT ") for o in one["checks"][0]["options"])
     # kept: asked again, no call; without lang, as written
     assert ls.api.get(f"/v1/topics/{demand['public_id']}/lesson?lang=it", headers=AUTH).json()["steps"][0]["title"] \
-        == "IT Demand makes output" and len(seen) == 1
+        == "IT Demand makes output" and len(seen) == 2
     plain = ls.api.get(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
     assert plain["lang"] is None and plain["steps"][0]["title"] == "Demand makes output"
     # a check says back in Italian; the letters are the same
