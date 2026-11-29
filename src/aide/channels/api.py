@@ -546,6 +546,14 @@ class TransitAlertPatch(BaseModel):
     enabled: bool | None = None
 
 
+class UnlockRuleIn(BaseModel):
+    how: str | None = None  # "text", "restart", "password", "hours"; null or "reason": a reason is enough
+    length: int | None = None  # characters of random text
+    password: str | None = None  # a friend's, typed by them; on a change, null keeps the one set
+    start: str | None = None  # "hours": HH:MM local
+    end: str | None = None
+
+
 class LockIn(BaseModel):
     title: str
     minutes: int | None = None  # a one-off from now; else a schedule
@@ -558,6 +566,9 @@ class LockIn(BaseModel):
     strict: bool = False
     list_id: int | None = Field(None, alias="list")  # a list's apps; else each device's usual ones
     color: str | None = None  # "#RRGGBB"; else the colour from its name
+    unlock: UnlockRuleIn | None = None  # a harder way out than a reason
+    warn: int | None = None  # minutes of heads-up before it starts
+    allowance: int | None = None  # minutes of breaks each time it holds
 
 
 class LockPatch(BaseModel):
@@ -570,11 +581,24 @@ class LockPatch(BaseModel):
     strict: bool | None = None
     list_id: int | None = Field(None, alias="list")  # 0: no list
     color: str | None = None  # "#RRGGBB"; "" back to the colour from its name (any time, even while it's on)
+    unlock: UnlockRuleIn | None = None  # {"how": null} goes back to a reason
+    warn: int | None = None  # 0: none
+    allowance: int | None = None  # 0: none
+    password: str | None = None  # the friend's, when the lock's way out is one
 
 
 class UnlockIn(BaseModel):
     reason: str
     use_pass: bool = Field(False, alias="pass")  # an emergency pass, for a strict lock
+    password: str | None = None  # the friend's, when the lock's way out is one
+
+
+class LockPasswordIn(BaseModel):
+    password: str | None = None
+
+
+class BreakIn(BaseModel):
+    minutes: int  # out of the allowance; 0 ends the break going
 
 
 class FocusIn(BaseModel):
@@ -618,11 +642,13 @@ class LimitPatch(BaseModel):
 class ScreenListIn(BaseModel):
     name: str
     mac: list[str] = []  # bundle IDs and "site:youtube.com"
+    only: bool = False  # what's on it stays open; everything else is locked
 
 
 class ScreenListPatch(BaseModel):
     name: str | None = None
     mac: list[str] | None = None
+    only: bool | None = None
 
 
 class RationIn(BaseModel):
@@ -3371,6 +3397,10 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                                   list_id=body.list_id, windows=body.windows)
         if body.color:
             lock = locks.set_color(lock["id"], body.color)
+        if body.warn or body.allowance:
+            lock = locks.set_extras(lock["id"], warn=body.warn, allowance=body.allowance)
+        if body.unlock and body.unlock.how:
+            lock = locks.set_unlock(lock["id"], **body.unlock.model_dump())
         return locks.as_json(lock)
 
     @app.patch("/v1/locks/{lock_id}", dependencies=[Depends(auth)])
@@ -3378,8 +3408,11 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         lock_or_404(lock_id)
         if body.color is not None:
             locks.set_color(lock_id, body.color)
+        if body.unlock is not None:
+            locks.set_unlock(lock_id, **body.unlock.model_dump(), current=body.password)
         lock = locks.update(lock_id, title=body.title, start_time=body.start, end_time=body.end, days=body.days,
-                            windows=body.windows, enabled=body.enabled, strict=body.strict, list_id=body.list_id)
+                            windows=body.windows, enabled=body.enabled, strict=body.strict, list_id=body.list_id,
+                            warn=body.warn, allowance=body.allowance, password=body.password)
         return locks.as_json(lock)
 
     @app.post("/v1/locks/{lock_id}/unlock", dependencies=[Depends(auth)])
@@ -3388,16 +3421,21 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if lock.get("focus") and focus is not None:  # a focus round: the whole session ends
             await end_focus(lock["focus"], FocusEnd(reason=body.reason, **{"pass": body.use_pass}))
             return {"lock": None}
-        after = locks.unlock(lock_id, body.reason, use_pass=body.use_pass)
+        after = locks.unlock(lock_id, body.reason, use_pass=body.use_pass, password=body.password)
         used = " with an emergency pass" if lock["strict"] else ""
         activity.record(db.conn, "coach", "action", f"You unlocked '{lock['title']}' early{used}", body.reason)
         return {"lock": locks.as_json(after) if after else None}
 
     @app.delete("/v1/locks/{lock_id}", dependencies=[Depends(auth)])
-    async def delete_lock(lock_id: int):
+    async def delete_lock(lock_id: int, body: LockPasswordIn | None = None):
         lock_or_404(lock_id)
-        locks.delete(lock_id)
+        locks.delete(lock_id, password=body.password if body else None)
         return {"ok": True}
+
+    @app.post("/v1/locks/{lock_id}/break", dependencies=[Depends(auth)])
+    async def lock_break(lock_id: int, body: BreakIn):
+        lock_or_404(lock_id)
+        return locks.as_json(locks.take_break(lock_id, body.minutes))
 
     # -- focus sessions (#54) ---------------------------------------------------
 
@@ -3494,12 +3532,12 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.post("/v1/lists", dependencies=[Depends(auth)])
     async def create_screen_list(body: ScreenListIn):
-        return locks.add_list(body.name, body.mac)
+        return locks.add_list(body.name, body.mac, only=body.only)
 
     @app.patch("/v1/lists/{list_id}", dependencies=[Depends(auth)])
     async def edit_screen_list(list_id: int, body: ScreenListPatch):
         list_or_404(list_id)
-        return locks.update_list(list_id, name=body.name, mac=body.mac)
+        return locks.update_list(list_id, name=body.name, mac=body.mac, only=body.only)
 
     @app.delete("/v1/lists/{list_id}", dependencies=[Depends(auth)])
     async def delete_screen_list(list_id: int):

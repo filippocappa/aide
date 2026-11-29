@@ -2772,9 +2772,10 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 |---|---|---|
 | `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence on the phone's Screen tab, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
 | `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` or `{"title": "Exams", "until": "2026-12-04T18:00:00+01:00"}` (a one-off from now; `"sealed": true` too: strict, and no pass ends it), `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}` or `{"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"}]}`; any with `"strict": true` | the lock |
-| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict"}` (a one-off: only `title` and `strict`) | the lock; `400` for a lock that's on now (but the title, or making it strict) |
-| `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, or no passes are left |
-| `DELETE /v1/locks/{id}` | | `{"ok": true}`; `400` for a strict lock that's on |
+| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict", "color", "unlock", "warn", "allowance"}` (a one-off: only `title`, `strict`, `color`, `warn` and less `allowance`), and `"password"` when its way out is a friend's | the lock; `400` for a lock that's on now (but the title, the colour, the heads-up, less allowance, or making it strict), or one its password or hours guard |
+| `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true`; a friend's-password one `"password"` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, no passes are left, or its password or hours say no |
+| `POST /v1/locks/{id}/break` | `{"minutes": 5}` out of its allowance, while it's on; `{"minutes": 0}` ends the break going (the whole minutes it didn't use come back) | the lock; `400` with no allowance or not enough left, or while it isn't on |
+| `DELETE /v1/locks/{id}` | optional `{"password": "…"}` | `{"ok": true}`; `400` for a strict lock that's on, or one its password or hours guard |
 | `PUT /v1/locks/device` | `{"authorized": true, "allowed_apps": 3}` | what the server now knows |
 
 ```json
@@ -2783,7 +2784,8 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   "windows": [{"day": 7, "start": "23:00", "end": "24:00"}, {"day": 1, "start": "00:00", "end": "07:00"}, …],
   "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "sealed": false, "agent": "coach",
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
-  "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null, "list": null, "color": null
+  "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null, "list": null, "color": null,
+  "unlock": null, "warn": null, "allowance": null, "allowance_left": null, "break_until": null
 }
 ```
 - `focus` (since 2026-11-03): a focus session's round, its id (see Study, Focus sessions); null for any other lock.
@@ -2791,6 +2793,20 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   and `PATCH` take it too (`"list": 0` takes it off); changing it is refused while the lock is on.
 - `color` (since 2026-11-29): `"#RRGGBB"` the user picked for it on the week, else null: the colour from its name
   (`Theme.tint(for:)`). `POST` and `PATCH` take it (`""` back to the name's), any time, even while it's on.
+- `unlock` (since 2026-11-30): a harder way out than a reason, else null. `{"how": "text", "length": 300}`: Open
+  anyway first has the user type out that many random characters (on the device); `{"how": "restart"}`: only after
+  the device restarts (the device asks for the unlock once it's up again); `{"how": "password"}`: a password a friend
+  typed, sent as `"password"` with the unlock, and with any `PATCH` or `DELETE` that loosens it (turning it off,
+  moving it, changing its way out); `{"how": "hours", "start": "18:00", "end": "19:00", "open": false}`: it can be
+  ended early or loosened only in those hours (`open`: now is one). `POST` and `PATCH` take `"unlock": {"how", "length",
+  "password", "start", "end"}` (`{"how": null}` back to a reason; a password left out keeps the one set). A rule
+  changes through the old one's guard, and while the lock holds only one can be added where there was none. A
+  reason is still asked with each, and a strict lock still takes a pass. Coach can't end such a lock from chat.
+- `warn` (since 2026-11-30): minutes (1–60) before it starts that the devices give a heads-up (the Mac's Pebble, a
+  local notification on the phone), else null. `0` in `PATCH` clears it.
+- `allowance` (since 2026-11-30): minutes (1–120) of breaks each time it holds, else null; `allowance_left` this
+  time (the next, while it isn't on). A break (`POST …/break`) opens it until `break_until` (also `open_until`, so an
+  older app sees it open); then it holds again. Raising it is refused while it's on.
 - `locked` and `until`: on right now, until then. `open_until`: unlocked early, open until then. `next`: the next
   start (null for a one-off already started, or a schedule that's off). `agent`: who set it, null for the user.
 - Every change (from chat or the app) sends a silent `sync` push; the app fetches the list and sets the device's
@@ -2854,11 +2870,17 @@ only the pages under that path, `"site:youtube.com/"` only the home page, and `"
 open while that same list covers the site (another list covering it still holds it). Older Macs read only the
 whole-site entries: a path entry is a site they never see, an allow is ignored.
 
+`only` (since 2026-11-30): the list is the other way round: what's on it stays open and everything else is locked
+(every app but Aide's own and the system's, every site not on it; a browser has to be on it for any site to open).
+YouTube channels go in as `"site:youtube.com/@handle"` (blocked, or allowed in an `only` list) or
+`"allow:youtube.com/@handle"`; the extension also holds or lets through that channel's videos. Adding to an `only`
+list, or turning `only` off, is what loosens it, refused while a strict lock or limit using it holds.
+
 | Endpoint | Body | Response |
 |---|---|---|
-| `GET /v1/locks` | | carries `"lists": [{"id": 1, "name": "Work", "mac": ["com.valvesoftware.steam", "site:youtube.com"]}]` |
-| `POST /v1/lists` | `{"name": "Giochi", "mac": []}` | the list |
-| `PATCH /v1/lists/{id}` | any of `{"name", "mac"}` (`mac` replaces the whole list) | the list; `400` taking Mac apps out while a strict lock or limit using it holds (adding is fine; any other lock can be unlocked with a reason anyway, so since 2026-11-23 its list can lose apps while it's on) |
+| `GET /v1/locks` | | carries `"lists": [{"id": 1, "name": "Work", "mac": ["com.valvesoftware.steam", "site:youtube.com"], "only": false}]` |
+| `POST /v1/lists` | `{"name": "Giochi", "mac": [], "only": false}` | the list |
+| `PATCH /v1/lists/{id}` | any of `{"name", "mac", "only"}` (`mac` replaces the whole list) | the list; `400` taking Mac apps out while a strict lock or limit using it holds (adding is fine; any other lock can be unlocked with a reason anyway, so since 2026-11-23 its list can lose apps while it's on) |
 | `DELETE /v1/lists/{id}` | | `{"ok": true}`; what used it goes back to each device's own pick; `400` while a lock or limit using it holds |
 
 Locks' and limits' `list` (both in `POST` and `PATCH`, `0` for none; a limit reached today can't change it, as with

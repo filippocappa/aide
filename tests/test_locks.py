@@ -393,7 +393,7 @@ def test_rations_count_the_days_opens(store):
 def test_api_lists_and_rations(client):
     got = client.get("/v1/locks", headers=AUTH).json()
     lavoro = got["lists"][0]
-    assert lavoro == {"id": lavoro["id"], "name": "Work", "mac": []} and got["rations"] == []
+    assert lavoro == {"id": lavoro["id"], "name": "Work", "mac": [], "only": False} and got["rations"] == []
     made = client.post("/v1/lists", json={"name": "Games", "mac": ["com.valvesoftware.steam"]}, headers=AUTH).json()
     assert made["mac"] == ["com.valvesoftware.steam"]
     assert client.patch(f"/v1/lists/{made['id']}", json={"name": "Giochi"}, headers=AUTH).json()["name"] == "Giochi"
@@ -481,3 +481,92 @@ def test_windows_through_the_api(client):
     bad = client.patch(f"/v1/locks/{lock['id']}", json={"windows": [{"day": 9, "start": "08:00", "end": "10:00"}]},
                        headers=AUTH)
     assert bad.status_code == 400
+
+
+def test_harder_ways_out(store):
+    now = at("2026-11-30T12:00")  # a Monday
+    lock = store.schedule("Evenings", "20:00", "23:00", [], now=now)
+    with pytest.raises(ValueError, match="at least 4"):
+        store.set_unlock(lock["id"], "password", password="abc", now=now)
+    store.set_unlock(lock["id"], "password", password="tulip", now=now)
+    assert store.as_json(store.get(lock["id"]), now)["unlock"] == {"how": "password"}  # never the hash
+    # Every way out takes it: turning it off, moving it, deleting it, changing the rule, ending it early.
+    with pytest.raises(ValueError, match="password your friend set"):
+        store.update(lock["id"], now=now, enabled=False)
+    with pytest.raises(ValueError, match="isn't the password"):
+        store.update(lock["id"], now=now, start_time="21:00", password="rose")
+    with pytest.raises(ValueError, match="password your friend set"):
+        store.delete(lock["id"], now=now)
+    with pytest.raises(ValueError, match="password your friend set"):
+        store.set_unlock(lock["id"], None, now=now)
+    evening = at("2026-11-30T21:00")
+    with pytest.raises(ValueError, match="password your friend set"):
+        store.unlock(lock["id"], "a call", now=evening)
+    # The name, the colour, a heads-up and a stricter lock are free.
+    assert store.update(lock["id"], now=now, title="Nights", warn=5, strict=True)["warn"] == 5
+    store.update(lock["id"], now=now, strict=False, password="tulip")
+    assert store.unlock(lock["id"], "a call", now=evening, password="tulip")["open_until"]
+
+    hours = store.schedule("Mornings", "07:00", "09:00", [], now=now)
+    store.set_unlock(hours["id"], "hours", start="18:00", end="19:00", now=now)
+    with pytest.raises(ValueError, match="only between 18:00 and 19:00"):
+        store.update(hours["id"], now=now, enabled=False)
+    assert not store.update(hours["id"], now=at("2026-11-30T18:30"), enabled=False)["enabled"]
+    assert store.as_json(store.get(hours["id"]), at("2026-11-30T18:30"))["unlock"]["open"] is True
+
+    text = store.schedule("Study", "14:00", "18:00", [], now=now)
+    store.set_unlock(text["id"], "text", now=now)
+    assert store.get(text["id"])["unlock_rule"] == {"how": "text", "length": 300}
+    with pytest.raises(ValueError, match="on now"):  # can't be eased while it holds
+        store.set_unlock(text["id"], None, now=at("2026-11-30T15:00"))
+    store.set_unlock(text["id"], "restart", now=now)  # free when it isn't on: asked on the device
+    assert "after a restart" in store.line(store.get(text["id"]), now)
+
+
+def test_allowance_breaks(store):
+    now = at("2026-11-30T15:00")
+    lock = store.schedule("Study", "14:00", "18:00", [], now=now)
+    with pytest.raises(ValueError, match="no allowance"):
+        store.take_break(lock["id"], 5, now=now)
+    store.update(lock["id"], now=at("2026-11-30T12:00"), allowance=15)
+    with pytest.raises(ValueError, match="on now"):  # more breaks is a way out while it holds
+        store.update(lock["id"], now=now, allowance=30)
+    lock = store.take_break(lock["id"], 10, now=now)
+    j = store.as_json(lock, now + timedelta(minutes=1))
+    assert not j["locked"] and j["break_until"].startswith("2026-11-30T15:10") and j["allowance_left"] == 5
+    assert store.locked_until(lock, now + timedelta(minutes=10)) == at("2026-11-30T18:00")  # back after it
+    with pytest.raises(ValueError, match="5 min"):
+        store.take_break(lock["id"], 6, now=now + timedelta(minutes=11))
+    lock = store.take_break(lock["id"], 5, now=now + timedelta(minutes=11))
+    lock = store.take_break(lock["id"], 0, now=now + timedelta(minutes=12))  # ended early: 4 whole minutes back
+    assert store.locked_until(lock, now + timedelta(minutes=12)) and store.allowance_left(lock, now) == 4
+    assert store.allowance_left(lock, at("2026-12-01T15:00")) == 15  # a new time, a new allowance
+    assert store.update(lock["id"], now=now, allowance=10)["allowance"] == 10  # less is fine any time
+
+
+def test_only_lists_loosen_the_other_way(store):
+    now = at("2026-11-30T15:00")
+    work = store.add_list("Work only", ["com.apple.Notes", "site:wikipedia.org"], only=True)
+    assert work["only"]
+    store.lock_for("Deep work", minutes=60, strict=True, list_id=work["id"], now=now)
+    with pytest.raises(ValueError, match="nothing more can stay open"):
+        store.update_list(work["id"], mac=work["mac"] + ["com.apple.Safari"], now=now)
+    with pytest.raises(ValueError, match="nothing more can stay open"):
+        store.update_list(work["id"], only=False, now=now)
+    assert store.update_list(work["id"], mac=["com.apple.Notes"], now=now)["mac"] == ["com.apple.Notes"]  # tighter
+
+
+def test_api_ways_out_and_breaks(client):
+    made = client.post("/v1/locks", json={"title": "Now", "minutes": 60, "allowance": 10,
+                                          "unlock": {"how": "password", "password": "tulip"}}, headers=AUTH).json()
+    assert made["unlock"] == {"how": "password"} and made["allowance_left"] == 10
+    lid = made["id"]
+    assert client.post(f"/v1/locks/{lid}/unlock", json={"reason": "x"}, headers=AUTH).status_code == 400
+    got = client.post(f"/v1/locks/{lid}/break", json={"minutes": 4}, headers=AUTH).json()
+    assert got["break_until"] and got["allowance_left"] == 6 and not got["locked"]
+    assert client.post(f"/v1/locks/{lid}/break", json={"minutes": 0}, headers=AUTH).json()["locked"]
+    assert client.request("DELETE", f"/v1/locks/{lid}", headers=AUTH).status_code == 400
+    assert client.request("DELETE", f"/v1/locks/{lid}", json={"password": "tulip"}, headers=AUTH).status_code == 200
+    listed = client.post("/v1/lists", json={"name": "Only work", "only": True}, headers=AUTH).json()
+    assert listed["only"] and client.patch(f"/v1/lists/{listed['id']}", json={"only": False},
+                                           headers=AUTH).json()["only"] is False

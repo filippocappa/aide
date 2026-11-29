@@ -11,10 +11,19 @@ Lists ("Work", "Sleep") name a set of apps once, for any lock, limit or ration t
 and the Mac's apps (bundle IDs and "site:" entries, which aren't secret); the phone keeps its own pick of the list.
 A ration lets its apps open only so many times a day: each open lasts while they're used and ends once they've been
 closed `gap` minutes; the phone and the Mac spend the same day's opens.
+A list can be the other way round (`only`): what's on it stays open and everything else is locked.
+
+Harder ways out (`unlock_rule`), each lock's own: typing out a long random text or restarting the device first (both
+asked on the device), a friend's password or set hours (both checked here, and standing between the lock and every
+way out: ending it early, turning it off, changing or deleting it). An allowance gives a lock so many minutes each
+time it holds, taken as breaks; `warn` asks the devices for a heads-up so many minutes before it starts.
 """
 
+import hashlib
+import hmac
 import json
 import re
+import secrets
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
@@ -90,6 +99,13 @@ CREATE TABLE IF NOT EXISTS screen_opens (
     date      TEXT NOT NULL,      -- local
     at        TEXT NOT NULL       -- UTC
 );
+CREATE TABLE IF NOT EXISTS screen_breaks (
+    id           INTEGER PRIMARY KEY,
+    lock_id      INTEGER NOT NULL,
+    window_start TEXT NOT NULL,   -- UTC: the time the lock held, whose allowance it spent
+    minutes      INTEGER NOT NULL,
+    at           TEXT NOT NULL    -- UTC
+);
 CREATE TABLE IF NOT EXISTS screen_days (
     date       TEXT PRIMARY KEY,  -- local
     minutes    INTEGER NOT NULL,  -- at least this much screen time (the phone's last 15-minute step reached)
@@ -98,6 +114,11 @@ CREATE TABLE IF NOT EXISTS screen_days (
 """
 
 LIMIT_SHORTEST, LIMIT_LONGEST = 5, 12 * 60  # minutes a day
+UNLOCK_HOWS = ("text", "restart", "password", "hours")  # harder ways out than a reason
+TEXT_SHORTEST, TEXT_LONGEST, TEXT_USUAL = 50, 2000, 300  # characters of random text to type out
+PASSWORD_SHORTEST = 4
+WARN_LONGEST = 60  # minutes of heads-up before a lock starts
+ALLOWANCE_LONGEST = 120  # minutes of breaks each time a lock holds
 LIST_SEEDS = ("Work", "Sleep")  # made once, empty: the user picks their apps
 LIST_MOST = 300  # Mac entries in a list
 OPENS_MOST = 20  # a ration's opens a day
@@ -240,6 +261,13 @@ class LockStore:
         if "windows" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
             # A schedule painted on the week: JSON [[day, "HH:MM", "HH:MM"], …]; NULL: start_time to end_time on days
             self.conn.execute("ALTER TABLE screen_locks ADD COLUMN windows TEXT")
+        lock_columns = {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}
+        for column in ("unlock_rule TEXT", "warn INTEGER", "allowance INTEGER", "break_until TEXT"):
+            if column.split()[0] not in lock_columns:  # unlock_rule: JSON; break_until: UTC, a break from it
+                self.conn.execute(f"ALTER TABLE screen_locks ADD COLUMN {column}")
+        if "only" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_lists)")}:
+            # Only what's listed stays open; everything else is locked.
+            self.conn.execute("ALTER TABLE screen_lists ADD COLUMN only INTEGER NOT NULL DEFAULT 0")
         for table in ("screen_locks", "screen_limits"):
             if "list_id" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN list_id INTEGER")  # a list's apps
@@ -261,6 +289,7 @@ class LockStore:
         lock["enabled"] = bool(lock["enabled"])
         lock["strict"] = bool(lock["strict"])
         lock["sealed"] = bool(lock.get("sealed"))
+        lock["unlock_rule"] = json.loads(lock["unlock_rule"]) if lock.get("unlock_rule") else None
         return lock
 
     # -- the locks -----------------------------------------------------------
@@ -339,11 +368,13 @@ class LockStore:
             self._changed()
         return self.get(lock_id)
 
-    def update(self, lock_id: int, now: datetime | None = None, **changes) -> dict:
+    def update(self, lock_id: int, now: datetime | None = None, password: str | None = None, **changes) -> dict:
         """A schedule's title, start, end, days, windows, enabled, strict or list (new windows replace the start, end
         and days, and a new start, end or days the windows); a one-off's title or strict. Turning off,
         moving or loosening a lock that's on now is refused: that's unlocking early (`unlock`), which takes a reason.
-        Making it strict is fine any time. `list_id` 0 takes the list off (the usual apps again)."""
+        Making it strict is fine any time. `list_id` 0 takes the list off (the usual apps again). `warn` (minutes,
+        0 none) is free; `allowance` (minutes, 0 none) is free to shrink. A friend's password or set hours guard
+        everything else (`password`)."""
         now = now or utcnow()
         lock = self.get(lock_id)
         changes = {k: v for k, v in changes.items() if v is not None}
@@ -361,8 +392,19 @@ class LockStore:
             changes["windows"] = None  # a plain start and end again
             for key in ("start_time", "end_time", "days"):  # what's missing from the painted week's nearest
                 changes.setdefault(key, lock[key])
-        free = {"title"} | ({"strict"} if changes.get("strict") else set())  # a stricter lock is never a way out
-        if lock["days"] is None and set(changes) - free:
+        for key, longest in (("warn", WARN_LONGEST), ("allowance", ALLOWANCE_LONGEST)):
+            if key in changes:
+                changes[key] = int(changes[key]) or None
+                if changes[key] is not None and not 1 <= changes[key] <= longest:
+                    raise ValueError(f"{key} is 1 to {longest} minutes, or 0 for none")
+                if changes[key] == lock.get(key):
+                    del changes[key]
+        free = {"title", "warn"} | ({"strict"} if changes.get("strict") else set())  # stricter is never a way out
+        if "allowance" in changes and (changes["allowance"] or 0) <= (lock.get("allowance") or 0):
+            free.add("allowance")
+        if set(changes) - free - ({"enabled"} if changes.get("enabled") is True else set()):
+            self.guard(lock, now, password)
+        if lock["days"] is None and set(changes) - free - {"allowance"}:
             raise ValueError("only a one-off's title can change, or it can be made strict; end it and set a new one "
                              "instead")
         if set(changes) - free and self.locked_until(lock, now):
@@ -384,18 +426,22 @@ class LockStore:
         else:
             self.conn.execute("UPDATE screen_locks SET title = ?, strict = ? WHERE id = ?",
                               (title, int(bool(lock["strict"])), lock_id))
+        self.conn.execute("UPDATE screen_locks SET warn = ?, allowance = ? WHERE id = ?",
+                          (lock.get("warn"), lock.get("allowance"), lock_id))
         self._changed()
         return self.get(lock_id)
 
-    def delete(self, lock_id: int, now: datetime | None = None) -> None:
+    def delete(self, lock_id: int, now: datetime | None = None, password: str | None = None) -> None:
         lock = self.get(lock_id)
+        self.guard(lock, now or utcnow(), password)
         if lock["strict"] and self.locked_until(lock, now or utcnow()):
             raise ValueError(f"'{lock['title']}' is strict and on now: it can't be deleted until it's over, only "
                              "ended with an emergency pass in the app")
         self.conn.execute("DELETE FROM screen_locks WHERE id = ?", (lock_id,))
         self._changed()
 
-    def unlock(self, lock_id: int, reason: str, use_pass: bool = False, now: datetime | None = None) -> dict | None:
+    def unlock(self, lock_id: int, reason: str, use_pass: bool = False, now: datetime | None = None,
+               password: str | None = None) -> dict | None:
         """Ends a lock that's on now, early, with the user's reason: a one-off is gone, a schedule opens until this
         time's end and comes back next time. A strict lock takes an emergency pass too (`use_pass`); a pass offered
         for another lock isn't spent. Returns the schedule, or None for a one-off."""
@@ -415,13 +461,15 @@ class LockStore:
             if self.passes(now)["left"] <= 0:
                 raise ValueError(f"no emergency passes left this month ({PASSES} a month); '{lock['title']}' opens "
                                  f"at {self._when(until, now)}")
+        self.guard(lock, now, password)
         self.conn.execute("INSERT INTO screen_unlocks (lock_id, title, reason, at, pass) VALUES (?, ?, ?, ?, ?)",
                           (lock_id, lock["title"], reason[:280], now.isoformat(), int(lock["strict"])))
         if lock["days"] is None:
             self.conn.execute("DELETE FROM screen_locks WHERE id = ?", (lock_id,))
             self._changed()
             return None
-        self.conn.execute("UPDATE screen_locks SET open_until = ? WHERE id = ?", (until.isoformat(), lock_id))
+        self.conn.execute("UPDATE screen_locks SET open_until = ?, break_until = NULL WHERE id = ?",
+                          (until.isoformat(), lock_id))
         self._changed()
         return self.get(lock_id)
 
@@ -479,7 +527,15 @@ class LockStore:
             return None
         if lock["open_until"] and datetime.fromisoformat(lock["open_until"]) >= window[1]:
             return None  # unlocked early this time
+        if self.on_break(lock, now):
+            return None
         return window[1]
+
+    @staticmethod
+    def on_break(lock: dict, now: datetime) -> datetime | None:
+        """When the break from it ends, if one's going."""
+        end = datetime.fromisoformat(lock["break_until"]) if lock.get("break_until") else None
+        return end if end and now < end else None
 
     def next_start(self, lock: dict, now: datetime) -> datetime | None:
         """The next time it starts, after now (UTC); None for a one-off that has started or a schedule that's off."""
@@ -490,6 +546,152 @@ class LockStore:
             return None
         return next((start.astimezone(timezone.utc) for start, _ in self._times(lock, now, range(0, 2))
                      if start > now), None)
+
+    # -- harder ways out, allowances ----------------------------------------------
+
+    @staticmethod
+    def _hash(password: str, salt: str) -> str:
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+
+    def in_hours(self, rule: dict, now: datetime) -> bool:
+        """Now is inside the rule's hours (the end before the start: overnight)."""
+        local = now.astimezone(self.tz)
+        minute, start, end = local.hour * 60 + local.minute, _clock(rule["start"]), _clock(rule["end"])
+        return start <= minute < end if start < end else minute >= start or minute < end
+
+    def guard(self, lock: dict, now: datetime | None = None, password: str | None = None) -> None:
+        """A friend's password or set hours stand between the lock and any way out (ending it, turning it off,
+        changing or deleting it); the other rules are asked on the device."""
+        rule, now = lock.get("unlock_rule"), now or utcnow()
+        if not rule:
+            return
+        if rule["how"] == "password":
+            if not password:
+                raise ValueError(f"'{lock['title']}' takes the password your friend set")
+            if not hmac.compare_digest(self._hash(password, rule["salt"]), rule["hash"]):
+                raise ValueError(f"That isn't the password for '{lock['title']}'")
+        elif rule["how"] == "hours" and not self.in_hours(rule, now):
+            raise ValueError(f"'{lock['title']}' can be ended or changed only between {rule['start']} and "
+                             f"{rule['end']}")
+
+    def set_unlock(self, lock_id: int, how: str | None, length: int | None = None, password: str | None = None,
+                   start: str | None = None, end: str | None = None, current: str | None = None,
+                   now: datetime | None = None) -> dict:
+        """The lock's way out besides a reason (None: a reason is enough): "text" (type out `length` random
+        characters), "restart" (the device restarted first), "password" (a friend's, typed by them), "hours" (only
+        from `start` to `end`). Changing it goes through the old one's guard (`current`: the old password); while the
+        lock holds, a rule can only be added where there was none."""
+        now = now or utcnow()
+        lock = self.get(lock_id)
+        old = lock.get("unlock_rule")
+        how = (how or "").strip() or None
+        if how == "reason":
+            how = None
+        if how is not None and how not in UNLOCK_HOWS:
+            raise ValueError(f"the way out is one of {', '.join(UNLOCK_HOWS)}, or none")
+        rule: dict | None = None
+        if how == "text":
+            length = int(length or TEXT_USUAL)
+            if not TEXT_SHORTEST <= length <= TEXT_LONGEST:
+                raise ValueError(f"the text is {TEXT_SHORTEST} to {TEXT_LONGEST} characters")
+            rule = {"how": how, "length": length}
+        elif how == "restart":
+            rule = {"how": how}
+        elif how == "password":
+            if password is None and old and old["how"] == "password":
+                rule = old  # unchanged
+            elif not password or len(password) < PASSWORD_SHORTEST:
+                raise ValueError(f"a password has at least {PASSWORD_SHORTEST} characters")
+            else:
+                salt = secrets.token_hex(16)
+                rule = {"how": how, "salt": salt, "hash": self._hash(password, salt)}
+        elif how == "hours":
+            start, end = check_time(start or ""), check_time(end or "")
+            if start == end:
+                raise ValueError("the hours start and end at different times")
+            rule = {"how": how, "start": start, "end": end}
+        if rule == old:
+            return lock
+        if old:
+            if self.locked_until(lock, now):
+                raise ValueError(f"'{lock['title']}' is on now: its way out can change once it's over")
+            self.guard(lock, now, current)
+        self.conn.execute("UPDATE screen_locks SET unlock_rule = ? WHERE id = ?",
+                          (json.dumps(rule) if rule else None, lock_id))
+        self._changed()
+        return self.get(lock_id)
+
+    def set_extras(self, lock_id: int, warn: int | None = None, allowance: int | None = None) -> dict:
+        """A new lock's heads-up and allowance (minutes, 0 or None: none), as it's made (later: `update`)."""
+        values = []
+        for key, value, longest in (("warn", warn, WARN_LONGEST), ("allowance", allowance, ALLOWANCE_LONGEST)):
+            value = int(value or 0) or None
+            if value is not None and not 1 <= value <= longest:
+                raise ValueError(f"{key} is 1 to {longest} minutes, or 0 for none")
+            values.append(value)
+        self.conn.execute("UPDATE screen_locks SET warn = ?, allowance = ? WHERE id = ?", (*values, lock_id))
+        self._changed()
+        return self.get(lock_id)
+
+    def unlock_json(self, lock: dict, now: datetime) -> dict | None:
+        """The way out as the devices see it (never the password's hash)."""
+        rule = lock.get("unlock_rule")
+        if not rule:
+            return None
+        if rule["how"] == "password":
+            return {"how": "password"}
+        if rule["how"] == "hours":
+            return {**rule, "open": self.in_hours(rule, now)}
+        return dict(rule)
+
+    def allowance_left(self, lock: dict, now: datetime) -> int | None:
+        """Minutes of breaks left this time it holds (the next time, when it isn't on); None without an allowance."""
+        if not lock.get("allowance"):
+            return None
+        window = self.window(lock, now)
+        if window is None:
+            return lock["allowance"]
+        used = self.conn.execute("SELECT COALESCE(SUM(minutes), 0) FROM screen_breaks WHERE lock_id = ? AND "
+                                 "window_start = ?", (lock["id"], window[0].isoformat())).fetchone()[0]
+        return max(lock["allowance"] - used, 0)
+
+    def take_break(self, lock_id: int, minutes: int, now: datetime | None = None) -> dict:
+        """A break from a lock that's on, out of its allowance: open for `minutes` (to its end at most). 0 ends the
+        break going, and gives back the whole minutes it didn't use."""
+        now = (now or utcnow()).replace(microsecond=0)
+        lock = self.get(lock_id)
+        minutes = int(minutes)
+        if minutes == 0:
+            end = self.on_break(lock, now)
+            if end is None:
+                return lock
+            unused = int((end - now).total_seconds() // 60)
+            row = self.conn.execute("SELECT id, minutes FROM screen_breaks WHERE lock_id = ? ORDER BY id DESC LIMIT 1",
+                                    (lock_id,)).fetchone()
+            if row and unused:
+                self.conn.execute("UPDATE screen_breaks SET minutes = ? WHERE id = ?",
+                                  (max(row["minutes"] - unused, 0), row["id"]))
+            self.conn.execute("UPDATE screen_locks SET break_until = NULL WHERE id = ?", (lock_id,))
+            self._changed()
+            return self.get(lock_id)
+        if not lock.get("allowance"):
+            raise ValueError(f"'{lock['title']}' has no allowance")
+        if self.on_break(lock, now):
+            raise ValueError(f"'{lock['title']}' is already open for a break")
+        until = self.locked_until(lock, now)
+        if until is None:
+            raise ValueError(f"'{lock['title']}' isn't on now")
+        left = self.allowance_left(lock, now) or 0
+        if not 1 <= minutes <= left:
+            raise ValueError(f"{left} min of '{lock['title']}' allowance left this time" if left
+                             else f"'{lock['title']}' has no allowance left this time")
+        window = self.window(lock, now)
+        end = min(now + timedelta(minutes=minutes), until)
+        self.conn.execute("INSERT INTO screen_breaks (lock_id, window_start, minutes, at) VALUES (?, ?, ?, ?)",
+                          (lock_id, window[0].isoformat(), minutes, now.isoformat()))
+        self.conn.execute("UPDATE screen_locks SET break_until = ? WHERE id = ?", (end.isoformat(), lock_id))
+        self._changed()
+        return self.get(lock_id)
 
     # -- limits ----------------------------------------------------------------
 
@@ -638,7 +840,7 @@ class LockStore:
     # -- lists ---------------------------------------------------------------
 
     def _list_row(self, row) -> dict:
-        return {"id": row["id"], "name": row["name"], "mac": json.loads(row["mac"])}
+        return {"id": row["id"], "name": row["name"], "mac": json.loads(row["mac"]), "only": bool(row["only"])}
 
     def lists(self) -> list[dict]:
         return [self._list_row(r) for r in self.conn.execute("SELECT * FROM screen_lists ORDER BY id")]
@@ -678,25 +880,32 @@ class LockStore:
                 return limit["title"]
         return None
 
-    def add_list(self, name: str, mac: list[str] | None = None, now: datetime | None = None) -> dict:
-        cur = self.conn.execute("INSERT INTO screen_lists (name, mac, created_at) VALUES (?, ?, ?)",
-                                (_title(name), json.dumps(self._mac(mac)), (now or utcnow()).isoformat()))
+    def add_list(self, name: str, mac: list[str] | None = None, now: datetime | None = None,
+                 only: bool = False) -> dict:
+        cur = self.conn.execute("INSERT INTO screen_lists (name, mac, only, created_at) VALUES (?, ?, ?, ?)",
+                                (_title(name), json.dumps(self._mac(mac)), int(only), (now or utcnow()).isoformat()))
         self._changed()
         return self.get_list(cur.lastrowid)
 
     def update_list(self, list_id: int, name: str | None = None, mac: list[str] | None = None,
-                    now: datetime | None = None) -> dict:
+                    now: datetime | None = None, only: bool | None = None) -> dict:
         """Its name, or its Mac apps. Taking apps out while a strict lock or limit using it holds is refused: that
         would be unlocking it early, which takes a pass. Any other lock can be unlocked with a reason, so its list
-        can change while it's on (2026-11-23). Adding is fine any time."""
+        can change while it's on (2026-11-23). Adding is fine any time. An `only` list is the other way round: what's
+        on it stays open, so adding to it (or turning `only` off) is what loosens it."""
         now = now or utcnow()
         current = self.get_list(list_id)
         entries = current["mac"] if mac is None else self._mac(mac)
-        if set(current["mac"]) - set(entries) and (holding := self._list_holding(list_id, now, strict=True)):
-            raise ValueError(f"'{holding}' is strict, uses {current['name']} and holds now: apps can be added to it, "
-                             "and taken out once it's over")
-        self.conn.execute("UPDATE screen_lists SET name = ?, mac = ? WHERE id = ?",
-                          (_title(name if name is not None else current["name"]), json.dumps(entries), list_id))
+        only = current["only"] if only is None else bool(only)
+        added, taken = set(entries) - set(current["mac"]), set(current["mac"]) - set(entries)
+        loosens = (current["only"] and not only) or (added if only else taken)
+        if loosens and (holding := self._list_holding(list_id, now, strict=True)):
+            raise ValueError(f"'{holding}' is strict, uses {current['name']} and holds now: " +
+                             ("nothing more can stay open until it's over" if current["only"] or only
+                              else "apps can be added to it, and taken out once it's over"))
+        self.conn.execute("UPDATE screen_lists SET name = ?, mac = ?, only = ? WHERE id = ?",
+                          (_title(name if name is not None else current["name"]), json.dumps(entries), int(only),
+                           list_id))
         self._changed()
         return self.get_list(list_id)
 
@@ -923,6 +1132,7 @@ class LockStore:
         until = self.locked_until(lock, now)
         window = self.window(lock, now)
         opened = window is not None and until is None and lock["enabled"]
+        on_break = self.on_break(lock, now) if opened else None
         return {"id": lock["id"], "title": lock["title"], "once": lock["days"] is None,
                 "start": lock["start_time"], "end": lock["end_time"], "days": lock["days"],
                 "windows": [{"day": d, "start": a, "end": b} for d, a, b in self.pieces(lock)]
@@ -932,13 +1142,22 @@ class LockStore:
                 "enabled": lock["enabled"], "strict": lock["strict"], "sealed": lock["sealed"],
                 "agent": lock["agent"],
                 "locked": until is not None, "until": self._local(until),
-                "open_until": self._local(window[1]) if opened else None,
+                "open_until": self._local(on_break or window[1]) if opened else None,
                 "next": self._local(self.next_start(lock, now)), "summary": self.summary(lock, now),
-                "focus": lock.get("focus"), "list": lock.get("list_id"), "color": lock.get("color")}
+                "focus": lock.get("focus"), "list": lock.get("list_id"), "color": lock.get("color"),
+                "unlock": self.unlock_json(lock, now), "warn": lock.get("warn"),
+                "allowance": lock.get("allowance"), "allowance_left": self.allowance_left(lock, now),
+                "break_until": self._local(on_break)}
 
     def line(self, lock: dict, now: datetime) -> str:
         """'[3] Bedtime · every day 22:30–07:00 · on now, until 07:00 · set by Coach', for the agents."""
         text = f"[{lock['id']}] {lock['title']} · {self.summary(lock, now)}" + (" · sealed" if lock["sealed"] else " · strict" if lock["strict"] else "")
+        if rule := lock.get("unlock_rule"):
+            text += {"text": " · ends early only by typing out a long text", "restart": " · ends early only after a "
+                     "restart", "password": " · ends early only with a friend's password",
+                     "hours": f" · ends early or changes only {rule.get('start')}–{rule.get('end')}"}[rule["how"]]
+        if lock.get("allowance"):
+            text += f" · {lock['allowance']} min of breaks each time"
         if until := self.locked_until(lock, now):
             text += f" · on now, until {self._when(until, now)}"
         elif not lock["enabled"]:

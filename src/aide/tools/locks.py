@@ -12,6 +12,9 @@ from . import Tool, ToolOutput
 from .pages import open_card
 
 
+WAYS_OUT = {"text": "typing out a long text", "restart": "restarting the device", "password": "a friend's password",
+            "hours": "only at set hours"}
+
 def _obj(properties: dict, required: list[str]) -> dict:
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 
@@ -106,6 +109,9 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
         if lock["strict"]:
             raise ValueError(f"'{lock['title']}' is strict: it can't be ended from chat, only with an emergency pass "
                              f"in the app (Settings → Screen Time; {store.passes(now)['left']} left this month)")
+        if rule := lock.get("unlock_rule"):
+            way = WAYS_OUT[rule["how"]]
+            raise ValueError(f"'{lock['title']}' ends early only in the app (its way out: {way})")
         if not reason.strip():
             raise ValueError("ending a lock early needs the user's reason")
         return (f"End '{lock['title']}' early and unlock the apps now (it's on until "
@@ -121,6 +127,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
         lock = store.get(lock_id)
         if lock["strict"] and store.locked_until(lock, now):
             raise ValueError(f"'{lock['title']}' is strict and on now: it can't be deleted until it's over")
+        store.guard(lock, now)
         on = " It's on now, so the apps unlock." if store.locked_until(lock, now) else ""
         return f"Delete the lock '{lock['title']}' ({store.summary(lock, now)}).{on}"
 
