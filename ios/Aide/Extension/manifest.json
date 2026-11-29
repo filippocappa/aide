@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Aide Screen Time",
   "short_name": "Aide",
-  "version": "1.0",
+  "version": "1.0.1",
   "description": "Keeps the websites Aide's locks, limits and rations hold closed, and the parts of a site they name.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAte57l1rTvzokGGzlcRsRv2L9q4RkCS6QqoeVqDl95Ew5T49hnl/dunN7gpspv52kc6gzQSuJJrdeKCHE61wu/JhSr1mw3DfPYXqPnajCXVsBjNuCAwzdoE9kVpAHlXTwkjMoKbfJthULouYyq2pp+LCWnH/oAW2heKVLP2ZVN2yVaPeELzMZzEeQHH+WcUJRA+FxgmKYUv6k3urXxkGGIsVfTQZCKiMnYcYalmJwgiGQKPYnYs75LFdSGsRcLhEveZu4mnQbahG3jR4k99kQO/0RBu5h1rbu8h/MqS7g+x8uARywr5nV1Uer34JME7whXlB1lM6cOZqyw8RJnQT2CwIDAQAB",
   "icons": {

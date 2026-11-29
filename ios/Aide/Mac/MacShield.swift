@@ -28,6 +28,8 @@ final class MacShield {
     private var extensionTimer: Timer?
     /// The last page each browser's extension stopped that Pebble has said why for (seconds since 1970).
     private var seenTries: [String: Double] = [:]
+    /// When Pebble last said why for a site the extension stopped.
+    private var saidFor: [String: Date] = [:]
     private let started = Date().timeIntervalSince1970
     /// Browsers being closed for want of the extension: once each.
     private var closingBrowsers: Set<pid_t> = []
@@ -108,6 +110,9 @@ final class MacShield {
             guard now - at < 10, let url = beat.tried.flatMap(URL.init(string:)), let entry = MacSites.entry(for: url),
                   let hold = screenTime.covering(entry) else { continue }
             if let lastTry, lastTry.bundleID == entry, Date().timeIntervalSince(lastTry.at) < 1.5 { continue }
+            // The browser already shows Aide's page for it: Pebble says why once a minute at most per site.
+            if let said = saidFor[entry], Date().timeIntervalSince(said) < 60 { continue }
+            saidFor[entry] = Date()
             lastTry = (entry, Date())
             let site = holds.lazy.compactMap { held in
                 held.entries.compactMap(MacSites.site(of:)).first { MacSites.covers([MacSites.entry($0)], entry) }
@@ -694,7 +699,9 @@ private struct LockNudgeView: View {
             }
             .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
             .contentShape(Circle())
-            .onTapGesture { model.expanded ? keep() : start() }
+            // A click sends Pebble back down (Open anyway is the bubble's button).
+            .onTapGesture { model.expanded ? keep() : close() }
+            .help("Send Pebble away")
             .offset(x: pebbleX, y: model.shown ? 0 : 130)
     }
 

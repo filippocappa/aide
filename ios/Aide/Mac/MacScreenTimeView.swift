@@ -419,6 +419,7 @@ private struct MacLockEditor: View {
     @State private var isBusy = false
     @State private var list: Int?
     @State private var confirmDelete = false
+    @State private var endingEarly: MacScreenTimeView.Unlocking?
 
     /// `draft`: a new lock as the week's popover had it.
     init(lock: ScreenLock?, apps: Set<String>?, draft: MacLockDraft = MacLockDraft(windows: [])) {
@@ -432,7 +433,9 @@ private struct MacLockEditor: View {
         _apps = State(initialValue: apps ?? [])
     }
 
-    private var on: Bool { lock?.locked == true }
+    /// The lock as it is now (ended early since the editor opened: free to change).
+    private var live: ScreenLock? { lock.flatMap { lock in screenTime.locks.first { $0.id == lock.id } } ?? lock }
+    private var on: Bool { live?.locked == true }
     private var suggested: String {
         LockWords.name(windows, taken: Set(screenTime.locks.filter { $0.id != lock?.id }.map(\.title)))
     }
@@ -446,6 +449,7 @@ private struct MacLockEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                if on, let live { holdingNow(live) }
                 MacCard {
                     HStack {
                         Text("When").font(.headline)
@@ -491,6 +495,7 @@ private struct MacLockEditor: View {
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.red)
+                        .opacity(on ? 0.35 : 1)
                         .disabled(isBusy || on)
                         Spacer()
                     }
@@ -520,7 +525,7 @@ private struct MacLockEditor: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 28, weight: .bold))
                 if lock != nil {
-                    Toggle("On", isOn: $enabled).toggleStyle(.switch).disabled(on)
+                    Toggle("On", isOn: $enabled).toggleStyle(.switch).disabled(on).opacity(on ? 0.35 : 1)
                 }
             }
             Text(on ? "On now: its week and what it closes change once it's over."
@@ -578,10 +583,35 @@ private struct MacLockEditor: View {
         .buttonStyle(.plain)
     }
 
+    /// It's holding: nothing here changes until it's over or ended early, and this says how.
+    private func holdingNow(_ lock: ScreenLock) -> some View {
+        let until = LockClock.until(lock)
+        return MacCard {
+            HStack(spacing: 12) {
+                Image(systemName: "lock.fill").font(.title3).foregroundStyle(tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Holding now" + (until.map { ", until \(LockClock.when($0))" } ?? "")).font(.headline)
+                    Text(lock.isSealed ? "Sealed: nothing ends it early. Switching it off or deleting it waits till it's over."
+                         : lock.isStrict ? "To switch it off or delete it, end it early first: strict takes an emergency pass."
+                         : "To switch it off or delete it, end it early first.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if !lock.isSealed {
+                    Button(lock.isStrict ? "Use a pass…" : "End early…") {
+                        endingEarly = MacScreenTimeView.Unlocking(lock: lock, pass: lock.isStrict)
+                    }
+                }
+            }
+        }
+        .sheet(item: $endingEarly) { item in MacUnlockSheet(hold: item.hold, pass: item.pass) }
+    }
+
     private func save() async {
         isBusy = true
         defer { isBusy = false }
-        if await screenTime.save(lock, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
+        if await screenTime.save(live, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
                                  apps: list == nil && ownApps ? apps : nil) {
             dismiss()
         }

@@ -120,11 +120,12 @@
 
   function blockURL(url) { return BLOCKED + "#" + url; }
 
-  function stop(tabId, url) {
+  /** `report`: a page being opened (Aide's Pebble says why), not one found by `sweep`. */
+  function stop(tabId, url, report = true) {
     if (!blockedBy(url)) return false;
     api.tabs.update(tabId, { url: blockURL(url) }).catch(() => {});
     const now = Date.now();
-    if ((lastTried.get(url) || 0) < now - 2000) {
+    if (report && (lastTried.get(url) || 0) < now - 2000) {
       lastTried.set(url, now);
       message("tried", { url });
     }
@@ -134,7 +135,9 @@
   /** Every open tab showing a page that's held now. */
   async function sweep() {
     try {
-      for (const tab of await api.tabs.query({})) if (tab.url && tab.id != null) stop(tab.id, tab.url);
+      // Not reported: Safari's rules come back with each message, so a report here would bring Pebble up again
+      // and again.
+      for (const tab of await api.tabs.query({})) if (tab.url && tab.id != null) stop(tab.id, tab.url, false);
     } catch {}
   }
 
