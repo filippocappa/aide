@@ -3435,6 +3435,7 @@ struct LimitPatch: Encodable {
 struct ScreenListBody: Encodable {
     var name: String?
     var mac: [String]?
+    var only: Bool? = nil
 }
 
 /// A ration, new or changed (docs/API.md, "Rations"): only what's set is sent; `list` 0 takes the list off.
@@ -3501,6 +3502,9 @@ struct NewLock: Encodable {
     var windows: [LockWindow]? = nil
     /// `#RRGGBB`; nil: its name's colour.
     var color: String? = nil
+    var unlock: UnlockRule? = nil
+    var warn: Int? = nil
+    var allowance: Int? = nil
 }
 
 /// Only what changes.
@@ -3517,13 +3521,24 @@ struct LockPatch: Encodable {
     var windows: [LockWindow]? = nil
     /// `#RRGGBB`, or "" for its name's colour again.
     var color: String? = nil
+    /// `UnlockRule(how: "reason")` goes back to a reason.
+    var unlock: UnlockRule? = nil
+    /// 0 clears them.
+    var warn: Int? = nil
+    var allowance: Int? = nil
+    /// The friend's, when the lock's way out is one and this loosens it.
+    var password: String? = nil
 }
 
 struct UnlockReason: Encodable {
     let reason: String
     /// An emergency pass, for a strict lock.
     var pass: Bool?
+    /// The friend's, when the lock's way out is one.
+    var password: String? = nil
 }
+struct LockPasswordBody: Encodable { var password: String? }
+struct BreakBody: Encodable { let minutes: Int }
 struct Unlocked: Decodable { let lock: ScreenLock? }
 
 /// A stop's next trams and buses, by line and direction (docs/API.md, "Departures"): a card in chat, kept live

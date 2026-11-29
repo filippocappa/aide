@@ -24,7 +24,9 @@ final class LockMonitor: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
-        if let id = LockBook.rationID(of: activity.rawValue) {
+        if let id = LockBook.breakID(of: activity.rawValue) {
+            LockBook.endBreak(id) // the allowance's break is over: it holds again
+        } else if let id = LockBook.rationID(of: activity.rawValue) {
             LockBook.endRationOpen(id)
         } else if let id = LockBook.limitID(of: activity.rawValue) {
             LockBook.openLimit(id)

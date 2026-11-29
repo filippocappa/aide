@@ -78,7 +78,12 @@ final class ScreenTimeService: ObservableObject {
 
     /// A strict lock on now: the Screen Time page is locked until it ends, but for an emergency pass.
     var strictOn: (lock: ScreenLock, until: Date)? {
-        locks.filter(\.isStrict).compactMap { lock in LockClock.until(lock).map { (lock, $0) } }.max { $0.1 < $1.1 }
+        // A break doesn't unlock the page: its apps and lists stay as they are until the lock is over.
+        locks.filter(\.isStrict).compactMap { lock -> (ScreenLock, Date)? in
+            var held = lock
+            held.breakUntil = nil
+            return LockClock.until(held).map { (lock, $0) }
+        }.max { $0.1 < $1.1 }
     }
 
     /// A focus round is on: its apps can't change until it's over.
@@ -90,8 +95,16 @@ final class ScreenTimeService: ObservableObject {
 
     func apps(for lock: ScreenLock) -> LockApps {
         if lock.focus != nil { return LockApps(only: false, selection: LockBook.focusAllowed) }
-        if let list = lock.list { return LockApps(only: true, selection: listApps[list] ?? FamilyActivitySelection()) }
+        if let list = lock.list {
+            // An allow list keeps its apps open and locks the rest.
+            return LockApps(only: !(self.list(list)?.isOnly ?? false), selection: listApps[list] ?? FamilyActivitySelection())
+        }
         return apps[lock.id] ?? LockApps(only: false, selection: allowed)
+    }
+
+    /// A break going now: the lock is open until then.
+    var onBreak: (lock: ScreenLock, until: Date)? {
+        locks.compactMap { lock in LockClock.date(lock.breakUntil).flatMap { $0 > Date() ? (lock, $0) : nil } }.max { $0.1 < $1.1 }
     }
 
     /// This phone's pick of a list, nil when it hasn't picked it (or no list).
@@ -173,6 +186,7 @@ final class ScreenTimeService: ObservableObject {
     /// The server's locks and limits, set on the phone, after sending what the monitor saw.
     func sync() async {
         authorization = AuthorizationCenter.shared.authorizationStatus
+        await sendRestartUnlocks()
         await upload()
         do {
             let list = try await api.locks()
@@ -222,6 +236,41 @@ final class ScreenTimeService: ObservableObject {
         }
         apply()
         await watchNudges()
+        await LockHeadsUp.schedule(locks)
+    }
+
+    /// Locks the user asked to end after a restart (`UnlockRule.restart`): once the phone has restarted since, the
+    /// unlock goes with the reason. One that's no longer on, or the server turns down, is dropped; no connection waits.
+    private func sendRestartUnlocks() async {
+        for request in RestartRequests.due() {
+            guard let lock = LockBook.locks.first(where: { $0.id == request.lock }), LockClock.until(lock) != nil else {
+                RestartRequests.cancel(request.lock)
+                continue
+            }
+            do {
+                _ = try await api.unlock(lock.id, reason: request.reason, pass: request.pass)
+                LockBook.open(lock.id)
+                RestartRequests.cancel(lock.id)
+            } catch APIError.server {
+                RestartRequests.cancel(lock.id)
+            } catch {
+                continue
+            }
+        }
+    }
+
+    /// Opens the apps when a break ends with the app open (the monitor does it with the app closed).
+    private var breakTick: Task<Void, Never>?
+
+    private func watchBreakEnd() {
+        breakTick?.cancel()
+        guard let (_, until) = onBreak else { return }
+        breakTick = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow + 1))
+            guard !Task.isCancelled, let self else { return }
+            self.objectWillChange.send()
+            self.apply()
+        }
     }
 
     /// The nudges' activities (`applyNudges`), the ones no longer wanted stopped.
@@ -365,8 +414,20 @@ final class ScreenTimeService: ObservableObject {
                 }
             }
         }
+        for lock in locks {
+            guard let end = LockClock.date(lock.breakUntil), end > Date() else { continue }
+            let name = LockBook.breakActivity(lock.id)
+            wanted.insert(name)
+            guard scheduled[name.rawValue] != lock.breakUntil || !center.activities.contains(name) else { continue }
+            do {
+                try LockBook.watchBreak(lock.id, until: end, center: center)
+                scheduled[name.rawValue] = lock.breakUntil
+            } catch {
+                lastError = "Couldn't watch the end of the break: \(error.localizedDescription)"
+            }
+        }
         for name in center.activities where !wanted.contains(name)
-            && (LockBook.id(of: name) != nil || LockBook.limitID(of: name.rawValue) != nil || name == LockBook.usageActivity) {
+            && (LockBook.id(of: name) != nil || LockBook.breakID(of: name.rawValue) != nil || LockBook.limitID(of: name.rawValue) != nil || name == LockBook.usageActivity) {
             center.stopMonitoring([name])
         }
         // A lock that's gone from the server (deleted, ended early, over) opens if it had shielded anything.
@@ -392,6 +453,7 @@ final class ScreenTimeService: ObservableObject {
             }
         }
         LockBook.applyFocusFilter()
+        watchBreakEnd()
     }
 
     /// A daily activity per limit with its apps (one threshold event), restarted when its minutes or apps change;
@@ -445,8 +507,11 @@ final class ScreenTimeService: ObservableObject {
 
     /// A lock that's on keeps its times, list and apps: only its title changes, or it becomes strict. With a list,
     /// the list's apps; else `picked`.
+    /// `wayOut`, `warn` and `allowance` are sent only where they differ from the lock's; `password` is the friend's, for
+    /// a change that loosens a lock whose way out is one.
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
-              strict: Bool, list: Int?, apps picked: LockApps, color: String? = nil) async -> Bool {
+              strict: Bool, list: Int?, apps picked: LockApps, color: String? = nil, wayOut: WayOut = WayOut(),
+              warn: Int = 0, allowance: Int = 0, password: String? = nil) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
@@ -455,28 +520,48 @@ final class ScreenTimeService: ObservableObject {
                 _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
                                                                      list: listChange, windows: moved ? windows : nil,
-                                                                     color: color == lock.color ? nil : (color ?? "")))
+                                                                     color: color == lock.color ? nil : (color ?? ""),
+                                                                     unlock: wayOut.changed(from: lock.unlock) ? wayOut.rule : nil,
+                                                                     warn: warn == (lock.warn ?? 0) ? nil : warn,
+                                                                     allowance: allowance == (lock.allowance ?? 0) ? nil : allowance,
+                                                                     password: password))
                 if !on && list == nil { self.setApps(picked, for: lock.id) }
             } else {
                 let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
-                                                                 windows: windows, color: color))
+                                                                 windows: windows, color: color,
+                                                                 unlock: wayOut.kind == .reason ? nil : wayOut.rule,
+                                                                 warn: warn > 0 ? warn : nil,
+                                                                 allowance: allowance > 0 ? allowance : nil))
                 if list == nil { self.setApps(picked, for: made.id) }
             }
         }
     }
 
-    func setEnabled(_ lock: ScreenLock, _ on: Bool) async {
-        await change { _ = try await self.api.updateLock(lock.id, LockPatch(enabled: on)) }
+    @discardableResult
+    func setEnabled(_ lock: ScreenLock, _ on: Bool, password: String? = nil) async -> Bool {
+        await change { _ = try await self.api.updateLock(lock.id, LockPatch(enabled: on, password: password)) }
     }
 
-    func unlock(_ lock: ScreenLock, reason: String, pass: Bool = false) async -> Bool {
-        let done = await change { _ = try await self.api.unlock(lock.id, reason: reason, pass: pass) }
+    func unlock(_ lock: ScreenLock, reason: String, pass: Bool = false, password: String? = nil) async -> Bool {
+        let done = await change { _ = try await self.api.unlock(lock.id, reason: reason, pass: pass, password: password) }
         if done { LockBook.open(lock.id) } // sync already did, unless the server was slow to say so
         return done
     }
 
-    func delete(_ lock: ScreenLock) async -> Bool {
-        await change { try await self.api.deleteLock(lock.id) }
+    func delete(_ lock: ScreenLock, password: String? = nil) async -> Bool {
+        await change { try await self.api.deleteLock(lock.id, password: password) }
+    }
+
+    /// A break out of the lock's allowance: it opens until the server's `break_until`, which the sync brings (and
+    /// the apps open then, and are shielded again at its end). 0 ends the one going.
+    @discardableResult
+    func takeBreak(_ lock: ScreenLock, minutes: Int) async -> Bool {
+        await change { _ = try await self.api.takeBreak(lock.id, minutes: minutes) }
+    }
+
+    /// Ending `lock` after the phone restarts: asked now, sent by the first sync after it has.
+    func requestRestartUnlock(_ lock: ScreenLock, reason: String, pass: Bool) {
+        RestartRequests.add(lock: lock.id, reason: reason, pass: pass)
     }
 
     // MARK: Limits from the app
@@ -541,13 +626,16 @@ final class ScreenTimeService: ObservableObject {
     }
 
     /// The name (and the Mac's apps, kept as they are) on the server, the phone's pick here.
-    func saveList(_ list: ScreenList?, name: String, apps picked: FamilyActivitySelection) async -> Bool {
+    func saveList(_ list: ScreenList?, name: String, only: Bool = false, apps picked: FamilyActivitySelection) async -> Bool {
         await change {
             if let list {
-                if name != list.name { _ = try await self.api.updateList(list.id, ScreenListBody(name: name)) }
+                if name != list.name || only != list.isOnly {
+                    _ = try await self.api.updateList(list.id, ScreenListBody(name: name == list.name ? nil : name,
+                                                                              only: only != list.isOnly ? only : nil))
+                }
                 if picked != self.listApps[list.id] { self.setListApps(picked, for: list.id) }
             } else {
-                let made = try await self.api.createList(ScreenListBody(name: name, mac: []))
+                let made = try await self.api.createList(ScreenListBody(name: name, mac: [], only: only ? true : nil))
                 self.setListApps(picked, for: made.id)
             }
         }

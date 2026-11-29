@@ -407,7 +407,7 @@ class LockStore:
         if lock["days"] is None and set(changes) - free - {"allowance"}:
             raise ValueError("only a one-off's title can change, or it can be made strict; end it and set a new one "
                              "instead")
-        if set(changes) - free and self.locked_until(lock, now):
+        if set(changes) - free and self.locked_until(lock, now, breaks=False):
             raise ValueError(f"'{lock['title']}' is on now; it can change once it's over, or be ended early with a "
                              "reason")
         lock.update(changes)
@@ -434,7 +434,7 @@ class LockStore:
     def delete(self, lock_id: int, now: datetime | None = None, password: str | None = None) -> None:
         lock = self.get(lock_id)
         self.guard(lock, now or utcnow(), password)
-        if lock["strict"] and self.locked_until(lock, now or utcnow()):
+        if lock["strict"] and self.locked_until(lock, now or utcnow(), breaks=False):
             raise ValueError(f"'{lock['title']}' is strict and on now: it can't be deleted until it's over, only "
                              "ended with an emergency pass in the app")
         self.conn.execute("DELETE FROM screen_locks WHERE id = ?", (lock_id,))
@@ -521,13 +521,14 @@ class LockStore:
                 return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
         return None
 
-    def locked_until(self, lock: dict, now: datetime) -> datetime | None:
-        """When the lock opens, if it's on now (UTC)."""
+    def locked_until(self, lock: dict, now: datetime, breaks: bool = True) -> datetime | None:
+        """When the lock opens, if it's on now (UTC). A break out of its allowance opens it meanwhile, unless
+        `breaks` is False: for what may change while it's on, a break still counts as on."""
         if not lock["enabled"] or (window := self.window(lock, now)) is None:
             return None
         if lock["open_until"] and datetime.fromisoformat(lock["open_until"]) >= window[1]:
             return None  # unlocked early this time
-        if self.on_break(lock, now):
+        if breaks and self.on_break(lock, now):
             return None
         return window[1]
 
@@ -613,7 +614,7 @@ class LockStore:
         if rule == old:
             return lock
         if old:
-            if self.locked_until(lock, now):
+            if self.locked_until(lock, now, breaks=False):
                 raise ValueError(f"'{lock['title']}' is on now: its way out can change once it's over")
             self.guard(lock, now, current)
         self.conn.execute("UPDATE screen_locks SET unlock_rule = ? WHERE id = ?",
@@ -873,7 +874,7 @@ class LockStore:
         """The lock or limit using the list that holds now (with strict, only a strict one: its apps can't loosen
         until it's over)."""
         for lock in self.all(now):
-            if lock["list_id"] == list_id and (lock["strict"] or not strict) and self.locked_until(lock, now):
+            if lock["list_id"] == list_id and (lock["strict"] or not strict) and self.locked_until(lock, now, breaks=False):
                 return lock["title"]
         for limit in self.limits():
             if limit["list_id"] == list_id and (limit["strict"] or not strict) and self.reached(limit, now):

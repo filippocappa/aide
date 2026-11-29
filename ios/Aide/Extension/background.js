@@ -48,19 +48,57 @@
     return page.path === p.path || page.path.startsWith(p.path + "/");
   }
 
-  /** The hold that stops this page (the one that ends last) and the site it names, or null. */
-  function blockedBy(url) {
+  /** A YouTube video page (a watch page or a Short), whose channel decides when a list names channels. */
+  function isVideo(page) {
+    return page && page.host === "youtube.com" && page.path !== null
+      && (page.path === "/watch" || page.path.startsWith("/watch/") || page.path.startsWith("/shorts/"));
+  }
+
+  /** A hold that names a YouTube channel ("youtube.com/@name"): its video pages wait for the channel. */
+  function namesChannels(hold) {
+    return [...(hold.block || []), ...(hold.allow || [])].some((s) => /^youtube\.com\/@/i.test(s));
+  }
+
+  /** The channel each video page showed ("youtube.com/@name"), from the content script (youtube.js). */
+  const channels = new Map();
+
+  function pageKey(url) {
+    try { const u = new URL(url); return u.origin + u.pathname + (u.pathname === "/watch" ? "?v=" + u.searchParams.get("v") : ""); }
+    catch { return url; }
+  }
+
+  /** The hold that stops this page (the one that ends last) and the site it names, or null. A video page counts as
+   * its channel's too, once known (`channel`, or seen before). An `only` hold stops every page but what it allows. */
+  function blockedBy(url, channel) {
     const page = pageOf(url);
     if (!page) return null;
+    const known = channel !== undefined ? channel : channels.get(pageKey(url));
+    const pages = [page];
+    if (known && isVideo(page)) { const c = pattern(known); if (c) pages.push(c); }
+    const any = (list) => (list || []).find((s) => pages.some((p) => takes(pattern(s), p)));
     const now = Date.now();
     let found = null;
     for (const hold of rules.holds || []) {
       if (hold.until != null && hold.until <= now) continue;
-      const site = (hold.block || []).find((s) => takes(pattern(s), page));
-      if (!site || (hold.allow || []).some((s) => takes(pattern(s), page))) continue;
+      let site;
+      if (hold.only) {
+        if (any(hold.allow)) continue;
+        site = page.host;
+      } else {
+        site = any(hold.block);
+        if (!site || any(hold.allow)) continue;
+      }
       if (!found || (hold.until ?? Infinity) > (found.hold.until ?? Infinity)) found = { hold, site };
     }
     return found;
+  }
+
+  /** A video page whose channel isn't known yet, while a hold names channels: decided once youtube.js says. */
+  function waitsForChannel(url) {
+    const page = pageOf(url);
+    if (!isVideo(page) || channels.has(pageKey(url))) return false;
+    const now = Date.now();
+    return (rules.holds || []).some((h) => (h.until == null || h.until > now) && namesChannels(h));
   }
 
   // MARK: Rules from Aide
@@ -122,7 +160,7 @@
 
   /** `report`: a page being opened (Aide's Pebble says why), not one found by `sweep`. */
   function stop(tabId, url, report = true) {
-    if (!blockedBy(url)) return false;
+    if (waitsForChannel(url) || !blockedBy(url)) return false;
     api.tabs.update(tabId, { url: blockURL(url) }).catch(() => {});
     const now = Date.now();
     if (report && (lastTried.get(url) || 0) < now - 2000) {
@@ -158,10 +196,13 @@
     const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const add = [];
     for (const hold of rules.holds || []) {
-      if (hold.until != null && hold.until <= now) continue;
+      // An allow list stops everything but a few pages: the navigation listeners do it.
+      if (hold.only || (hold.until != null && hold.until <= now)) continue;
       for (const site of hold.block || []) {
         const p = pattern(site);
         if (!p) continue;
+        // Its video pages wait for their channel (youtube.js).
+        if (namesChannels(hold) && p.host === "youtube.com") continue;
         const excepted = (hold.allow || []).some((a) => {
           const q = pattern(a);
           return q && (q.host === p.host || q.host.endsWith("." + p.host) || p.host.endsWith("." + q.host));
@@ -204,6 +245,16 @@
         reply(found ? { blocked: true, site: found.site, ...found.hold } : { blocked: false });
       });
       return true;
+    }
+    // youtube.js: the channel of the video a tab shows (null: none found, decide without it).
+    if (m && m.type === "channel" && sender.tab && sender.tab.id != null) {
+      (loaded || Promise.resolve()).then(() => {
+        const key = pageKey(m.url);
+        channels.set(key, m.channel || null);
+        if (channels.size > 500) channels.delete(channels.keys().next().value);
+        stop(sender.tab.id, m.url);
+      });
+      return false;
     }
     if (m && m.type === "close" && sender.tab && sender.tab.id != null) api.tabs.remove(sender.tab.id).catch(() => {});
     if (m && m.type === "refresh") message("beat");

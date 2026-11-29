@@ -131,6 +131,7 @@ struct ScreenView: View {
 
     private var locksValue: String {
         if let (_, until) = screenTime.current { return "Locked until \(ScreenTimeView.time(until))" }
+        if let (_, until) = screenTime.onBreak { return "Break until \(ScreenTimeView.time(until))" }
         let next = screenTime.locks.compactMap { lock in LockClock.date(lock.next).map { (lock, $0) } }
             .filter { $0.1 > Date() }.min { $0.1 < $1.1 }
         if let (lock, at) = next { return "\(lock.title) at \(ScreenTimeView.time(at))" }
@@ -359,6 +360,14 @@ struct ScreenLockMenu: View {
         Menu {
             if let (lock, until) = screenTime.current {
                 Section("\(lock.title): locked until \(ScreenTimeView.time(until))") {
+                    Button("Locks and limits", action: openLocks)
+                }
+                if (lock.allowanceLeft ?? 0) > 0 {
+                    Section("Take a break") { BreakButtons(lock: lock) }
+                }
+            } else if let (lock, until) = screenTime.onBreak {
+                Section("\(lock.title): open until \(ScreenTimeView.time(until))") {
+                    BreakButtons(lock: lock)
                     Button("Locks and limits", action: openLocks)
                 }
             } else {

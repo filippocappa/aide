@@ -13,6 +13,7 @@ import SwiftUI
 final class MacShield {
     private let screenTime: ScreenTimeService
     private let nudge: LockNudge
+    private let headsUp: MacHeadsUp
     /// Apps that didn't quit and were hidden instead, to bring back when they're free (only those: not what the
     /// user hid).
     private var hidden: [pid_t: NSRunningApplication] = [:]
@@ -42,6 +43,7 @@ final class MacShield {
     init(screenTime: ScreenTimeService) {
         self.screenTime = screenTime
         nudge = LockNudge(screenTime: screenTime)
+        headsUp = MacHeadsUp(screenTime: screenTime)
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { note in
@@ -74,6 +76,7 @@ final class MacShield {
         extensionTimer?.invalidate()
         extensionTimer = nil
         nudge.close()
+        headsUp.stop()
     }
 
     /// The browsers' tabs at a tick: close one showing a site that's covered, and say so above its browser.
@@ -81,6 +84,9 @@ final class MacShield {
         for tab in tabs {
             // The page, for lists that name parts of a site (youtube.com/shorts); the extension usually got there first.
             let entry = MacSites.entry(for: tab.url) ?? MacSites.entry(tab.site)
+            // A video while a list names channels: the extension knows whose it is, and decides.
+            if MacSites.isVideo(entry), MacExtension.takesExtension(tab.app),
+               screenTime.siteHolds().contains(where: { $0.entries.contains(where: MacSites.namesChannel) }) { continue }
             guard let hold = screenTime.covering(entry) else {
                 screenTime.rationInUse(entry) // a ration's open goes on while its site is used
                 continue
@@ -98,6 +104,7 @@ final class MacShield {
     // MARK: The browser extension (MacExtension)
 
     private func followExtension() {
+        headsUp.look()
         let holds = screenTime.siteHolds()
         ExtensionFiles.write(ExtensionFiles.Rules(holds: holds.map { Self.rule($0.hold, $0.entries) }))
         let beats = ExtensionFiles.readBeats()
@@ -125,7 +132,8 @@ final class MacShield {
         // No way around it: while websites are held, a browser without the extension closes.
         closingBrowsers = closingBrowsers.filter { pid in NSRunningApplication(processIdentifier: pid)?.isTerminated == false }
         guard !MacExtension.settingUp, let strongest = holds.max(by: { $0.hold.until < $1.hold.until }),
-              let entry = strongest.entries.filter({ MacSites.site(of: $0) != nil }).sorted().first else {
+              let entry = strongest.entries.filter({ MacSites.site(of: $0) != nil }).sorted().first
+                ?? (strongest.entries.contains(MacSites.only) ? MacSites.only : nil) else {
             browserWarned = [:]
             return
         }
@@ -167,10 +175,12 @@ final class MacShield {
     /// A hold as the extension reads it.
     private static func rule(_ hold: MacHold, _ entries: Set<String>) -> ExtensionFiles.Hold {
         let kind = hold.lock != nil ? "lock" : hold.limit != nil ? "limit" : hold.list != nil ? "focus" : "ration"
+        let sites = entries.compactMap(MacSites.site(of:)).sorted(), allows = entries.compactMap(MacSites.allowed(of:)).sorted()
+        let only = entries.contains(MacSites.only)
         return ExtensionFiles.Hold(
             title: hold.title, until: hold.until == .distantFuture ? nil : hold.until.timeIntervalSince1970 * 1000,
-            strict: hold.isStrict, kind: kind, block: entries.compactMap(MacSites.site(of:)).sorted(),
-            allow: entries.compactMap(MacSites.allowed(of:)).sorted())
+            strict: hold.isStrict, kind: kind, block: only ? [] : sites, allow: only ? sites + allows : allows,
+            only: only ? true : nil)
     }
 
     private static let me = ProcessInfo.processInfo.processIdentifier
@@ -357,7 +367,7 @@ private final class LockNudge {
 
     /// The panel never changes size (resizing it with the content looped and crashed): it's transparent, and lets
     /// the pointer through except over Pebble and the bubble.
-    private static let size = NSSize(width: 440, height: 380)
+    private static let size = NSSize(width: 440, height: 540)
 
     init(screenTime: ScreenTimeService) { self.screenTime = screenTime }
 
@@ -561,9 +571,21 @@ private struct LockNudgeView: View {
     @State private var reason = ""
     @State private var left = 10
     @State private var isBusy = false
+    /// The friend's password, and whether the lock's way out (`WayOutStep`) is satisfied.
+    @State private var password = ""
+    @State private var stepDone = true
+    /// A restart's unlock was just asked for (`MacWayOut.waiting`).
+    @State private var asked = 0
     @FocusState private var reasonFocused: Bool
 
     private var hold: MacHold? { model.hold }
+    private var rule: UnlockRule? { hold?.lock?.unlock }
+    /// Outside the lock's hours: nothing to offer until then.
+    private var shut: String? { MacWayOut.shut(hold?.lock) }
+    /// The 10 s wait, when the way out isn't already work of its own.
+    private var waits: Bool { rule == nil || rule?.how == UnlockRule.hours }
+    /// Minutes of breaks left this time, when the lock has an allowance.
+    private var breakLeft: Int? { hold?.lock?.allowanceLeft.flatMap { $0 > 0 ? $0 : nil } }
     private var isStrict: Bool { hold?.isStrict == true }
     /// A ration's opens left today, when a ration holds it.
     private var opensLeft: Int? { hold?.ration.map { screenTime.opensLeft($0) } }
@@ -607,6 +629,8 @@ private struct LockNudgeView: View {
         guard let hold, !model.happy else { return nil }
         if sealed { return "Sealed: nothing ends it early" }
         if noPasses { return "No emergency passes left this month" }
+        if let shut { return "\(shut) can it end early" + (breakLeft.map { " · \($0) min of breaks left" } ?? "") }
+        if let breakLeft, !model.expanded { return "\(hold.title) · \(breakLeft) min of breaks left" }
         if let note = model.note { return note }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
         if let ration = hold.ration, let left = opensLeft {
@@ -642,9 +666,18 @@ private struct LockNudgeView: View {
                     }
                 } else if hold?.list != nil {
                     // Ends with the Focus: nothing to open here.
-                } else if !model.expanded && !model.happy && !noPasses && !sealed && hold != nil {
-                    NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
+                } else if !model.expanded && !model.happy && hold != nil {
+                    if let lock = hold?.lock, let breakLeft {
+                        NudgeButton(isBusy ? "Opening…" : "Break · \(min(5, breakLeft)) min",
+                                    prominent: noPasses || sealed || shut != nil, enabled: !isBusy) {
+                            takeBreak(lock, min(5, breakLeft))
+                        }
                         .transition(.opacity)
+                    }
+                    if !noPasses && !sealed && shut == nil {
+                        NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
+                            .transition(.opacity)
+                    }
                 }
                 if model.expanded {
                     Spacer(minLength: 0)
@@ -669,7 +702,8 @@ private struct LockNudgeView: View {
         }
         .fixedSize()
         .padding(.leading, 18)
-        .padding(.trailing, model.expanded || model.happy || noPasses || sealed || hold?.list != nil || opensLeft == 0
+        .padding(.trailing, model.expanded || model.happy
+                 || ((noPasses || sealed || shut != nil) && breakLeft == nil) || hold?.list != nil || opensLeft == 0
                  || model.title != nil ? 18 : 6)
         .padding(.vertical, 6)
         .frame(minHeight: 46)
@@ -678,7 +712,7 @@ private struct LockNudgeView: View {
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         // A click anywhere on the pill goes to the reason, not away from it.
         .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-        .onTapGesture { if model.expanded { reasonFocused = true } }
+        .onTapGesture { if model.expanded && reason.isEmpty { reasonFocused = true } }
     }
 
     private var pebble: some View {
@@ -714,17 +748,40 @@ private struct LockNudgeView: View {
         }
     }
 
+    /// A break out of the lock's allowance: no reason asked, it's the allowance.
+    private func takeBreak(_ lock: ScreenLock, _ minutes: Int) {
+        Task {
+            isBusy = true
+            if await screenTime.takeBreak(lock, minutes: minutes) { model.rationOpening = model.bundleID }
+            isBusy = false
+        }
+    }
+
     private func start() {
-        guard !noPasses, let hold, hold.ration == nil, hold.list == nil else { return }
+        guard !noPasses, shut == nil, let hold, hold.ration == nil, hold.list == nil else { return }
         reason = ""
+        password = ""
+        stepDone = rule == nil
         left = 10
         open()
         reasonFocused = true
     }
 
+    @ViewBuilder
     private func form(_ hold: MacHold) -> some View {
+        if let lock = hold.lock, MacWayOut.isWaiting(lock) {
+            RestartWaiting(lock: lock, compact: true) { asked += 1 }
+                .frame(width: 300)
+                .id(asked)
+        } else {
+            reasonForm(hold)
+        }
+    }
+
+    private func reasonForm(_ hold: MacHold) -> some View {
         let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ready = left == 0 && !trimmed.isEmpty && !isBusy
+        let ready = (!waits || left == 0) && !trimmed.isEmpty && !isBusy && (rule == nil || stepDone)
+        let restart = rule?.how == UnlockRule.restart
         return VStack(alignment: .leading, spacing: 8) {
             TextField(isStrict ? "What's the emergency?" : "Why do you need it now?", text: $reason)
                 .textFieldStyle(.plain)
@@ -734,6 +791,9 @@ private struct LockNudgeView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.primary.opacity(0.07), in: Capsule())
+            if let rule {
+                WayOutStep(rule: rule, compact: true, password: $password, done: $stepDone)
+            }
             HStack(alignment: .center, spacing: 12) {
                 Group {
                     if let error = screenTime.lastError {
@@ -749,7 +809,8 @@ private struct LockNudgeView: View {
                 if isBusy {
                     ProgressView().controlSize(.small).frame(width: 100)
                 } else {
-                    NudgeButton(left > 0 ? "Unlock in \(left)" : "Unlock", prominent: true, enabled: ready) {
+                    NudgeButton(waits && left > 0 ? "Unlock in \(left)" : restart ? "After a restart" : "Unlock",
+                                prominent: true, enabled: ready) {
                         unlock(hold, trimmed)
                     }
                 }
@@ -765,10 +826,15 @@ private struct LockNudgeView: View {
     }
 
     private func unlock(_ hold: MacHold, _ reason: String) {
+        if let lock = hold.lock, rule?.how == UnlockRule.restart {
+            MacWayOut.wait(lock, reason: reason)
+            asked += 1
+            return
+        }
         Task {
             isBusy = true
             // Once the lock is gone, MacShield opens the app again and Pebble hops off.
-            _ = await screenTime.unlock(hold, reason: reason, pass: isStrict)
+            _ = await screenTime.unlock(hold, reason: reason, pass: isStrict, password: rule == nil ? nil : password)
             isBusy = false
         }
     }

@@ -38,9 +38,46 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     var sealed: Bool? = nil
     /// The colour picked for it (`#RRGGBB`); nil: its name's.
     var color: String? = nil
+    /// A harder way out than a reason; nil: a reason is enough.
+    var unlock: UnlockRule? = nil
+    /// Minutes before it starts for a heads-up; nil: none.
+    var warn: Int? = nil
+    /// Minutes of breaks each time it holds, and what's left this time (the next, while it isn't on).
+    var allowance: Int? = nil
+    var allowanceLeft: Int? = nil
+    /// A break out of the allowance: open until then, then it holds again.
+    var breakUntil: String? = nil
 
     var isStrict: Bool { strict == true }
+    /// Turning it off, moving it or deleting it takes the friend's password (or waits for its hours).
+    var isGuarded: Bool { unlock?.how == UnlockRule.password || unlock?.how == UnlockRule.hours }
     var isSealed: Bool { sealed == true }
+}
+
+/// A lock's way out besides a reason (docs/API.md, "Screen Time"): type out `length` random characters, restart
+/// the device first, a friend's password, or only between `start` and `end`. Sent with `password` (a new one) when
+/// it's set; the server never sends a password back.
+struct UnlockRule: Codable, Hashable {
+    static let text = "text", restart = "restart", password = "password", hours = "hours"
+
+    var how: String
+    var length: Int? = nil
+    var start: String? = nil
+    var end: String? = nil
+    /// "hours": now is one of them.
+    var open: Bool? = nil
+    var password: String? = nil
+
+    /// How it reads: "Type out 300 characters".
+    var summary: String {
+        switch how {
+        case Self.text: "Type out \(length ?? 300) random characters"
+        case Self.restart: "Restart the device first"
+        case Self.password: "A friend's password"
+        case Self.hours: "Only between \(start ?? "") and \(end ?? "")"
+        default: "A reason"
+        }
+    }
 }
 
 /// A piece of a schedule's week (docs/API.md, "Screen Time"): a day (ISO, 1 = Monday) from `start` to `end` within it
@@ -59,6 +96,10 @@ struct ScreenList: Codable, Identifiable, Hashable {
     var name: String
     /// The Mac's bundle IDs and "site:youtube.com" entries.
     var mac: [String]
+    /// Only what's on it stays open; everything else is locked. nil from an older server.
+    var only: Bool? = nil
+
+    var isOnly: Bool { only == true }
 }
 
 /// A ration (docs/API.md, "Rations"): its apps stay locked but for `opens` a day, each open lasting while they're

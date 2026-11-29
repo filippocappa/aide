@@ -33,7 +33,8 @@
     $("headline").textContent = headline;
     document.title = headline + " · Aide";
     $("detail").textContent = hold.title || "";
-    $("hint").textContent = hold.kind === "focus" ? "It opens when the Focus ends."
+    $("hint").textContent = hold.only ? "Only what's on " + (hold.title || "the list") + " is open now."
+      : hold.kind === "focus" ? "It opens when the Focus ends."
       : hold.kind === "ration" ? "Pebble on your Mac can spend one of today's opens."
       : hold.strict ? "Strict: opening it early takes an emergency pass, from Pebble on your Mac."
       : "Pebble on your Mac can open it anyway.";

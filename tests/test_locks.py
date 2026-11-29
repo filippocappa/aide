@@ -544,6 +544,21 @@ def test_allowance_breaks(store):
     assert store.update(lock["id"], now=now, allowance=10)["allowance"] == 10  # less is fine any time
 
 
+def test_a_break_is_no_way_round_the_rules(store):
+    now = at("2026-11-30T15:00")
+    lock = store.schedule("Study", "14:00", "18:00", [], strict=True, now=at("2026-11-30T12:00"))
+    store.update(lock["id"], now=at("2026-11-30T12:00"), allowance=15)
+    store.set_unlock(lock["id"], "password", password="tulip", now=at("2026-11-30T12:00"))
+    store.take_break(lock["id"], 10, now=now)
+    during = now + timedelta(minutes=2)
+    with pytest.raises(ValueError, match="on now"):  # still on for what may change: the break is a pause
+        store.update(lock["id"], now=during, password="tulip", end="15:30")
+    with pytest.raises(ValueError, match="strict"):
+        store.delete(lock["id"], now=during, password="tulip")
+    with pytest.raises(ValueError, match="on now"):
+        store.set_unlock(lock["id"], None, current="tulip", now=during)
+
+
 def test_only_lists_loosen_the_other_way(store):
     now = at("2026-11-30T15:00")
     work = store.add_list("Work only", ["com.apple.Notes", "site:wikipedia.org"], only=True)

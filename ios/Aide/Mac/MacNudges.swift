@@ -237,6 +237,7 @@ final class MacNudges {
             key = k
             if answer == "back", k.hasSuffix("-again"), event == offEvent { backAfterAgain = true }
         case .locked(let k): key = k
+        case .headsUp: return // MacHeadsUp's own card
         }
         guard answer != "ok" else { return } // the lock's card put away: nothing to keep
         Task { [api] in
@@ -388,6 +389,8 @@ final class NudgeCard {
         case offtask(String, String)
         /// The lock step's nudge: stays until put away (the shield hides what was off task, so it isn't "back").
         case locked(String)
+        /// A lock starting soon, a break ending (`MacHeadsUp`).
+        case headsUp(String)
 
         var isBedtime: Bool { if case .bedtime = self { true } else { false } }
     }

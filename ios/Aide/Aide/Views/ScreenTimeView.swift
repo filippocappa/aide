@@ -46,12 +46,15 @@ struct ScreenTimeView: View {
         .familyActivityPicker(isPresented: $alwaysPicking, selection: $screenTime.alwaysOpen)
         .sheet(item: $unlocking) { item in
             UnlockSheet(name: item.lock.title, pass: item.pass,
-                        after: item.lock.once ? "It ends for good." : "It's back next time, as usual.") { reason in
-                await screenTime.unlock(item.lock, reason: reason, pass: item.pass)
+                        after: item.lock.once ? "It ends for good." : "It's back next time, as usual.",
+                        rule: item.lock.unlock,
+                        restart: { reason in screenTime.requestRestartUnlock(item.lock, reason: reason, pass: item.pass) },
+                        lockID: item.lock.id) { reason, password in
+                await screenTime.unlock(item.lock, reason: reason, pass: item.pass, password: password)
             }
         }
         .sheet(item: $unlockingLimit) { limit in
-            UnlockSheet(name: limit.title, pass: limit.strict, after: "It counts again tomorrow.") { reason in
+            UnlockSheet(name: limit.title, pass: limit.strict, after: "It counts again tomorrow.") { reason, _ in
                 await screenTime.unlock(limit, reason: reason, pass: limit.strict)
             }
         }
@@ -70,13 +73,24 @@ struct ScreenTimeView: View {
         Section {
             VStack(spacing: 10) {
                 Image("Pebble-sleeping").resizable().scaledToFit().frame(width: 72, height: 72)
-                Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
+                if let broke = LockClock.date(lock.breakUntil), broke > Date() {
+                    Text("On a break until \(Self.time(broke))").font(.title3.weight(.semibold))
+                } else {
+                    Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
+                }
                 Text(lock.isSealed ? "\(lock.title) is sealed: no pass ends it, nothing here changes until it's over."
                      : "\(lock.title) is strict: nothing here changes until it's over.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
+        }
+        if (lock.allowanceLeft ?? 0) > 0 {
+            Section {
+                Menu { BreakButtons(lock: lock) } label: { Label("Take a break", systemImage: "pause.circle") }
+            } footer: {
+                Text("\(lock.allowanceLeft ?? 0) min of breaks left this time.")
+            }
         }
         let left = screenTime.passes?.left
         if !lock.isSealed {
@@ -168,6 +182,22 @@ struct ScreenTimeView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Locked until \(Self.time(until))")
                         Text(lock.title).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if (lock.allowanceLeft ?? 0) > 0 {
+                    LabeledContent {
+                        Menu("Take a break") { BreakButtons(lock: lock) }
+                    } label: {
+                        Text("\(lock.allowanceLeft ?? 0) min of breaks left").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            } else if let (lock, until) = screenTime.onBreak {
+                LabeledContent {
+                    Menu("Break") { BreakButtons(lock: lock) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open until \(Self.time(until))")
+                        Text("\(lock.title) locks again then").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             } else {
@@ -318,14 +348,30 @@ private struct LockRow: View {
             }
             Spacer()
             if !lock.once {
-                Toggle(lock.title, isOn: Binding(get: { lock.enabled },
-                                                 set: { on in Task { await screenTime.setEnabled(lock, on) } }))
+                Toggle(lock.title, isOn: Binding(get: { lock.enabled }, set: set))
                     .labelsHidden()
                     .tint(Theme.toggle)
-                    .disabled(lock.locked)
+                    .disabled(lock.locked || closedHours)
             }
         }
         .opacity(lock.enabled ? 1 : 0.6)
+        .passwordAlert("Turn off \(lock.title)", isPresented: $askingPassword) { password in
+            Task { await screenTime.setEnabled(lock, false, password: password) }
+        }
+    }
+
+    @State private var askingPassword = false
+
+    /// Set hours, and now isn't one of them: nothing loosens it.
+    private var closedHours: Bool { lock.unlock?.how == UnlockRule.hours && lock.unlock?.open != true }
+
+    /// Turning off a lock with a friend's password asks for it first.
+    private func set(_ on: Bool) {
+        if !on && lock.unlock?.how == UnlockRule.password {
+            askingPassword = true
+        } else {
+            Task { await screenTime.setEnabled(lock, on) }
+        }
     }
 
     /// "Locks everything but 3 apps", "Locks 4 apps".
@@ -338,9 +384,12 @@ private struct LockRow: View {
         var parts: [String] = lock.isStrict ? ["Strict"] : []
         if lock.locked, let until = LockClock.date(lock.until) {
             parts.append("On now, until \(ScreenTimeView.time(until))")
+        } else if let broke = LockClock.date(lock.breakUntil), broke > Date() {
+            parts.append("On a break until \(ScreenTimeView.time(broke))")
         } else if let open = LockClock.date(lock.openUntil) {
             parts.append("Ended early, back after \(ScreenTimeView.time(open))")
         }
+        if let unlock = lock.unlock { parts.append(unlock.summary) }
         if let agent = lock.agent { parts.append("Set by \(agent.prefix(1).uppercased() + agent.dropFirst())") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -365,10 +414,21 @@ private struct LockEditor: View {
     /// An app list instead of its own apps.
     @State private var list: Int?
     @State private var color: String?
+    @State private var way: WayOut
+    @State private var warn: Int
+    @State private var allowance: Int
+    @State private var askingPassword = false
+    @State private var askingDelete = false
+
+    static let warns = [0, 1, 5, 10, 15, 30]
+    static let allowances = [0, 5, 10, 15, 20, 30, 60]
 
     /// `windows`: a new lock's week, drawn on the week page.
     init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = []) {
         self.lock = lock
+        _way = State(initialValue: WayOut(lock?.unlock))
+        _warn = State(initialValue: lock?.warn ?? 0)
+        _allowance = State(initialValue: lock?.allowance ?? 0)
         _list = State(initialValue: lock?.list)
         _color = State(initialValue: lock?.color)
         _title = State(initialValue: lock?.title ?? "")
@@ -410,8 +470,9 @@ private struct LockEditor: View {
                         + "23:00 to Monday 07:00 is one night.")
             }
             .listRowBackground(Theme.row)
+            .disabled(closedHours)
             Section {
-                ListPicker(list: $list)
+                ListPicker(list: $list, allowOnly: true)
                 if list == nil {
                     Picker("Lock", selection: $only) {
                         Text("Everything except…").tag(false)
@@ -443,18 +504,35 @@ private struct LockEditor: View {
             }
             .listRowBackground(Theme.row)
             .disabled(lock?.locked == true && lock?.isStrict == true)
+            wayOutSection
+            Section {
+                Picker("Heads-up before it starts", selection: $warn) {
+                    ForEach(Set(Self.warns + [warn]).sorted(), id: \.self) { m in
+                        Text(m == 0 ? "Off" : "\(m) min").tag(m)
+                    }
+                }
+                Picker("Allowance", selection: $allowance) {
+                    ForEach(allowanceChoices, id: \.self) { m in
+                        Text(m == 0 ? "None" : "\(m) min each time").tag(m)
+                    }
+                }
+                .disabled(closedHours)
+            } footer: {
+                Text("A heads-up is a notification before the lock starts. An allowance is time for breaks while it "
+                     + "holds: Aide offers \"Take a break\" until it's used, and the apps lock again by themselves. "
+                     + (lock?.locked == true ? "It's on now: the allowance can only get smaller until it's over." : ""))
+            }
+            .listRowBackground(Theme.row)
             if let lock {
                 Section {
                     Button("Delete lock", role: .destructive) {
-                        Task {
-                            isBusy = true
-                            if await screenTime.delete(lock) { dismiss() }
-                            isBusy = false
-                        }
+                        if lock.unlock?.how == UnlockRule.password { askingDelete = true } else { delete(lock, password: nil) }
                     }
+                } footer: {
+                    if closedHours { Text(hoursText) }
                 }
                 .listRowBackground(Theme.row)
-                .disabled(isBusy || lock.locked)
+                .disabled(isBusy || lock.locked || closedHours)
             }
             if let error = screenTime.lastError {
                 Text(error).foregroundStyle(.red).listRowBackground(Theme.row)
@@ -463,6 +541,12 @@ private struct LockEditor: View {
         .scrollContentBackground(.hidden)
         .background(Theme.grouped)
         .familyActivityPicker(isPresented: $picking, selection: only ? $blocked : $kept)
+        .passwordAlert("Save the changes", isPresented: $askingPassword) { password in
+            Task { await save(password: password) }
+        }
+        .passwordAlert("Delete \(lock?.title ?? "lock")", isPresented: $askingDelete) { password in
+            if let lock { delete(lock, password: password) }
+        }
         .navigationTitle(lock?.title ?? "New lock")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -471,8 +555,11 @@ private struct LockEditor: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView() } else {
-                    Button("Save") { Task { await save() } }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty)
+                    Button("Save") {
+                        if loosens && lock?.unlock?.how == UnlockRule.password { askingPassword = true } else { Task { await save() } }
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty
+                              || way.problem(from: lock?.unlock) != nil)
                 }
             }
         }
@@ -485,12 +572,95 @@ private struct LockEditor: View {
         return only ? text : text == "Everything" ? "Nothing" : text.replacingOccurrences(of: "Everything but ", with: "")
     }
 
-    private func save() async {
+    private func save(password: String? = nil) async {
         isBusy = true
         defer { isBusy = false }
         if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
-                                 enabled: enabled, strict: strict, list: list, apps: apps, color: color) {
+                                 enabled: enabled, strict: strict, list: list, apps: apps, color: color, wayOut: way,
+                                 warn: warn, allowance: allowance, password: password) {
             dismiss()
+        }
+    }
+
+    private func delete(_ lock: ScreenLock, password: String?) {
+        Task {
+            isBusy = true
+            if await screenTime.delete(lock, password: password) { dismiss() }
+            isBusy = false
+        }
+    }
+
+    /// Set hours, and now isn't one of them: nothing that loosens it.
+    private var closedHours: Bool { lock?.unlock?.how == UnlockRule.hours && lock?.unlock?.open != true }
+
+    private var hoursText: String {
+        "Can be changed between \(lock?.unlock?.start ?? "") and \(lock?.unlock?.end ?? "")."
+    }
+
+    /// A change that loosens the lock: off, moved, a different way out, more allowance.
+    private var loosens: Bool {
+        guard let lock else { return false }
+        return (lock.enabled && !enabled) || windows != LockClock.pieces(lock) || way.changed(from: lock.unlock)
+            || allowance > (lock.allowance ?? 0)
+    }
+
+    /// While it's on the allowance can only shrink.
+    private var allowanceChoices: [Int] {
+        let all = Set(Self.allowances + [allowance]).sorted()
+        guard lock?.locked == true else { return all }
+        return all.filter { $0 <= (lock?.allowance ?? 0) }
+    }
+
+    private func minutesBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(get: { Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60,
+                                             second: 0, of: Date()) ?? Date() },
+                set: { date in
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                    minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                })
+    }
+
+    /// How it can be ended early, beyond a reason.
+    private var wayOutSection: some View {
+        Section {
+            Picker("Way out", selection: $way.kind) {
+                ForEach(WayOut.Kind.allCases) { kind in Text(kind.title).tag(kind) }
+            }
+            switch way.kind {
+            case .text:
+                Picker("Length", selection: $way.length) {
+                    ForEach(Set(WayOut.lengths + [way.length]).sorted(), id: \.self) { Text("\($0) characters").tag($0) }
+                }
+            case .password:
+                SecureField(lock?.unlock?.how == UnlockRule.password ? "New password (blank keeps it)" : "Your friend types it",
+                            text: $way.password)
+                SecureField("Again", text: $way.again)
+            case .hours:
+                DatePicker("From", selection: minutesBinding($way.start), displayedComponents: .hourAndMinute)
+                DatePicker("To", selection: minutesBinding($way.end), displayedComponents: .hourAndMinute)
+            default:
+                EmptyView()
+            }
+        } header: {
+            Text("Way out")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(wayOutFooter)
+                if let problem = way.problem(from: lock?.unlock) { Text(problem).foregroundStyle(.red) }
+                if closedHours { Text(hoursText) }
+            }
+        }
+        .listRowBackground(Theme.row)
+        .disabled(closedHours)
+    }
+
+    private var wayOutFooter: String {
+        switch way.kind {
+        case .reason: "Ending it early takes a reason, which Coach sees."
+        case .text: "To end it early you type out that many random characters, with no paste, as well as a reason."
+        case .restart: "To end it early you restart the phone, then open Aide: it ends then."
+        case .password: "To end it early, or loosen it, a friend types their password: you don't know it."
+        case .hours: "It can be ended early or changed only between those hours."
         }
     }
 }
@@ -504,12 +674,40 @@ private struct UnlockSheet: View {
     var pass = false
     /// What happens after: "It ends for good."
     let after: String
-    let unlock: (String) async -> Bool
+    /// The lock's harder way out, if it has one (docs/API.md, `unlock`); nil for a reason alone.
+    var rule: UnlockRule? = nil
+    /// Restart first: asks to end it once the phone has restarted.
+    var restart: ((String) -> Void)? = nil
+    var lockID: Int? = nil
+    /// The reason, and a friend's password where the way out is one.
+    let unlock: (String, String?) async -> Bool
 
     static let wait = 10
     @State private var reason = ""
     @State private var left = UnlockSheet.wait
     @State private var isBusy = false
+    /// The text to type out: new each time the sheet opens.
+    @State private var code = ""
+    @State private var typed = ""
+    @State private var password = ""
+
+    private var how: String? { rule?.how }
+
+    private var reasonGiven: Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Set hours, and now isn't one of them.
+    private var closed: Bool { how == UnlockRule.hours && rule?.open != true }
+
+    private var ready: Bool {
+        guard left == 0, reasonGiven, !closed else { return false }
+        switch how {
+        case UnlockRule.text: return UnlockText.matches(typed, code)
+        case UnlockRule.password: return !password.isEmpty
+        default: return true
+        }
+    }
+
+    private var waitingForRestart: Bool { how == UnlockRule.restart && lockID.flatMap(RestartRequests.waiting) != nil }
 
     var body: some View {
         NavigationStack {
@@ -522,6 +720,42 @@ private struct UnlockSheet: View {
                          + after + " Coach sees the reason.")
                 }
                 .listRowBackground(Theme.row)
+                switch how {
+                case UnlockRule.text:
+                    Section {
+                        Text(UnlockText.grouped(code)).font(.system(.body, design: .monospaced)).textSelection(.disabled)
+                        TypedOnlyField(text: $typed).frame(height: 24)
+                    } header: {
+                        Text("Type this out")
+                    } footer: {
+                        Text(typed.isEmpty || UnlockText.matches(typed, code) ? "No pasting: type it key by key."
+                             : "\(typed.filter { !$0.isWhitespace }.count) of \(code.count) typed, and not all of it matches yet.")
+                    }
+                    .listRowBackground(Theme.row)
+                case UnlockRule.password:
+                    Section {
+                        SecureField("Your friend types the password", text: $password)
+                    }
+                    .listRowBackground(Theme.row)
+                case UnlockRule.restart:
+                    Section {
+                        Text(waitingForRestart ? "Waiting for a restart. Restart your iPhone, then open Aide: it ends then."
+                             : "Restart your iPhone, then open Aide: it ends then.")
+                        if waitingForRestart, let lockID {
+                            Button("Cancel the request") { RestartRequests.cancel(lockID); dismiss() }
+                        }
+                    }
+                    .listRowBackground(Theme.row)
+                case UnlockRule.hours:
+                    if closed {
+                        Section {
+                            Text("It can be ended between \(rule?.start ?? "") and \(rule?.end ?? "").")
+                        }
+                        .listRowBackground(Theme.row)
+                    }
+                default:
+                    EmptyView()
+                }
                 if let error = screenTime.lastError {
                     Text(error).foregroundStyle(.red).listRowBackground(Theme.row)
                 }
@@ -534,16 +768,26 @@ private struct UnlockSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Keep it") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if isBusy { ProgressView() } else {
-                        Button(left > 0 ? "Unlock (\(left))" : "Unlock") {
+                        Button(left > 0 ? "\(how == UnlockRule.restart ? "Ask" : "Unlock") (\(left))"
+                               : how == UnlockRule.restart ? "Ask" : "Unlock") {
+                            let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if how == UnlockRule.restart {
+                                restart?(why)
+                                dismiss()
+                                return
+                            }
                             Task {
                                 isBusy = true
-                                if await unlock(reason.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() }
+                                if await unlock(why, how == UnlockRule.password ? password : nil) { dismiss() }
                                 isBusy = false
                             }
                         }
-                        .disabled(left > 0 || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!ready)
                     }
                 }
+            }
+            .onAppear {
+                if how == UnlockRule.text, code.isEmpty { code = UnlockText.make(rule?.length ?? 300) }
             }
             .task {
                 while left > 0 {
@@ -552,7 +796,7 @@ private struct UnlockSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents(how == UnlockRule.text ? [.large] : [.medium, .large])
     }
 }
 
@@ -746,11 +990,15 @@ private struct LimitEditor: View {
 private struct ListPicker: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @Binding var list: Int?
+    /// Allow lists ("only these stay open") work in locks; limits and rations count what's on a list, so not those.
+    var allowOnly = false
 
     var body: some View {
         Picker("List", selection: $list) {
             Text("Its own apps").tag(Int?.none)
-            ForEach(screenTime.lists) { list in Text(list.name).tag(Int?.some(list.id)) }
+            ForEach(screenTime.lists.filter { allowOnly || !$0.isOnly || $0.id == list }) { list in
+                Text(list.isOnly ? "\(list.name) (only these open)" : list.name).tag(Int?.some(list.id))
+            }
         }
     }
 
@@ -760,6 +1008,10 @@ private struct ListPicker: View {
         guard let picked = screenTime.listPick(id) else {
             return "\(name) has no apps on this phone yet: pick them under App lists. Until then it locks and counts "
                 + "nothing here."
+        }
+        if screenTime.list(id)?.isOnly == true {
+            return "\(name) keeps \(LockApps(only: true, selection: picked).text.lowercased()) open on this phone and "
+                + "locks everything else. The Mac uses its own pick of the same list."
         }
         return "\(name) blocks \(LockApps(only: true, selection: picked).text.lowercased()) on this phone, and "
             + "nothing else (change them under App lists). The Mac uses its own pick of the same list."
@@ -779,8 +1031,8 @@ private struct ListRow: View {
     }
 
     private var line: String {
-        let here = screenTime.listPick(list.id).map { "Blocks " + LockApps(only: true, selection: $0).text.lowercased() }
-            ?? "Nothing picked here"
+        let here = screenTime.listPick(list.id).map { (list.isOnly ? "Keeps open " : "Blocks ")
+            + LockApps(only: true, selection: $0).text.lowercased() } ?? "Nothing picked here"
         return list.mac.isEmpty ? here : "\(here) · \(list.mac.count) on the Mac"
     }
 }
@@ -793,6 +1045,7 @@ private struct ListEditor: View {
     let list: ScreenList?
 
     @State private var name: String
+    @State private var only: Bool
     @State private var apps: FamilyActivitySelection
     @State private var picking = false
     @State private var isBusy = false
@@ -800,6 +1053,7 @@ private struct ListEditor: View {
     init(list: ScreenList?) {
         self.list = list
         _name = State(initialValue: list?.name ?? "")
+        _only = State(initialValue: list?.isOnly ?? false)
         _apps = State(initialValue: list.flatMap { LockBook.listApps[$0.id] } ?? FamilyActivitySelection())
     }
 
@@ -807,9 +1061,16 @@ private struct ListEditor: View {
     private var original: FamilyActivitySelection { list.flatMap { screenTime.listApps[$0.id] } ?? FamilyActivitySelection() }
     /// Taking apps out while a strict lock or limit holds would unlock them early, which takes a pass.
     private var removes: Bool {
-        (list.map { screenTime.listHeldStrictly($0.id) } ?? false) && (!original.applicationTokens.isSubset(of: apps.applicationTokens)
-                  || !original.categoryTokens.isSubset(of: apps.categoryTokens)
-                  || !original.webDomainTokens.isSubset(of: apps.webDomainTokens))
+        guard list.map({ screenTime.listHeldStrictly($0.id) }) == true else { return false }
+        // An allow list is the other way round: apps added to it, or turning it off, loosen it.
+        if list?.isOnly == true {
+            return !only || !apps.applicationTokens.isSubset(of: original.applicationTokens)
+                || !apps.categoryTokens.isSubset(of: original.categoryTokens)
+                || !apps.webDomainTokens.isSubset(of: original.webDomainTokens)
+        }
+        return !original.applicationTokens.isSubset(of: apps.applicationTokens)
+            || !original.categoryTokens.isSubset(of: apps.categoryTokens)
+            || !original.webDomainTokens.isSubset(of: apps.webDomainTokens)
     }
 
     var body: some View {
@@ -821,13 +1082,18 @@ private struct ListEditor: View {
             }
             .listRowBackground(Theme.row)
             Section {
-                PickRow(title: "Apps it blocks", value: appsValue) { picking = true }
+                Toggle("Only these stay open", isOn: $only).tint(Theme.toggle)
+                PickRow(title: only ? "Apps that stay open" : "Apps it blocks", value: appsValue) { picking = true }
             } header: {
                 if let users = list.map({ screenTime.listUsers($0.id) }), !users.isEmpty {
                     Text("Used by " + users.joined(separator: " · "))
                 }
             } footer: {
-                Text(removes ? "A strict lock or limit using it is on now: you can add apps, not take them out."
+                Text(removes ? (list?.isOnly == true
+                                ? "A strict lock or limit using it is on now: you can take apps off it, not add them or turn this off."
+                                : "A strict lock or limit using it is on now: you can add apps, not take them out.")
+                     : only ? "Everything else is locked while a lock uses it: pick Aide, the phone's apps you need on "
+                        + "the way, and a browser for any site to open. Locks use it; limits and rations don't."
                      : "Pick what to block: everything else stays open. A category (Social, Games) covers apps you "
                         + "install later too, and Social holds Messages: keep that under Always open.")
             }
@@ -876,7 +1142,7 @@ private struct ListEditor: View {
                     Button("Save") {
                         Task {
                             isBusy = true
-                            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), apps: apps) {
+                            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), only: only, apps: apps) {
                                 dismiss()
                             }
                             isBusy = false

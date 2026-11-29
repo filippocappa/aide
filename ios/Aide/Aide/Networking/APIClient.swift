@@ -387,14 +387,20 @@ final class APIClient {
     }
 
     /// Ends a lock that's on now, early. The schedule it stays, or nil: a one-off, now gone.
-    func unlock(_ id: Int, reason: String, pass: Bool = false) async throws -> ScreenLock? {
+    func unlock(_ id: Int, reason: String, pass: Bool = false, password: String? = nil) async throws -> ScreenLock? {
         let answer: Unlocked = try await send("POST", "/v1/locks/\(id)/unlock",
-                                              body: UnlockReason(reason: reason, pass: pass ? true : nil))
+                                              body: UnlockReason(reason: reason, pass: pass ? true : nil,
+                                                                 password: password))
         return answer.lock
     }
 
-    func deleteLock(_ id: Int) async throws {
-        let _: OKResponse = try await send("DELETE", "/v1/locks/\(id)", body: EmptyBody())
+    func deleteLock(_ id: Int, password: String? = nil) async throws {
+        let _: OKResponse = try await send("DELETE", "/v1/locks/\(id)", body: LockPasswordBody(password: password))
+    }
+
+    /// A break out of the lock's allowance; 0 ends the one going.
+    func takeBreak(_ id: Int, minutes: Int) async throws -> ScreenLock {
+        try await send("POST", "/v1/locks/\(id)/break", body: BreakBody(minutes: minutes))
     }
 
     func reportScreenTime(_ device: ScreenTimeDevice) async throws {

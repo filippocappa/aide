@@ -23,6 +23,8 @@ enum LockClock {
     /// When the lock opens, if it holds at `now`: on, in its time, and not unlocked early this time (a one-off
     /// unlocked early is gone from the server).
     static func until(_ lock: ScreenLock, at now: Date = Date()) -> Date? {
+        // A break out of its allowance: open until it ends, then it holds again.
+        if let broke = date(lock.breakUntil), broke > now { return nil }
         if lock.once {
             guard let start = date(lock.startsAt), let end = date(lock.endsAt), start <= now, now < end else { return nil }
             return end
@@ -43,6 +45,7 @@ enum LockClock {
     static func nextChange(_ locks: [ScreenLock], after now: Date = Date()) -> Date? {
         var moments: [Date] = []
         for lock in locks {
+            if let broke = date(lock.breakUntil) { moments.append(broke) }
             if lock.once {
                 moments += [date(lock.startsAt), date(lock.endsAt)].compactMap { $0 }
             } else {
@@ -50,6 +53,12 @@ enum LockClock {
             }
         }
         return moments.filter { $0 > now }.min()
+    }
+
+    /// The next `count` times the lock starts after `now` (a one-off: its start, if still to come).
+    static func nextStarts(_ lock: ScreenLock, after now: Date = Date(), count: Int) -> [Date] {
+        if lock.once { return [date(lock.startsAt)].compactMap { $0 }.filter { $0 > now } }
+        return Array(times(of: lock, around: now, weeks: 0...2).map(\.0).filter { $0 > now }.prefix(count))
     }
 
     // MARK: The week

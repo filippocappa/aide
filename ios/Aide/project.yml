@@ -246,6 +246,7 @@ targets:
           - Support/LiveActivities.swift
           - Support/LocationService.swift
           - Support/PaymentIntent.swift
+          - Support/ScreenTimeExtras.swift
           - Support/ScreenTimeService.swift
           - Support/TouchTracker.swift
           - Sync/ReminderSyncService.swift
@@ -329,6 +330,7 @@ targets:
       - Mac/MacGuard.swift
       - Mac/MacScreenTime.swift
       - Mac/MacShield.swift
+      - Mac/MacWayOut.swift
       - Mac/MacBrowser.swift
       - Mac/MacUsage.swift
       - Mac/MacNudges.swift

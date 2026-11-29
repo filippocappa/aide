@@ -58,6 +58,8 @@ final class ScreenTimeService: ObservableObject {
     private let api: APIClient
     private var poll: Task<Void, Never>?
     private var nextTick: Task<Void, Never>?
+    /// A restart's unlock went: the locks once more.
+    private var needsAnotherSync = false
     private var limitCheck: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
 
@@ -134,6 +136,26 @@ final class ScreenTimeService: ObservableObject {
     /// A list's Mac apps, nil for no list.
     func listApps(_ id: Int?) -> Set<String>? { list(id).map { Set($0.mac) } }
 
+    /// What a lock holds, as `MacSites.covers` reads it: its apps and sites, and `MacSites.only` for an allow list.
+    func entries(for lock: ScreenLock) -> Set<String> {
+        var entries = apps(for: lock)
+        if list(lock.list)?.isOnly == true { entries.insert(MacSites.only) }
+        return entries
+    }
+
+    func entries(for list: ScreenList) -> Set<String> { Set(list.mac).union(list.isOnly ? [MacSites.only] : []) }
+
+    /// `MacSites.covers`, with what an allow list never closes: the Mac's own (`MacLockApps.alwaysOpen`), anything
+    /// that isn't an app you switch to, and the browsers the extension works in while the list has websites (it
+    /// holds the rest of the web there).
+    func holds(_ entries: Set<String>, over id: String) -> Bool {
+        guard entries.contains(MacSites.only), MacSites.site(of: id) == nil else { return MacSites.covers(entries, id) }
+        if entries.contains(id) || MacLockApps.alwaysOpen.contains(id) { return false }
+        if MacExtension.takesExtension(id), entries.contains(where: MacSites.isWeb) { return false }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        return running.isEmpty || running.contains { $0.activationPolicy == .regular }
+    }
+
     /// What a limit counts here: its list's apps, else its own.
     func apps(for limit: ScreenLimit) -> Set<String> { listApps(limit.list) ?? limitApps[limit.id] ?? [] }
 
@@ -148,13 +170,13 @@ final class ScreenTimeService: ObservableObject {
     func covering(_ bundleID: String?) -> MacHold? {
         guard let bundleID, !MacLockApps.never.contains(bundleID) else { return nil }
         let now = Date()
-        let byLocks = locks.filter { $0.focus != nil ? focusCovers(bundleID) : MacSites.covers(apps(for: $0), bundleID) }
+        let byLocks = locks.filter { $0.focus != nil ? focusCovers(bundleID) : holds(entries(for: $0), over: bundleID) }
             .compactMap { lock in LockClock.until(lock, at: now).map { MacHold(lock: lock, until: $0) } }
         let midnight = Calendar.current.startOfDay(for: now).addingTimeInterval(86400 + 3600)
         let byLimits = limits.filter { heldLimits.contains($0.id) && MacSites.covers(apps(for: $0), bundleID) }
             .map { MacHold(limit: $0, until: Calendar.current.startOfDay(for: midnight)) }
         if let strongest = (byLocks + byLimits).max(by: { $0.until < $1.until }) { return strongest }
-        if let list = list(focusFilterList), MacSites.covers(Set(list.mac), bundleID) {
+        if let list = list(focusFilterList), holds(entries(for: list), over: bundleID) {
             return MacHold(list: list, until: .distantFuture)
         }
         return rations.first { rationHolds($0, now) && MacSites.covers(apps(for: $0), bundleID) }
@@ -167,16 +189,17 @@ final class ScreenTimeService: ObservableObject {
         let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86400 + 3600))
         var out: [(hold: MacHold, entries: Set<String>)] = []
         for lock in locks where lock.focus == nil {
-            if let until = LockClock.until(lock, at: now) { out.append((MacHold(lock: lock, until: until), apps(for: lock))) }
+            if let until = LockClock.until(lock, at: now) { out.append((MacHold(lock: lock, until: until), entries(for: lock))) }
         }
         for limit in limits where heldLimits.contains(limit.id) {
             out.append((MacHold(limit: limit, until: midnight), apps(for: limit)))
         }
-        if let list = list(focusFilterList) { out.append((MacHold(list: list, until: .distantFuture), Set(list.mac))) }
+        if let list = list(focusFilterList) { out.append((MacHold(list: list, until: .distantFuture), entries(for: list))) }
         for ration in rations where rationHolds(ration, now) {
             out.append((MacHold(ration: ration, until: midnight), apps(for: ration)))
         }
-        return out.filter { $0.entries.contains { MacSites.site(of: $0) != nil } }
+        // An allow list holds the whole web but what's on it.
+        return out.filter { $0.entries.contains { MacSites.site(of: $0) != nil || $0 == MacSites.only } }
     }
 
     // MARK: Rations (docs/API.md, "Rations")
@@ -250,13 +273,14 @@ final class ScreenTimeService: ObservableObject {
 
     /// A list's name or Mac apps on the server (the phone sees the name; its own apps stay its own). Taking Mac apps
     /// out while a lock or limit using it holds is refused there.
-    func saveList(_ list: ScreenList?, name: String, mac: Set<String>) async -> Bool {
+    func saveList(_ list: ScreenList?, name: String, mac: Set<String>, only: Bool = false) async -> Bool {
         await change {
             if let list {
                 _ = try await self.api.updateList(list.id, ScreenListBody(name: name == list.name ? nil : name,
-                                                                          mac: mac.sorted()))
+                                                                          mac: mac.sorted(),
+                                                                          only: only == list.isOnly ? nil : only))
             } else {
-                _ = try await self.api.createList(ScreenListBody(name: name, mac: mac.sorted()))
+                _ = try await self.api.createList(ScreenListBody(name: name, mac: mac.sorted(), only: only ? true : nil))
             }
         }
     }
@@ -352,6 +376,11 @@ final class ScreenTimeService: ObservableObject {
                 MacLockApps.perLimit = limitApps
             }
             checkLimits()
+            await sendRestartUnlocks()
+            if needsAnotherSync {
+                needsAnotherSync = false
+                if let again = try? await api.locks() { locks = again.locks + testLocks }
+            }
             // A lock gone from the server takes its apps with it.
             let known = Set(list.locks.map(\.id))
             if lockApps.keys.contains(where: { !known.contains($0) }) {
@@ -421,26 +450,46 @@ final class ScreenTimeService: ObservableObject {
 
     /// A weekly lock, new or changed, with the Mac apps it covers (a list's, its own, or nil: the usual ones). One
     /// that's on now only takes a new name, or strict (never back to not strict).
+    /// `unlock`: its way out (nil: a reason; a new password rule carries the friend's new password); `password`: the
+    /// friend's current one, when the lock has one and this loosens it.
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
               strict: Bool, list: Int? = nil, apps: Set<String>?,
-              color: String? = nil) async -> Bool {
+              color: String? = nil, unlock: UnlockRule? = nil, warn: Int? = nil, allowance: Int? = nil,
+              password: String? = nil) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
                 let moved = !on && windows != LockClock.pieces(lock)
-                _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
+                let rule = Self.ruleChange(from: lock.unlock, to: unlock)
+                _ = try await self.api.updateLock(lock.id, LockPatch(title: title,
+                                                                     enabled: on || enabled == lock.enabled ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
                                                                      list: on || list == lock.list ? nil : (list ?? 0),
                                                                      windows: moved ? windows : nil,
-                                                                     color: color == lock.color ? nil : (color ?? "")))
+                                                                     color: color == lock.color ? nil : (color ?? ""),
+                                                                     unlock: rule,
+                                                                     warn: (warn ?? 0) == (lock.warn ?? 0) ? nil : (warn ?? 0),
+                                                                     allowance: (allowance ?? 0) == (lock.allowance ?? 0)
+                                                                         ? nil : (allowance ?? 0),
+                                                                     password: password?.isEmpty == false ? password : nil))
                 if !on { self.setApps(apps, for: lock) }
             } else {
                 let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
-                                                                 windows: windows, color: color))
+                                                                 windows: windows, color: color, unlock: unlock,
+                                                                 warn: warn, allowance: allowance))
                 self.lockApps[made.id] = apps == self.usualApps ? nil : apps
                 MacLockApps.perLock = self.lockApps
             }
         }
+    }
+
+    /// The way out to send, or nil when it's the same (a password rule with no new password is unchanged).
+    private static func ruleChange(from old: UnlockRule?, to new: UnlockRule?) -> UnlockRule? {
+        guard let new else { return old == nil ? nil : UnlockRule(how: "reason") }
+        if new.how == UnlockRule.password, old?.how == UnlockRule.password, (new.password ?? "").isEmpty { return nil }
+        var compare = new
+        compare.open = old?.open
+        return compare == old ? nil : new
     }
 
     /// A lock that uses the usual apps is on: they can't change until it's over.
@@ -454,18 +503,43 @@ final class ScreenTimeService: ObservableObject {
         await change { _ = try await self.api.updateLock(lock.id, LockPatch(enabled: on)) }
     }
 
-    func unlock(_ lock: ScreenLock, reason: String, pass: Bool = false) async -> Bool {
+    func unlock(_ lock: ScreenLock, reason: String, pass: Bool = false, password: String? = nil) async -> Bool {
         if lock.id < 0 {
             testLocks.removeAll { $0.id == lock.id }
             locks.removeAll { $0.id == lock.id }
             tick()
             return true
         }
-        return await change { _ = try await self.api.unlock(lock.id, reason: reason, pass: pass) }
+        return await change { _ = try await self.api.unlock(lock.id, reason: reason, pass: pass, password: password) }
     }
 
-    func delete(_ lock: ScreenLock) async -> Bool {
-        await change { try await self.api.deleteLock(lock.id) }
+    func delete(_ lock: ScreenLock, password: String? = nil) async -> Bool {
+        await change { try await self.api.deleteLock(lock.id, password: password?.isEmpty == false ? password : nil) }
+    }
+
+    /// A break out of the lock's allowance (0 ends the one going): the lock comes back with its `breakUntil`, so
+    /// the shield opens what it covers until then.
+    func takeBreak(_ lock: ScreenLock, minutes: Int) async -> Bool {
+        await change {
+            let got = try await self.api.takeBreak(lock.id, minutes: minutes)
+            self.locks = self.locks.map { $0.id == got.id ? got : $0 }
+        }
+    }
+
+    /// Unlocks waiting for a restart (`MacWayOut`): sent once the Mac has started since, while the lock still holds;
+    /// forgotten once it doesn't. Only by the side that enforces, after a fetch.
+    private func sendRestartUnlocks() async {
+        guard enforces, !MacWayOut.waiting.isEmpty, let boot = MacWayOut.bootTime else { return }
+        for wait in MacWayOut.waiting {
+            guard let lock = locks.first(where: { $0.id == wait.lock }), LockClock.until(lock) != nil else {
+                MacWayOut.forget(wait.lock)
+                continue
+            }
+            guard boot > wait.at else { continue }
+            MacWayOut.forget(wait.lock)
+            _ = try? await api.unlock(lock.id, reason: wait.reason + " (after a restart)", pass: lock.isStrict)
+            needsAnotherSync = true
+        }
     }
 
     // MARK: Daily limits on this Mac
@@ -546,8 +620,8 @@ final class ScreenTimeService: ObservableObject {
     }
 
     /// Ends a lock early, or a limit reached today until midnight (on the phone too).
-    func unlock(_ hold: MacHold, reason: String, pass: Bool = false) async -> Bool {
-        if let lock = hold.lock { return await unlock(lock, reason: reason, pass: pass) }
+    func unlock(_ hold: MacHold, reason: String, pass: Bool = false, password: String? = nil) async -> Bool {
+        if let lock = hold.lock { return await unlock(lock, reason: reason, pass: pass, password: password) }
         guard let limit = hold.limit else { return false }
         // Reached here but the server hasn't heard yet: tell it first, or it refuses to end what isn't reached.
         if !limit.reachedToday, let at = reachedHere(limit) {
@@ -619,6 +693,16 @@ enum MacLockApps {
     /// Never covered: Aide and its Guard (the shield and unlocking live there), Finder and System Settings.
     static let never: Set<String> = [MacGuard.appID, MacGuard.guardID, "com.apple.finder", "com.apple.systempreferences",
                                      "com.apple.loginwindow"]
+
+    /// Never closed by an allow list either: the parts of macOS you'd switch to without meaning an app.
+    static let alwaysOpen: Set<String> = [
+        "com.apple.dock", "com.apple.Spotlight", "com.apple.controlcenter", "com.apple.notificationcenterui",
+        "com.apple.systemuiserver", "com.apple.SecurityAgent", "com.apple.ScreenSaver.Engine",
+        "com.apple.UserNotificationCenter", "com.apple.CoreServicesUIAgent", "com.apple.AirPlayUIAgent",
+        "com.apple.wifi.WiFiAgent", "com.apple.BluetoothUIServer", "com.apple.FolderActionsDispatcher",
+        "com.apple.screencaptureui", "com.apple.screenshot.launcher", "com.apple.Passwords", "com.apple.keychainaccess",
+        "com.apple.SoftwareUpdate", "com.apple.installer", "com.apple.coreservices.uiagent", "com.apple.WindowManager",
+    ]
 
     /// Until the app picker (#30, step 2), Safari.
     static var usual: Set<String> {

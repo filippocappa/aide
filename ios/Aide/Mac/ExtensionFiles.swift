@@ -31,6 +31,8 @@ enum ExtensionFiles {
         /// "youtube.com", "youtube.com/shorts", "youtube.com/" (the home page).
         var block: [String]
         var allow: [String]
+        /// An allow list: every page but `allow`'s is held (`block` is empty).
+        var only: Bool? = nil
     }
 
     /// A browser's side, written every few seconds while the extension runs there.

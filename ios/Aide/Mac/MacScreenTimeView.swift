@@ -240,7 +240,7 @@ struct MacScreenTimeView: View {
             .buttonStyle(.plain)
             ForEach(screenTime.lists) { list in
                 Button { editingList = EditingList(kind: .list(list)) } label: {
-                    MacListCard(name: list.name, apps: Set(list.mac), note: usedBy(list))
+                    MacListCard(name: list.name, apps: Set(list.mac), note: usedBy(list), only: list.isOnly)
                 }
                 .buttonStyle(.plain)
             }
@@ -386,14 +386,25 @@ private struct MacListCard: View {
     let name: String
     let apps: Set<String>
     var note: String?
+    /// An allow list: these stay open, everything else closes.
+    var only = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(name).font(.headline)
+            HStack(spacing: 6) {
+                Text(name).font(.headline)
+                if only {
+                    Text("Allow list")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.accent.opacity(0.18), in: Capsule())
+                }
+            }
             if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
             if apps.isEmpty {
-                Text("Empty: nothing closes yet").font(.subheadline).foregroundStyle(.orange)
+                Text(only ? "Empty: everything closes" : "Empty: nothing closes yet")
+                    .font(.subheadline).foregroundStyle(.orange)
             } else {
                 MacAppIcons(ids: apps, size: 22, most: 8)
                 Text(MacApp.names(apps, most: 4)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -421,10 +432,28 @@ private struct MacLockEditor: View {
     @State private var color: String?
     @State private var confirmDelete = false
     @State private var endingEarly: MacScreenTimeView.Unlocking?
+    /// Its way out: "reason", or one of `UnlockRule`'s, with what each takes.
+    @State private var wayOut: String
+    @State private var textLength: Int
+    @State private var newPassword = ""
+    @State private var newPasswordAgain = ""
+    @State private var hoursFrom: Date
+    @State private var hoursTo: Date
+    @State private var warn: Int
+    @State private var allowance: Int
+    /// The friend's current password, to loosen a lock that has one.
+    @State private var friendPassword = ""
 
     /// `draft`: a new lock as the week's popover had it.
     init(lock: ScreenLock?, apps: Set<String>?, draft: MacLockDraft = MacLockDraft(windows: [])) {
         self.lock = lock
+        let rule = lock?.unlock
+        _wayOut = State(initialValue: rule?.how ?? "reason")
+        _textLength = State(initialValue: rule?.length ?? 300)
+        _hoursFrom = State(initialValue: Self.clock(rule?.start ?? "18:00"))
+        _hoursTo = State(initialValue: Self.clock(rule?.end ?? "20:00"))
+        _warn = State(initialValue: lock?.warn ?? 0)
+        _allowance = State(initialValue: lock?.allowance ?? 0)
         _list = State(initialValue: lock?.list ?? draft.list)
         _color = State(initialValue: lock?.color ?? draft.color)
         _title = State(initialValue: lock?.title ?? draft.title)
@@ -437,7 +466,45 @@ private struct MacLockEditor: View {
 
     /// The lock as it is now (ended early since the editor opened: free to change).
     private var live: ScreenLock? { lock.flatMap { lock in screenTime.locks.first { $0.id == lock.id } } ?? lock }
-    private var on: Bool { live?.locked == true }
+    /// Holding, or on a break from it (which still counts as on).
+    private var on: Bool { live?.locked == true || onBreak != nil }
+    private var onBreak: Date? { LockClock.date(live?.breakUntil).flatMap { $0 > Date() ? $0 : nil } }
+    /// Its hours rule is shut now: what loosens it waits.
+    private var shut: String? { MacWayOut.shut(live) }
+    private var hasPassword: Bool { live?.unlock?.how == UnlockRule.password }
+
+    private static func clock(_ hhmm: String) -> Date {
+        let minutes = LockClock.minutes(hhmm) ?? 18 * 60
+        return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private static func hhmm(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    /// The way out as picked, nil for a reason. A password rule carries a new password only when one was typed.
+    private var rule: UnlockRule? {
+        switch wayOut {
+        case UnlockRule.text: UnlockRule(how: wayOut, length: textLength)
+        case UnlockRule.restart: UnlockRule(how: wayOut)
+        case UnlockRule.password: UnlockRule(how: wayOut, password: newPassword.isEmpty ? nil : newPassword)
+        case UnlockRule.hours: UnlockRule(how: wayOut, start: Self.hhmm(hoursFrom), end: Self.hhmm(hoursTo))
+        default: nil
+        }
+    }
+
+    /// What the way-out card can't save yet.
+    private var ruleProblem: String? {
+        guard wayOut == UnlockRule.password else {
+            if wayOut == UnlockRule.hours, Self.hhmm(hoursFrom) == Self.hhmm(hoursTo) { return "The hours start and end at different times." }
+            return nil
+        }
+        if hasPassword && newPassword.isEmpty && newPasswordAgain.isEmpty { return nil }
+        if newPassword.count < 4 { return "Your friend types a password of at least 4 characters." }
+        if newPassword != newPasswordAgain { return "The two passwords aren't the same." }
+        return nil
+    }
     private var suggested: String {
         LockWords.name(windows, taken: Set(screenTime.locks.filter { $0.id != lock?.id }.map(\.title)))
     }
@@ -482,6 +549,18 @@ private struct MacLockEditor: View {
                             .disabled(on && lock?.isStrict == true)
                     }
                 }
+                wayOutCard
+                extrasCard
+                if hasPassword {
+                    MacCard {
+                        Text("Friend's password").font(.headline)
+                        SecureField("", text: $friendPassword, prompt: Text("Your friend types it"))
+                            .textFieldStyle(.roundedBorder)
+                        Text("Needed to loosen it: switch it off, change its week or what it closes, its way out or "
+                             + "allowance, or delete it. A new name, a heads-up or Strict don't need it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if let error = screenTime.lastError {
                     Text(error).foregroundStyle(.red).font(.footnote)
                 }
@@ -491,14 +570,17 @@ private struct MacLockEditor: View {
                             guard confirmDelete else { confirmDelete = true; return }
                             Task {
                                 isBusy = true
-                                if await screenTime.delete(lock) { dismiss() }
+                                if await screenTime.delete(lock, password: friendPassword) { dismiss() }
                                 isBusy = false
                             }
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.red)
-                        .opacity(on ? 0.35 : 1)
-                        .disabled(isBusy || on)
+                        .opacity(on || shut != nil ? 0.35 : 1)
+                        .disabled(isBusy || on || shut != nil)
+                        if let shut, !on {
+                            Text("\(shut) can it be deleted.").font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
                     }
                     .padding(.horizontal, 4)
@@ -512,7 +594,7 @@ private struct MacLockEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView().controlSize(.small) } else {
                     Button("Save") { Task { await save() } }
-                        .disabled(windows.isEmpty)
+                        .disabled(windows.isEmpty || ruleProblem != nil)
                         .keyboardShortcut("s", modifiers: .command)
                 }
             }
@@ -527,7 +609,10 @@ private struct MacLockEditor: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 28, weight: .bold))
                 if lock != nil {
-                    Toggle("On", isOn: $enabled).toggleStyle(.switch).disabled(on).opacity(on ? 0.35 : 1)
+                    // Switching it on is always fine; off waits for its hours.
+                    Toggle("On", isOn: $enabled).toggleStyle(.switch)
+                        .disabled(on || (shut != nil && enabled && lock?.enabled == true))
+                        .opacity(on ? 0.35 : 1)
                 }
             }
             Text(on ? "On now: its week and what it closes change once it's over."
@@ -585,6 +670,16 @@ private struct MacLockEditor: View {
         .buttonStyle(.plain)
     }
 
+    private func holdingNote(_ lock: ScreenLock) -> String {
+        if onBreak != nil {
+            return "It holds again after the break" + (lock.allowanceLeft.map { ": \($0) min of breaks left." } ?? ".")
+        }
+        if let shut = MacWayOut.shut(lock) { return "\(shut) can it end early, be switched off or deleted." }
+        if lock.isSealed { return "Sealed: nothing ends it early. Switching it off or deleting it waits till it's over." }
+        if lock.isStrict { return "To switch it off or delete it, end it early first: strict takes an emergency pass." }
+        return "To switch it off or delete it, end it early first."
+    }
+
     /// It's holding: nothing here changes until it's over or ended early, and this says how.
     private func holdingNow(_ lock: ScreenLock) -> some View {
         let until = LockClock.until(lock)
@@ -592,17 +687,30 @@ private struct MacLockEditor: View {
             HStack(spacing: 12) {
                 Image(systemName: "lock.fill").font(.title3).foregroundStyle(tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Holding now" + (until.map { ", until \(LockClock.when($0))" } ?? "")).font(.headline)
-                    Text(lock.isSealed ? "Sealed: nothing ends it early. Switching it off or deleting it waits till it's over."
-                         : lock.isStrict ? "To switch it off or delete it, end it early first: strict takes an emergency pass."
-                         : "To switch it off or delete it, end it early first.")
+                    Text(onBreak.map { "On a break until \(LockClock.when($0))" }
+                         ?? ("Holding now" + (until.map { ", until \(LockClock.when($0))" } ?? ""))).font(.headline)
+                    Text(holdingNote(lock))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                if !lock.isSealed {
-                    Button(lock.isStrict ? "Use a pass…" : "End early…") {
-                        endingEarly = MacScreenTimeView.Unlocking(lock: lock, pass: lock.isStrict)
+                if onBreak != nil {
+                    Button("End break") { Task { _ = await screenTime.takeBreak(lock, minutes: 0) } }
+                } else {
+                    if let left = lock.allowanceLeft, left > 0 {
+                        Menu("Break") {
+                            ForEach([5, 10, 15, 30, 60].filter { $0 < left } + [left], id: \.self) { minutes in
+                                Button(minutes == left ? "All \(left) min left" : "\(minutes) min") {
+                                    Task { _ = await screenTime.takeBreak(lock, minutes: minutes) }
+                                }
+                            }
+                        }
+                        .fixedSize()
+                    }
+                    if !lock.isSealed, MacWayOut.shut(lock) == nil {
+                        Button(lock.isStrict ? "Use a pass…" : "End early…") {
+                            endingEarly = MacScreenTimeView.Unlocking(lock: lock, pass: lock.isStrict)
+                        }
                     }
                 }
             }
@@ -614,8 +722,116 @@ private struct MacLockEditor: View {
         isBusy = true
         defer { isBusy = false }
         if await screenTime.save(live, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
-                                 apps: list == nil && ownApps ? apps : nil, color: color) {
+                                 apps: list == nil && ownApps ? apps : nil, color: color, unlock: rule,
+                                 warn: warn, allowance: allowance, password: friendPassword) {
             dismiss()
+        }
+    }
+
+    /// How it can end early, besides Strict's pass: a reason (with a 10 s wait), a long text, a restart, a friend's
+    /// password, or only in set hours. A friend's password and the hours guard switching it off, changing and
+    /// deleting it too.
+    private var wayOutCard: some View {
+        let ruleLocked = on && live?.unlock != nil // while it holds, a way out can be added, not changed
+        return MacCard {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Way out").font(.headline)
+                    Text("What ending it early takes" + (strict ? ", besides an emergency pass." : "."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("Way out", selection: $wayOut) {
+                    Text("A reason").tag("reason")
+                    Text("Type out a text").tag(UnlockRule.text)
+                    Text("Restart first").tag(UnlockRule.restart)
+                    Text("A friend's password").tag(UnlockRule.password)
+                    Text("Only at set hours").tag(UnlockRule.hours)
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            switch wayOut {
+            case UnlockRule.text:
+                HStack {
+                    Text("Random characters to type, no pasting")
+                    Spacer()
+                    Picker("Length", selection: $textLength) {
+                        ForEach([50, 100, 200, 300, 500, 1000, 2000], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                .font(.subheadline)
+            case UnlockRule.restart:
+                Text("Ending it early waits until this Mac (or the phone) has restarted.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            case UnlockRule.password:
+                Text(hasPassword ? "Set. Your friend can type a new one here to change it."
+                     : "Hand the Mac to a friend: they type a password you don't know. Ending it early, switching it "
+                       + "off, changing or deleting it then takes them.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                SecureField("", text: $newPassword, prompt: Text(hasPassword ? "New password (optional)" : "Password"))
+                    .textFieldStyle(.roundedBorder)
+                SecureField("", text: $newPasswordAgain, prompt: Text("Again"))
+                    .textFieldStyle(.roundedBorder)
+            case UnlockRule.hours:
+                HStack(spacing: 8) {
+                    Text("Only between")
+                    DatePicker("From", selection: $hoursFrom, displayedComponents: .hourAndMinute).labelsHidden()
+                    Text("and")
+                    DatePicker("To", selection: $hoursTo, displayedComponents: .hourAndMinute).labelsHidden()
+                    Spacer()
+                }
+                .font(.subheadline)
+                Text("Outside them it can't be ended early, switched off, changed or deleted.")
+                    .font(.caption).foregroundStyle(.secondary)
+            default:
+                Text("Say why, then wait 10 seconds. Coach sees the reason.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let ruleProblem {
+                Text(ruleProblem).font(.caption).foregroundStyle(.orange)
+            } else if ruleLocked {
+                Text("It's on now: its way out changes once it's over.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .disabled(ruleLocked)
+    }
+
+    /// A heads-up before it starts, and minutes of breaks each time it holds.
+    private var extrasCard: some View {
+        MacCard {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Heads-up").font(.headline)
+                    Text("Pebble says so before it starts.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("Heads-up", selection: $warn) {
+                    Text("None").tag(0)
+                    ForEach([1, 5, 10, 15, 30, 60], id: \.self) { Text("\($0) min before").tag($0) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            Divider()
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Breaks").font(.headline)
+                    Text(on ? "It's on now: the allowance can only shrink until it's over."
+                         : "Minutes you can take out of it each time it holds, a few at a time, no reason asked.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Picker("Breaks", selection: $allowance) {
+                    Text("None").tag(0)
+                    ForEach([5, 10, 15, 20, 30, 45, 60, 90, 120].filter { !on || $0 <= (live?.allowance ?? 0) }, id: \.self) {
+                        Text("\($0) min").tag($0)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
         }
     }
 }
@@ -631,10 +847,16 @@ struct MacUnlockSheet: View {
     @State private var reason = ""
     @State private var left = 10
     @State private var isBusy = false
+    @State private var password = ""
+    @State private var stepDone = false
+    @State private var asked = 0
     @FocusState private var focused: Bool
 
+    private var rule: UnlockRule? { hold.lock?.unlock }
+    /// The 10 s wait, when the way out isn't already work of its own.
+    private var waits: Bool { rule == nil || rule?.how == UnlockRule.hours }
     private var trimmed: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var ready: Bool { left == 0 && !trimmed.isEmpty && !isBusy }
+    private var ready: Bool { (!waits || left == 0) && !trimmed.isEmpty && !isBusy && (rule == nil || stepDone) }
 
     /// A small dialog, not the usual sheet (a grouped form most of the window's size put the label on the left, the
     /// words on the right of one line and empty space below): a box to write in, the note, Keep it and Unlock.
@@ -642,6 +864,26 @@ struct MacUnlockSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(pass ? "Emergency pass" : "End \(hold.title) early")
                 .font(.system(size: 15, weight: .semibold, design: .rounded))
+            if let lock = hold.lock, MacWayOut.isWaiting(lock) {
+                RestartWaiting(lock: lock) { asked += 1; dismiss() }
+                    .id(asked)
+            } else {
+                form
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .onAppear { focused = true }
+        .task {
+            while left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                left -= 1
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var form: some View {
             TextField("", text: $reason, prompt: Text(pass ? "What's the emergency?" : "Why do you need it now?"),
                       axis: .vertical)
                 .textFieldStyle(.plain)
@@ -652,6 +894,9 @@ struct MacUnlockSheet: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if let rule {
+                WayOutStep(rule: rule, password: $password, done: $stepDone)
+            }
             Group {
                 if let error = screenTime.lastError {
                     Text(error).foregroundStyle(.red)
@@ -670,25 +915,24 @@ struct MacUnlockSheet: View {
                 if isBusy {
                     ProgressView().controlSize(.small).frame(width: 100)
                 } else {
-                    NudgeButton(left > 0 ? "Unlock in \(left)" : "Unlock", prominent: true, enabled: ready) { unlock() }
+                    NudgeButton(waits && left > 0 ? "Unlock in \(left)"
+                                : rule?.how == UnlockRule.restart ? "After a restart" : "Unlock",
+                                prominent: true, enabled: ready) { unlock() }
                 }
             }
-        }
-        .padding(20)
-        .frame(width: 420)
-        .onAppear { focused = true }
-        .task {
-            while left > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                left -= 1
-            }
-        }
     }
 
     private func unlock() {
+        if let lock = hold.lock, rule?.how == UnlockRule.restart {
+            MacWayOut.wait(lock, reason: trimmed)
+            asked += 1
+            return
+        }
         Task {
             isBusy = true
-            if await screenTime.unlock(hold, reason: trimmed, pass: pass) { dismiss() }
+            if await screenTime.unlock(hold, reason: trimmed, pass: pass, password: rule == nil ? nil : password) {
+                dismiss()
+            }
             isBusy = false
         }
     }
@@ -890,15 +1134,18 @@ private struct MacListEditor: View {
 
     @State private var name: String
     @State private var apps: Set<String>
+    @State private var only: Bool
     @State private var isBusy = false
     @State private var confirmDelete = false
 
     init(kind: MacScreenTimeView.EditingList.Kind) {
         self.kind = kind
+        _only = State(initialValue: false)
         switch kind {
         case .list(let list):
             _name = State(initialValue: list?.name ?? "")
             _apps = State(initialValue: Set(list?.mac ?? []))
+            _only = State(initialValue: list?.isOnly ?? false)
         case .distractions:
             _name = State(initialValue: "Distractions")
             _apps = State(initialValue: MacLockApps.usual)
@@ -919,8 +1166,12 @@ private struct MacListEditor: View {
         case .focus: screenTime.focusInUse
         }
     }
+    /// Loosens a list held strictly: takes something out (an allow list: adds something, or stops being one).
     private var removes: Bool {
-        (list.map { screenTime.listHeldStrictly($0.id) } ?? false) && !Set(list?.mac ?? []).isSubset(of: apps)
+        guard let list, screenTime.listHeldStrictly(list.id) else { return false }
+        let old = Set(list.mac)
+        if list.isOnly { return !only || !apps.isSubset(of: old) }
+        return !old.isSubset(of: apps)
     }
 
     private var about: String {
@@ -948,17 +1199,37 @@ private struct MacListEditor: View {
                     Text(about).font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
+                if isList {
+                    MacCard {
+                        Toggle(isOn: $only) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Allow list")
+                                Text(only ? "Only these stay open while it holds: every other app and website closes."
+                                     : "These close while it holds.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .toggleStyle(.phoneSwitch)
+                    }
+                }
                 MacCard {
                     MacAppGrid(apps: apps, locked: frozen, sites: !isFocus) { apps = $0 }
                     if frozen {
                         Text("A lock that uses these is on now: change them once it's over.")
                             .font(.caption).foregroundStyle(.orange)
                     } else if removes {
-                        Text("A strict lock or limit using it is on now: you can add, not take out.")
+                        Text(list?.isOnly == true ? "A strict lock using it is on now: you can take out, not add."
+                             : "A strict lock or limit using it is on now: you can add, not take out.")
                             .font(.caption).foregroundStyle(.orange)
+                    } else if only {
+                        Text("Add the apps and websites to keep (youtube.com/@channel keeps one channel's videos). "
+                             + "Browsers with Aide's extension stay open for the websites on it; Finder, System "
+                             + "Settings and Aide never close.")
+                            .font(.caption).foregroundStyle(.secondary)
                     } else if !isFocus {
-                        Text("Apps quit; a website closes as a tab, before it loads with the browser extension. "
-                             + "Finder, System Settings and Aide never close.")
+                        Text("Apps quit; a website closes as a tab, before it loads with the browser extension "
+                             + "(youtube.com/@channel: one channel and its videos). Finder, System Settings and Aide "
+                             + "never close.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1002,7 +1273,8 @@ private struct MacListEditor: View {
         switch kind {
         case .list(let list):
             isBusy = true
-            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), mac: apps) { dismiss() }
+            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), mac: apps,
+                                         only: only) { dismiss() }
             isBusy = false
         case .distractions:
             screenTime.setUsualApps(apps)

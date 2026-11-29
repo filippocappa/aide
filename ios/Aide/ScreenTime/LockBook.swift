@@ -94,8 +94,40 @@ enum LockBook {
         let lock = locks.first { $0.id == id }
         if lock?.focus != nil { return LockApps(only: false, selection: focusAllowed) }
         // A list locks only what this phone picked for it: nothing until it's picked.
-        if let list = lock?.list { return LockApps(only: true, selection: listApps[list] ?? FamilyActivitySelection()) }
+        // An allow list (`only`) keeps its apps open and locks the rest.
+        if let list = lock?.list {
+            return LockApps(only: !(lists.first { $0.id == list }?.isOnly ?? false),
+                            selection: listApps[list] ?? FamilyActivitySelection())
+        }
         return apps[id] ?? LockApps(only: false, selection: allowed)
+    }
+
+    // MARK: Breaks (an allowance: the lock opens for a while, then holds again)
+
+    static func breakActivity(_ id: Int) -> DeviceActivityName { DeviceActivityName("break-\(id)") }
+
+    static func breakID(of name: String) -> Int? { name.hasPrefix("break-") ? Int(name.dropFirst(6)) : nil }
+
+    /// A break's end watched: DeviceActivity wants 15 minutes at least, so the interval starts in the past and ends
+    /// at the break's end, when the monitor shields the lock again (`endBreak`).
+    static func watchBreak(_ id: Int, until: Date, center: DeviceActivityCenter = DeviceActivityCenter()) throws {
+        let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        let start = min(Date(), until.addingTimeInterval(-15 * 60 - 30))
+        let schedule = DeviceActivitySchedule(intervalStart: Calendar.current.dateComponents(fields, from: start),
+                                              intervalEnd: Calendar.current.dateComponents(fields, from: until),
+                                              repeats: false)
+        center.stopMonitoring([breakActivity(id)])
+        try center.startMonitoring(breakActivity(id), during: schedule)
+    }
+
+    /// A break is over: shield the lock if it still holds.
+    static func endBreak(_ id: Int, at now: Date = Date()) {
+        guard let lock = locks.first(where: { $0.id == id }) else { return }
+        // The server's word may be a second behind: look just after the break's end.
+        let after = max(now, LockClock.date(lock.breakUntil) ?? now).addingTimeInterval(1)
+        var held = lock
+        held.breakUntil = nil
+        if LockClock.until(held, at: after) != nil { shield(id) }
     }
 
     // MARK: App lists (docs/API.md, "App lists")
@@ -269,15 +301,29 @@ enum LockBook {
             focusFilterStore.clearAllSettings()
             return
         }
-        shieldOnly(picked, in: focusFilterStore)
+        if lists.first(where: { $0.id == list })?.isOnly == true {
+            shieldAllBut(picked, in: focusFilterStore)
+        } else {
+            shieldOnly(picked, in: focusFilterStore)
+        }
+    }
+
+    /// Shield everything but the picked apps and sites (and the always-open ones).
+    static func shieldAllBut(_ picked: FamilyActivitySelection, in store: ManagedSettingsStore) {
+        let open = alwaysOpen
+        store.shield.applications = nil
+        store.shield.webDomains = nil
+        store.shield.applicationCategories = .all(except: picked.applicationTokens.union(open.applicationTokens))
+        store.shield.webDomainCategories = .all(except: picked.webDomainTokens.union(open.webDomainTokens))
     }
 
     /// The Focus filter's list, if it covers this app now.
     static func focusFilterHolding(app: ApplicationToken? = nil, category: ActivityCategoryToken? = nil,
                                    domain: WebDomainToken? = nil) -> ScreenList? {
-        guard let id = focusFilterList, let picked = listApps[id],
-              covers(picked, app: app, category: category, domain: domain) else { return nil }
-        return lists.first { $0.id == id } ?? ScreenList(id: id, name: "Focus", mac: [])
+        guard let id = focusFilterList, let picked = listApps[id] else { return nil }
+        let list = lists.first { $0.id == id } ?? ScreenList(id: id, name: "Focus", mac: [])
+        guard covers(picked, app: app, category: category, domain: domain) != list.isOnly else { return nil }
+        return list
     }
 
     /// A lock holding now that covers this app (its own "only" apps, or everything but the ones it keeps open).
@@ -436,15 +482,7 @@ enum LockBook {
         let apps = apps(for: id)
         let picked = apps.selection
         let store = store(id)
-        if apps.only {
-            shieldOnly(picked, in: store)
-        } else {
-            let open = alwaysOpen
-            store.shield.applications = nil
-            store.shield.webDomains = nil
-            store.shield.applicationCategories = .all(except: picked.applicationTokens.union(open.applicationTokens))
-            store.shield.webDomainCategories = .all(except: picked.webDomainTokens.union(open.webDomainTokens))
-        }
+        if apps.only { shieldOnly(picked, in: store) } else { shieldAllBut(picked, in: store) }
     }
 
     static func open(_ id: Int) {

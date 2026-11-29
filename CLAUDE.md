@@ -307,6 +307,16 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   Pebble saying why (not in the first hour after the folder first appears: time to set it up). The Locks page's Browsers tab
   shows each browser and how to turn it on. The extension's test:
   `node ios/Aide/ExtensionTests/background.test.js`.
+  Allow lists, channels, ways out, breaks (2026-11-30): a list with `only` keeps open only what's on it (the
+  "mode:only" marker in `MacSites`; the Dock, Spotlight and the like always open, `MacLockApps.alwaysOpen`; on the
+  phone everything but its pick is shielded; limits don't take them). "site:youtube.com/@name" and
+  "allow:youtube.com/@name" name a channel: the extension's `youtube.js` tells it a video's channel and the page waits
+  for it. A lock's way out (`unlock`) beside the reason: typing a random text (`Mac/MacWayOut.swift`'s `WayOutStep`,
+  no pasting), a restart first (the request kept on the device, sent after the boot time passes it), a friend's
+  password or set hours (the server's `guard`: those two also stand before turning it off, changing or deleting it).
+  An allowance of minutes per time on, taken as breaks (the shield dropped until `break_until`; a break still counts
+  as on for what may change), and `warn`: a heads-up before it starts and a minute before a break ends (`MacHeadsUp`,
+  Pebble's card; local notifications on the phone, `Support/ScreenTimeExtras.swift`).
 - Course folders (#73, `Mac/MacCourseFolders.swift`, Settings → This Mac → Course folders): each subfolder of the
   chosen folder is a course (guessed by name, or chosen); its PDFs go up once (`POST /v1/files?from=folder`, by SHA-256),
   the course's Moodle files come down into `<course>/slides/`, `exercises/`, `exams/`, `infos/` or `readings/`
