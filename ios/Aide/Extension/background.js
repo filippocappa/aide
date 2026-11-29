@@ -145,6 +145,15 @@
    * (an exception needs the page's path: the navigation listeners do those). */
   async function updateNetRules() {
     if (!api.declarativeNetRequest) return;
+    if (SAFARI) {
+      // Safari can't take a page to the extension's own: a redirect left the tab stuck, not loading, and the rule
+      // outlived the hold. The navigation listeners stop pages there; any rule an older version added goes.
+      try {
+        const old = await api.declarativeNetRequest.getDynamicRules();
+        if (old.length) await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id) });
+      } catch {}
+      return;
+    }
     const now = Date.now();
     const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const add = [];
