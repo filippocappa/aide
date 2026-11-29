@@ -358,6 +358,8 @@ async def test_todays_blocks_become_professors_objectives(tmp_path):
     store, engine = ObjectiveStore(db.conn, ROME), FakeEngine()
     planner = ObjectivePlanner(store, engine, db, study.calendar, study, notebook)
     planner.examplan = plan
+    real = plan.plan
+    plan.plan = lambda now=None, fresh=False: real(now or NOW, fresh)  # 09:00, so today has room whatever the clock
     out = await plan.plan()
     minutes = next(d["minutes"] for d in out["targets"][0]["days"] if d["date"] == TODAY.isoformat())
     engine.replies = ['[{"agent": "professor", "title": "Read the IS-LM notes", "why": "x"}]']

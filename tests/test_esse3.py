@@ -360,6 +360,7 @@ async def booking(session=None):
     session = session or BookingSession()
     db, study, notebook, push, reader = make(session)
     reader.errands = FakeErrands()
+    reader._today = lambda: "2026-11-20"  # the fake session's sign-up runs 4 to 27 Nov: a day inside it
     c = await ids(study)
     await reader.read()
     maths = c["maths for economics II"]
