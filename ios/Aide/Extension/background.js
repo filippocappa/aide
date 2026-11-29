@@ -158,15 +158,34 @@
 
   function blockURL(url) { return BLOCKED + "#" + url; }
 
-  /** `report`: a page being opened (Aide's Pebble says why), not one found by `sweep`. */
-  function stop(tabId, url, report = true) {
-    if (waitsForChannel(url) || !blockedBy(url)) return false;
-    api.tabs.update(tabId, { url: blockURL(url) }).catch(() => {});
+  const reloaded = new Map();
+
+  function tell(url) {
     const now = Date.now();
-    if (report && (lastTried.get(url) || 0) < now - 2000) {
+    if ((lastTried.get(url) || 0) < now - 2000) {
       lastTried.set(url, now);
       message("tried", { url });
     }
+  }
+
+  /** `report`: a page being opened (Aide's Pebble says why), not one found by `sweep`. Safari draws the held page in
+   * the tab itself (guard.js): taking the tab to blocked.html left it blank, stuck loading. A tab whose page came
+   * before the extension has no guard.js: it's loaded again (once a minute at most), and the new one has. */
+  function stop(tabId, url, report = true) {
+    if (waitsForChannel(url)) return false;
+    const found = blockedBy(url);
+    if (!found) return false;
+    if (SAFARI) {
+      const sent = api.tabs.sendMessage(tabId, { type: "hold", url, blocked: true, site: found.site, ...found.hold });
+      Promise.resolve(sent).catch(() => {
+        if (report || (reloaded.get(tabId) || 0) > Date.now() - 60000) return;
+        reloaded.set(tabId, Date.now());
+        api.tabs.reload(tabId).catch(() => {});
+      });
+    } else {
+      api.tabs.update(tabId, { url: blockURL(url) }).catch(() => {});
+    }
+    if (report) tell(url);
     return true;
   }
 
@@ -242,6 +261,15 @@
     if (m && m.type === "check") {
       (loaded || Promise.resolve()).then(() => {
         const found = blockedBy(m.url);
+        reply(found ? { blocked: true, site: found.site, ...found.hold } : { blocked: false });
+      });
+      return true;
+    }
+    // guard.js, as a page starts (Safari only: elsewhere the tab goes to blocked.html).
+    if (m && m.type === "guard") {
+      (loaded || Promise.resolve()).then(() => {
+        const found = SAFARI && !waitsForChannel(m.url) ? blockedBy(m.url) : null;
+        if (found && sender.tab) tell(m.url);
         reply(found ? { blocked: true, site: found.site, ...found.hold } : { blocked: false });
       });
       return true;

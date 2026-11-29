@@ -297,7 +297,10 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   "allow:youtube.com/watch" (an exception, that list's only). One MV3 extension for Chrome, Arc, Brave and Safari stops
   a held page before it loads (network rules where no allow is under the site, else the navigation and history
   events) and shows `blocked.html`, which goes back by itself once the page is free (Pebble's Open anyway, the hold's
-  end). `MacShield` writes `rules.json` every 2 s and reads each browser's beat in
+  end). Safari can't go to the extension's own page (the tab stayed blank, stuck loading: 2026-11-30), so there
+  `guard.js` asks at the start of each page and draws the same page in the tab itself (`held.js`: the words, shared),
+  its videos paused; Aide Guard leaves Safari's tabs to it while extension 1.2+ beats. Its test:
+  `node ios/Aide/ExtensionTests/safari.test.js`. `MacShield` writes `rules.json` every 2 s and reads each browser's beat in
   ~/Library/Application Support/Aide/extension/ (`ExtensionFiles`): Chromium reaches them through Aide Guard's own
   binary as its native messaging host (`MacExtension.runHost`, `Guard/main.swift`; the host manifest written into
   each browser's folder, the unpacked extension copied to ~/Library/Application Support/Aide/Browser extension, a

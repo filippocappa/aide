@@ -137,6 +137,7 @@
 		560B7380C6D9D3882D360581 /* MacList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3CFB8E6C336BE4768DB561 /* MacList.swift */; };
 		56104DC93C630DB4D289AF44 /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
 		563324E151E07AF3A5D5CC35 /* UsageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0907972D2ED227BDE1E5A9 /* UsageMath.swift */; };
+		56446082046A43CE15C3BCE6 /* held.js in Resources */ = {isa = PBXBuildFile; fileRef = 24FA5CFEEC2859F953270C27 /* held.js */; };
 		56ABA2315983E2E5A2D3EFB7 /* LockClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5487E7ED947288363682E7BA /* LockClock.swift */; };
 		57E9A016371735158F6E9BAF /* UsageContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC54B732BF73C2DF581C78C3 /* UsageContext.swift */; };
 		583CA03CCC0F99FEB9CC3EB6 /* HealthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE455930B7B7F343EF3E0F7 /* HealthService.swift */; };
@@ -189,6 +190,7 @@
 		752F5BB073188BB0D91E11DD /* TeamChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE2E67E64BBDA2154CA2DE6 /* TeamChatView.swift */; };
 		758294E1401A0D43431D41C2 /* MoneyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D214DBE0FDF657171E35F3 /* MoneyView.swift */; };
 		7688764763680AE215A25A25 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB893CFE71A535E6990CADF /* SettingsView.swift */; };
+		7765BD77F190E2C84E3B8B99 /* guard.js in Resources */ = {isa = PBXBuildFile; fileRef = 9696D5A7526E91B2A9BE2BC8 /* guard.js */; };
 		778F4F07569C6A6C4A070D47 /* GuardDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C464F08A7716AB55667B694 /* GuardDelegate.swift */; };
 		77A8815630784AAAA723B773 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C02A40AE154F5373B2E531 /* RoutinesView.swift */; };
 		77F46E3BE8C9B9AF42649FB9 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFEF5446D771554DAAA7229 /* AppSettings.swift */; };
@@ -500,6 +502,7 @@
 		1F289CE8321C0A5A80F6B92C /* MoodleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodleView.swift; sourceTree = "<group>"; };
 		1FA75641D7EB872C75C07FDF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		24233F28207417C05A177C18 /* StudyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyView.swift; sourceTree = "<group>"; };
+		24FA5CFEEC2859F953270C27 /* held.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = held.js; sourceTree = "<group>"; };
 		27B91716B1D5968DBC47F553 /* AideWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AideWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		27BEC0AC212082C70D663841 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		29BB7906B3B7453D13876031 /* LockAction.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LockAction.entitlements; sourceTree = "<group>"; };
@@ -597,6 +600,7 @@
 		95BA6200F2ECB7474C9F8E54 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		95CA5950A59DD5065B084678 /* MealControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealControl.swift; sourceTree = "<group>"; };
 		9660896769986933FF90EE0B /* FoodView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodView.swift; sourceTree = "<group>"; };
+		9696D5A7526E91B2A9BE2BC8 /* guard.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = guard.js; sourceTree = "<group>"; };
 		971B6228337758CDB2A12C8A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		97DA5F380FF3736EA25D8301 /* Drops.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drops.swift; sourceTree = "<group>"; };
 		9883DFA94F62FDEC76F14602 /* MacScreenTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacScreenTime.swift; sourceTree = "<group>"; };
@@ -989,6 +993,8 @@
 				07EC49941CDE53ED924911A5 /* blocked.css */,
 				469E2EA621318A2C52BEECAD /* blocked.html */,
 				C73855980189989B0629E110 /* blocked.js */,
+				9696D5A7526E91B2A9BE2BC8 /* guard.js */,
+				24FA5CFEEC2859F953270C27 /* held.js */,
 				E271A9C084A21D473B7EAFD9 /* icon-16.png */,
 				7FC7A77A6CDE79DE5CFEA5CA /* icon-32.png */,
 				850AEEB6F9F075B1F13CA0A6 /* icon-48.png */,
@@ -1438,6 +1444,8 @@
 				719C0D40007BB463319A09C6 /* blocked.css in Resources */,
 				1A5C8A9F71478E952917DB27 /* blocked.html in Resources */,
 				8E45D78747A8024C3AC3C372 /* blocked.js in Resources */,
+				7765BD77F190E2C84E3B8B99 /* guard.js in Resources */,
+				56446082046A43CE15C3BCE6 /* held.js in Resources */,
 				F67B1DA71AC81F9406D66D56 /* icon-128.png in Resources */,
 				3DD8BDBFB9B9E68501A77B7D /* icon-16.png in Resources */,
 				452591766538C3F56EA51FC5 /* icon-32.png in Resources */,

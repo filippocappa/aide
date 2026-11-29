@@ -29,6 +29,9 @@ final class MacShield {
     private var extensionTimer: Timer?
     /// The last page each browser's extension stopped that Pebble has said why for (seconds since 1970).
     private var seenTries: [String: Double] = [:]
+    /// Safari's extension (1.2 on) is running: it draws a held page over in its own tab, which keeps the address, so
+    /// its tabs are left to it rather than closed.
+    private var safariGuards = false
     /// When Pebble last said why for a site the extension stopped.
     private var saidFor: [String: Date] = [:]
     private let started = Date().timeIntervalSince1970
@@ -84,6 +87,7 @@ final class MacShield {
         for tab in tabs {
             // The page, for lists that name parts of a site (youtube.com/shorts); the extension usually got there first.
             let entry = MacSites.entry(for: tab.url) ?? MacSites.entry(tab.site)
+            if safariGuards, tab.app == MacExtension.safari { continue }
             // A video while a list names channels: the extension knows whose it is, and decides.
             if MacSites.isVideo(entry), MacExtension.takesExtension(tab.app),
                screenTime.siteHolds().contains(where: { $0.entries.contains(where: MacSites.namesChannel) }) { continue }
@@ -108,6 +112,10 @@ final class MacShield {
         let holds = screenTime.siteHolds()
         ExtensionFiles.write(ExtensionFiles.Rules(holds: holds.map { Self.rule($0.hold, $0.entries) }))
         let beats = ExtensionFiles.readBeats()
+        safariGuards = NSRunningApplication.runningApplications(withBundleIdentifier: MacExtension.safari).first.map {
+            MacExtension.state(of: $0, beats: beats) == .fine
+                && (beats[MacExtension.safari]?.version ?? "0").compare("1.2.0", options: .numeric) != .orderedAscending
+        } ?? false
         let now = Date().timeIntervalSince1970
 
         // A page the extension stopped: Pebble says why, above its browser.
