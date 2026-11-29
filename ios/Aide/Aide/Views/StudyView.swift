@@ -24,6 +24,7 @@ struct StudyView: View {
     @State private var focusing: FocusTarget?
     /// Study now's round (nil for the nearest exam's course).
     @State private var studyNow: StudyNowTarget?
+    @State private var studyPlans: [StudyPlan] = []
 
     private struct LinkedLesson: Identifiable {
         let course: StudyCourse
@@ -67,6 +68,7 @@ struct StudyView: View {
                     }
                     #endif
                     studyNowCard
+                    plansCards
                     if !reviews.isEmpty {
                         UpNextCard(sessions: Array(reviews.prefix(3)), name: name) { session in
                             studying = StudyTarget(course: session.course, name: name(session.course), topics: session.topics)
@@ -152,6 +154,16 @@ struct StudyView: View {
 
     private struct QuizID: Identifiable { let id: String }
 
+    /// The courses' own study plans, the nearest exam first.
+    @ViewBuilder private var plansCards: some View {
+        ForEach(studyPlans) { p in
+            StudyPlanCard(plan: p) { fresh in
+                if let fresh { studyPlans = studyPlans.map { $0.id == p.id ? fresh : $0 } }
+                else { studyPlans.removeAll { $0.id == p.id } }
+            }
+        }
+    }
+
     /// Study now, once a course has a notebook: the nearest exam's round.
     @ViewBuilder private var studyNowCard: some View {
         if courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
@@ -210,6 +222,7 @@ struct StudyView: View {
             overview = try await env.api.study()
             reviews = (try? await env.api.reviewSessions()) ?? []
             plan = try? await env.api.examPlan() // an older server has none
+            studyPlans = (try? await env.api.studyPlans()) ?? []
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -596,6 +609,8 @@ struct CourseView: View {
     @State private var studying: StudyTarget?
     @State private var learning = false
     @State private var studyingNow = false
+    @State private var studyPlan: StudyPlan?
+    @State private var planLoaded = false
     @State private var confirmStart = false
     @State private var importing: Import?
     @State private var openFile: StudyFile?
@@ -644,6 +659,7 @@ struct CourseView: View {
                 if recorder.isActive, recorder.session?.course == course.id { RecordingCard() }
                 #endif
                 if notebook?.started == true, !written.isEmpty { practiceChips }
+                planCard
                 if dates != nil {
                     CourseDatesCard(dates: dates, add: { editing = .new }, read: { Task { await readDates() } },
                                     open: { editing = .item($0) }, chat: { Task { await openChat() } })
@@ -764,6 +780,15 @@ struct CourseView: View {
                 if let fresh = try? await env.api.notebookPage(course: course.id) { notebook = fresh }
                 if let fresh = try? await env.api.notesWriter() { writer = fresh }
             }
+        }
+    }
+
+    /// The course's study plan, or the offer to make one while an exam is ahead.
+    @ViewBuilder private var planCard: some View {
+        if let studyPlan {
+            StudyPlanCard(plan: studyPlan) { self.studyPlan = $0 }
+        } else if planLoaded, course.nextExam != nil, !written.isEmpty {
+            MakeStudyPlanCard(course: course.id) { studyPlan = $0 }
         }
     }
 
@@ -943,6 +968,10 @@ struct CourseView: View {
             async let ls = env.api.lectures(course: course.id)
             async let fs = env.api.files(course: course.id)
             (notebook, lectures, files) = try await (nb, ls, fs)
+            if let plans = try? await env.api.studyPlans(course: course.id) { // an older server has none
+                studyPlan = plans.first
+                planLoaded = true
+            }
             reviews = (try? await env.api.reviewSessions(course: course.id)) ?? [] // an older server has none
             dates = try? await env.api.courseDates(course: course.id)
             #if DEBUG

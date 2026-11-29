@@ -30,6 +30,7 @@ from ..browser import BrowserError, check_site, full_url, site_of
 from ..engine import Engine
 from ..examplan import ExamPlan
 from ..studynow import ROUND, NothingToStudy, StudyNow
+from ..studyplans import StudyPlans
 from ..errands import ErrandRunner, ErrandStore
 from ..pricewatch import PriceWatches
 from ..releases import Releases
@@ -808,7 +809,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                releases: Releases | None = None, calls: LiveCalls | None = None,
                examplan: ExamPlan | None = None, passwords: PasswordStore | None = None,
                esse3: Esse3Reader | None = None, decider: Decider | None = None,
-               nudges: Nudges | None = None) -> FastAPI:
+               nudges: Nudges | None = None, studyplans: StudyPlans | None = None) -> FastAPI:
     db: Database = agent.db
     rated_replies = FeedbackStore(db.conn)
     calls = calls or LiveCalls(agent, db.conn)  # no voice to connect: calls are off
@@ -1875,7 +1876,61 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, "the exam plan isn't set up")
         return examplan
 
-    now_round = StudyNow(examplan, quizzes, lessons, notebook, study)
+    if studyplans is None and notebook is not None and lessons is not None and quizzes is not None:
+        studyplans = StudyPlans(db.conn, tz, notebook, quizzes, lessons, study, examplan)
+    now_round = StudyNow(examplan, quizzes, lessons, notebook, study, studyplans)
+
+    def studyplan_or_404(plan_id: str) -> dict:
+        if studyplans is None or (p := studyplans.get(plan_id)) is None or p["status"] != "active":
+            raise HTTPException(404, f"no study plan {plan_id}")
+        return p
+
+    @app.get("/v1/study/plans", dependencies=[Depends(auth)])
+    async def study_plans(course: int | None = None):
+        """The courses' study plans for their next exam, the nearest first."""
+        if studyplans is None:
+            return {"plans": []}
+        plans = [p for p in [studyplans.active(course_or_404(course))] if p] if course is not None \
+            else studyplans.all_active()
+        return {"plans": [studyplans.state(p) for p in plans]}
+
+    @app.post("/v1/study/plans", dependencies=[Depends(auth)])
+    async def make_study_plan(body: dict = Body(...)):
+        """A plan for the course's next exam: spread from today (`course`, optional `mocks` on the mock day), or
+        laid out by `days`."""
+        if studyplans is None:
+            raise HTTPException(404, "study plans aren't set up")
+        days = body.get("days")
+        if not isinstance(body.get("course"), int) or (body.get("mocks") is not None
+                                                       and not isinstance(body["mocks"], int)) \
+                or (days is not None and not (isinstance(days, list) and all(isinstance(d, dict) for d in days))):
+            raise HTTPException(400, "course is a course id, mocks a number, days a list of days")
+        try:
+            plan = await studyplans.make(course_or_404(body["course"]), days, body.get("mocks"))
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+        return JSONResponse(studyplans.state(plan), status_code=201)
+
+    @app.delete("/v1/study/plans/{plan_id}", dependencies=[Depends(auth)])
+    async def delete_study_plan(plan_id: str):
+        studyplans.archive(studyplan_or_404(plan_id)["public_id"])
+        return {"ok": True}
+
+    @app.put("/v1/study/plans/{plan_id}/items/{key}", dependencies=[Depends(auth)])
+    async def mark_study_plan_item(plan_id: str, key: str, body: dict = Body(...)):
+        """`done`: true or false by hand, null to go back to what was done."""
+        if "done" not in body or body["done"] not in (True, False, None):
+            raise HTTPException(400, "done is true, false or null")
+        try:
+            plan = studyplans.mark(studyplan_or_404(plan_id), key, body["done"])
+        except KeyError:
+            raise HTTPException(404, f"no item {key}") from None
+        return studyplans.state(plan)
+
+    @app.post("/v1/study/plans/{plan_id}/catch-up", dependencies=[Depends(auth)])
+    async def catch_up_study_plan(plan_id: str):
+        """What's left to learn spread again over the days left before the mocks."""
+        return studyplans.state(studyplans.catch_up(studyplan_or_404(plan_id)))
 
     @app.get("/v1/study/now", dependencies=[Depends(auth)])
     async def study_now(course: int | None = None, minutes: int = Query(default=ROUND, ge=10, le=120)):

@@ -14,6 +14,9 @@ the day's first round starts with a short recap of the topics whose lessons were
 today, then the next lesson and its recall, about three topics a day; on the last day before the exam a mock (while
 mocks are left), then the weakest topics, and no new lesson.
 
+When the course has a study plan (studyplans.py) the main part is the plan's first thing not done, whatever day
+it was meant for: a skipped day just moves everything along, and the round says how many are late.
+
 No model call: it's put together from the plan, the schedule and the lessons on every ask, and nothing is stored.
 """
 
@@ -37,8 +40,9 @@ class NothingToStudy(Exception):
 
 
 class StudyNow:
-    def __init__(self, examplan, quizzes, lessons, notebook, study):
+    def __init__(self, examplan, quizzes, lessons, notebook, study, plans=None):
         self.examplan = examplan
+        self.plans = plans
         self.quizzes = quizzes
         self.lessons = lessons
         self.notebook = notebook
@@ -79,7 +83,12 @@ class StudyNow:
                           "detail": _count(n, "due card or question", "due cards and questions")})
             left -= took
 
-        main = self._main(course_id, target, left, last_day=cram and target["days_left"] <= 1)
+        plan = self.plans.active(course_id) if self.plans is not None else None
+        state = self.plans.state(plan) if plan else None
+        if state is not None:
+            main = self._from_plan(course_id, target, state, left)
+        else:
+            main = self._main(course_id, target, left, last_day=cram and target["days_left"] <= 1)
         if main:
             steps.append(main)
             left -= main["minutes"]
@@ -92,6 +101,8 @@ class StudyNow:
                 "exam": {"what": target["what"], "kind": target["kind"], "date": target["date"],
                          "days_left": target["days_left"], "need_min": target["need_min"],
                          "status": target["status"]} if target else None,
+                "plan": {"id": state["id"], "done": state["done"], "of": state["of"], "late": state["late"]}
+                if state else None,
                 "minutes": sum(s["minutes"] for s in steps), "steps": steps}
 
     def _has_topics(self, course_id: int) -> bool:
@@ -146,6 +157,34 @@ class StudyNow:
         if weakest is not None and (topic := self.notebook.topic(weakest["id"])) is not None:
             return self._practice(course_id, [topic], room, "Review")
         return None
+
+    def _from_plan(self, course_id: int, target: dict | None, state: dict, room: float) -> dict | None:
+        """The study plan's first thing not done."""
+        item = next((i for i in state["items"] if i["key"] == state["next"]), None)
+        if item is None:
+            return None
+        step = None
+        if item["kind"] == "learn" and (topic := self.notebook.topic(item["topic"]["id"])) is not None:
+            step = self._lesson(topic)
+        elif item["kind"] == "mocks":
+            step = {"kind": "mocks", "title": f"Mock exam {item['taken'] + 1} of {item['count']}",
+                    "detail": "Under exam conditions: no notes, the clock running",
+                    "minutes": int(item.get("minutes_each") or 60)}
+        elif item["kind"] == "review":
+            topics = [t for x in item["topics"] if (t := self.notebook.topic(x["id"]))]
+            if not topics:
+                rows = (target or {}).get("topics") or []
+                weakest = sorted((r for r in rows if r["items"]), key=lambda r: r["known"] / r["items"])[:2]
+                topics = [t for r in weakest if (t := self.notebook.topic(r["id"]))]
+            if topics:
+                step = self._practice(course_id, topics, max(room, 10), "Review")
+                if step and len(topics) > 1:
+                    step["title"] = "Review " + " and ".join(t["title"] for t in topics)
+        if step is not None:
+            step["plan_item"] = item["key"]
+            if item["late"]:
+                step["detail"] += " · from " + datetime.fromisoformat(item["day"]).strftime("%A")
+        return step
 
     def _lesson(self, topic: dict) -> dict:
         try:

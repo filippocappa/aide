@@ -1447,6 +1447,46 @@ final class APIClient {
         return try await send("GET", "/v1/study/now", query: query)
     }
 
+    // MARK: Study plans
+
+    /// The courses' study plans (or this course's), the nearest exam first.
+    func studyPlans(course: Int? = nil) async throws -> [StudyPlan] {
+        var query: [URLQueryItem] = []
+        if let course { query.append(URLQueryItem(name: "course", value: "\(course)")) }
+        let r: StudyPlans = try await send("GET", "/v1/study/plans", query: query)
+        return r.plans
+    }
+
+    /// A plan for the course's next exam, spread from today (409 with no exam ahead).
+    func makeStudyPlan(course: Int, mocks: Int? = nil) async throws -> StudyPlan {
+        try await send("POST", "/v1/study/plans", body: MakePlanBody(course: course, mocks: mocks))
+    }
+
+    /// Tick an item by hand, or give it back to what was done (`nil`).
+    func markPlanItem(plan: String, key: String, done: Bool?) async throws -> StudyPlan {
+        try await send("PUT", "/v1/study/plans/\(plan)/items/\(key)", body: MarkPlanBody(done: done))
+    }
+
+    func catchUpPlan(_ plan: String) async throws -> StudyPlan {
+        try await send("POST", "/v1/study/plans/\(plan)/catch-up", body: EmptyBody())
+    }
+
+    func deleteStudyPlan(_ plan: String) async throws {
+        let _: OKResponse = try await send("DELETE", "/v1/study/plans/\(plan)", body: EmptyBody())
+    }
+
+    private struct MakePlanBody: Encodable { let course: Int; let mocks: Int? }
+
+    /// `done` sent even when nil (null: back to what was done).
+    private struct MarkPlanBody: Encodable {
+        let done: Bool?
+        enum CodingKeys: String, CodingKey { case done }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(done, forKey: .done)
+        }
+    }
+
     // MARK: Lessons
 
     /// A course's lessons in order, and the one to learn next.

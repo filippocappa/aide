@@ -35,6 +35,13 @@ struct StudyNowView: View {
                     if let error { ErrorCard(text: error) }
                     if let round {
                         if let exam = round.exam { examLine(exam) }
+                        if let plan = round.plan {
+                            Label("Following your plan · \(plan.done) of \(plan.of) done"
+                                  + (plan.late > 0 ? " · \(plan.late) late" : ""), systemImage: "list.bullet.clipboard")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(plan.late > 0 ? Color.orange : .secondary)
+                                .padding(.horizontal, 4)
+                        }
                         steps(round)
                         if next == nil, !round.steps.isEmpty {
                             Label("Round done. What you missed comes back on its own.", systemImage: "checkmark.seal")

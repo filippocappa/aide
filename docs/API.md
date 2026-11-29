@@ -1332,7 +1332,7 @@ topic, never a new lesson or practice.
 | `GET /v1/study/now` | `?course=5` (optional), `?minutes=25` (10–120) | Round. `409` no notes to study yet (`detail` says so); `404` unknown course; `400` minutes out of range |
 
 Round: `{"course": 5, "name": "macroeconomics", "exam": {"what": "2nd mid-term", "kind": "mid-term", "date":
-"2026-12-03", "days_left": 4, "need_min": 1812, "status": "short"} or null, "minutes": 27, "steps": [Step]}`.
+"2026-12-03", "days_left": 4, "need_min": 1812, "status": "short"} or null, "plan": {…} or null, "minutes": 27, "steps": [Step]}`.
 
 Step, by `kind`, each with `"title"`, `"detail"` (a line to show under it) and `"minutes"`:
 - `review`: `{"count": 6}`: the Due today deck, `new` false, `limit` count.
@@ -1341,6 +1341,44 @@ Step, by `kind`, each with `"title"`, `"detail"` (a line to show under it) and `
 - `practice`: `{"topics": [{"id": "t_…", "title": "…"}], "count": 4, "cards": 8}`: a study session (`POST /v1/quizzes`
   `kind` study) on those topics with `count` questions and `cards` flashcards.
 - `mocks`: a mock exam (Mock exams); `detail` says how many are done.
+
+With a study plan (below) the main part is the plan's first item not done, whatever its day, and the step has
+`"plan_item": "i3"`; a late one's `detail` ends "· from Sunday". The round then has `"plan": {"id": "sp_…", "done": 3,
+"of": 17, "late": 1}` (null without one).
+
+### Study plans
+
+Since 2026-11-29 (`studyplans.py`, both sides): a course's own plan for its next exam or mid-term, day by day, which
+Study now follows. One active per course; a new one archives the one before, and so does its exam passing. Made from
+the exam plan's topics (in the Learn path's order, spread over the days from today by how long each is, the last day
+before the exam for mocks and a review of the weakest topics, a short review the morning of the exam), or laid out
+by Professor from what the user says (`make_study_plan`, `change_study_plan`).
+
+Nothing needs ticking: a `learn` item is done when its topic's lesson is finished; the practice and mock exams
+finished since the plan was made fill the `mocks` items in order; a `review` is done once `count` questions and
+flashcards were answered on the course (on its topics, if any) from its day on, a mock's answers left out. The user
+can tick an item by hand either way (`by_hand`), or give it back to what was done. A day missed isn't lost: items keep
+their day and show `late`; catching up spreads what's left to learn over today and the learning days left, in order.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `GET /v1/study/plans` | `?course=5` (optional) | `{"plans": [Plan]}`, the nearest exam first |
+| `POST /v1/study/plans` | `{"course": 5, "mocks": 6}` (`mocks` optional: on the mock day, else 4), or `{"course": 5, "days": [{"day": "2026-11-30", "learn": ["Shares"], "mocks": 2, "review": [] or true or ["…"]}]}` (topics by id or title; `review` true: the weakest) | `201` Plan. `409` no exam ahead, no notes, or a day after the exam (`detail`) |
+| `PUT /v1/study/plans/{id}/items/{key}` | `{"done": true}` (`false`, or `null`: back to what was done) | Plan. `404` unknown item |
+| `POST /v1/study/plans/{id}/catch-up` | – | Plan |
+| `DELETE /v1/study/plans/{id}` | – | `{"ok": true}` |
+
+Plan:
+```json
+{"id": "sp_3f9a1c2b4d5e", "course": 4, "name": "Business law", "what": "2nd mid-term", "exam_date": "2026-12-03",
+ "days_left": 4, "today": "2026-11-29", "created_at": "…", "done": 3, "of": 17, "late": 1, "next": "i4",
+ "items": [Item], "days": [{"date": "2026-11-29", "minutes": 95, "done": false, "items": [Item]}]}
+```
+`days[].minutes` is what's left that day. Item, by `kind`, each with `"key"`, `"day"`, `"title"`, `"detail"`,
+`"minutes"`, `"done"`, `"by_hand"`, `"late"`:
+- `learn`: `{"topic": {"id": "t_…", "title": "…"}}`: the topic's lesson, then a recall.
+- `mocks`: `{"count": 8, "taken": 2, "minutes_each": 60}`.
+- `review`: `{"topics": [{"id", "title"}] (empty: the weakest), "count": 15, "answered": 4}`.
 
 ### Study files
 

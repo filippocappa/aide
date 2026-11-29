@@ -295,6 +295,7 @@
 		E42D1D100C72EAD253601644 /* CourseDateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A67EFF0F10261D9FC6C908E /* CourseDateViews.swift */; };
 		E47EE6025736130472E920C5 /* FoodView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9660896769986933FF90EE0B /* FoodView.swift */; };
 		E4BACF93150EA9F47597B833 /* DeparturesWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F534E81CB6CBAEDF422485 /* DeparturesWidget.swift */; };
+		E6F29D76C8153DCCEE778A74 /* StudyPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */; };
 		E74D2D921023CDD9C173919B /* AideGuard.app in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 0B94F7121E6D9D3276E378A3 /* AideGuard.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		E9AD83EC0DE21B2EC59BFC73 /* MealCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3FB4B94DD1D7FF3EEAFB454 /* MealCameraView.swift */; };
 		EA7898D2B9F95FC9F72530FD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CEA6FA80688CA2D3C948B8C6 /* Assets.xcassets */; };
@@ -305,6 +306,7 @@
 		EC4367366F1C80C9EE522308 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63500D066A75FEEDD7B682E9 /* Keychain.swift */; };
 		EDEC57973F1B779661439B68 /* FinanceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51CE86F8FED7A90934C84B6A /* FinanceViews.swift */; };
 		EE7CC3F0646FABF4F63B420B /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BBC0402A6DEAC831D6D3F0 /* LiveActivityAttributes.swift */; };
+		EF076CB30E2D9E0F70352BC6 /* StudyPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */; };
 		EF6EE2F4E8AB74004D48675C /* BankViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */; };
 		EFF021E983E7C1EB1C0495FD /* LectureRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38D440B96A4CD387DDA4F46B /* LectureRecorder.swift */; };
 		F05817427F823787D3F94ABF /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
@@ -587,6 +589,7 @@
 		DFD117E9E143D868B430B441 /* AideWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AideWidgets.entitlements; sourceTree = "<group>"; };
 		E0155AA3FAF4B728A7ED781B /* UsageSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageSample.swift; sourceTree = "<group>"; };
 		E18F516CEE4E57ACE6B7713F /* MacFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFonts.swift; sourceTree = "<group>"; };
+		E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyPlanView.swift; sourceTree = "<group>"; };
 		E5D42096136F2F92641EAC10 /* MealIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealIntents.swift; sourceTree = "<group>"; };
 		E5EB8695757560B5E023263D /* AideMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AideMacApp.swift; sourceTree = "<group>"; };
 		E6A623639391457CF5AA5349 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -691,6 +694,7 @@
 				00D0E77D83EBF4D69DEE3D2F /* SlashCommands.swift */,
 				031232FED72D4C9A787D8843 /* StudyCards.swift */,
 				DC83DCF9FC37E09A3454C537 /* StudyNowView.swift */,
+				E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */,
 				F052E49EFFBA77932E41460B /* StudySessionView.swift */,
 				24233F28207417C05A177C18 /* StudyView.swift */,
 				0DE2E67E64BBDA2154CA2DE6 /* TeamChatView.swift */,
@@ -1549,6 +1553,7 @@
 				143A571F111EC65BA92C06E9 /* SpeechDetector.swift in Sources */,
 				EBAB39137C9D647DB457D91E /* StudyCards.swift in Sources */,
 				421DCAA4DB14940C44DA3301 /* StudyNowView.swift in Sources */,
+				E6F29D76C8153DCCEE778A74 /* StudyPlanView.swift in Sources */,
 				3A5B21289142C95A31CC24F3 /* StudySessionView.swift in Sources */,
 				CCF591D862D52C64DEAF3C24 /* StudyView.swift in Sources */,
 				752F5BB073188BB0D91E11DD /* TeamChatView.swift in Sources */,
@@ -1672,6 +1677,7 @@
 				DF67394A3A18D94603A30688 /* SpeechDetector.swift in Sources */,
 				5BEBECF00427BD19FF404E60 /* StudyCards.swift in Sources */,
 				CEC4AA18A94FB6F2545EB6A0 /* StudyNowView.swift in Sources */,
+				EF076CB30E2D9E0F70352BC6 /* StudyPlanView.swift in Sources */,
 				3188423C527C210BBADFEFBC /* StudySessionView.swift in Sources */,
 				9391CA921BA0BA9BC5E1E6BA /* StudyView.swift in Sources */,
 				D70DECEDF4E4EC132639432C /* TeamChatView.swift in Sources */,

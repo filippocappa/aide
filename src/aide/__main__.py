@@ -56,6 +56,7 @@ from .notebook import NotebookStore, NotebookWorker
 from .pageedits import PageEdits
 from .reading import AskStore
 from .examplan import ExamPlan, WeekProposer, examplan_tools
+from .studyplans import StudyPlans, studyplan_tools
 from .dayplan import DayPlanner, dayplan_tools
 from .study import StudyStore, StudyWorker, whisper_transcribe
 from .vault import Vault
@@ -378,6 +379,9 @@ def main() -> None:
     date_reminders = DateReminders(notebook, reminders, settings.timezone)  # sign-ups and deadlines
     notebook.on_change.append(date_reminders.changed)
     date_reminders.sync_all()
+    studyplans = StudyPlans(db.conn, settings.timezone, notebook, quizzes, lessons, study, examplan)
+    examplan.studyplans = studyplans
+    tools += studyplan_tools(studyplans, study)
     tools += examplan_tools(examplan, study, plans if cal is not None else None,
                             lambda: (agent._conversation, calling_agent.get()))
     # Evenings: Secretary asks what else tomorrow holds, then proposes the day with the study around it (#84).
@@ -548,7 +552,7 @@ def main() -> None:
                              health, wake, transcriber, food, study, worker, vault_info, moodle,
                              notebook, engine, objectives, planner, location, alerts, boards, drafts, live, leave,
                              quizzes, reviews, locks, errands, errand_store, plans, foods=foods, off=off, watches=watches, releases=releases,
-                             weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan,
+                             weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan, studyplans=studyplans,
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
                              focus=focus, focus_watch=focus_watch, calls=calls,
                              passwords=passwords, esse3=esse3, nudges=nudges)

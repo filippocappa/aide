@@ -2486,8 +2486,17 @@ struct StudyRound: Decodable {
     let course: Int
     var name: String?
     var exam: Exam?
+    /// The course's study plan, when the round follows one.
+    var plan: PlanBrief?
     let minutes: Int
     let steps: [Step]
+
+    struct PlanBrief: Decodable, Hashable {
+        let id: String
+        let done: Int
+        let of: Int
+        let late: Int
+    }
 
     struct Exam: Decodable, Hashable {
         let what: String
@@ -2509,6 +2518,8 @@ struct StudyRound: Decodable {
         var topics: [LessonTopicRef]?
         var count: Int?
         var cards: Int?
+        /// The study plan's item this step is.
+        var planItem: String?
         var id: String { "\(kind):\(title)" }
     }
 
@@ -2519,6 +2530,52 @@ struct StudyRound: Decodable {
         var at: Int
     }
 }
+
+/// A course's own study plan for its next exam (docs/API.md, "Study plans"): what to do each day, ticked from what
+/// was done; Study now follows it.
+struct StudyPlan: Decodable, Identifiable, Hashable {
+    let id: String
+    let course: Int
+    var name: String?
+    let what: String
+    let examDate: String
+    let daysLeft: Int
+    let today: String
+    let done: Int
+    let of: Int
+    let late: Int
+    var next: String?
+    let items: [Item]
+    let days: [Day]
+
+    struct Day: Decodable, Hashable, Identifiable {
+        let date: String
+        let minutes: Int
+        let done: Bool
+        let items: [Item]
+        var id: String { date }
+    }
+
+    /// `learn` (a topic's lesson), `mocks` or `review`.
+    struct Item: Decodable, Hashable, Identifiable {
+        let key: String
+        let kind: String
+        let day: String
+        let title: String
+        let detail: String
+        let minutes: Int
+        let done: Bool
+        var byHand: Bool?
+        let late: Bool
+        var topic: LessonTopicRef?
+        var topics: [LessonTopicRef]?
+        var count: Int?
+        var taken: Int?
+        var id: String { key }
+    }
+}
+
+struct StudyPlans: Decodable { let plans: [StudyPlan] }
 
 /// An answer as handed in: a letter, or an open question's words and photos (`p_…` ids).
 enum QuizAnswer: Encodable, Equatable {

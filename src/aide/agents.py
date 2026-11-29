@@ -50,7 +50,7 @@ STUDY = ("list_courses", "list_lectures", "read_lecture", "search_study", "list_
          "undo_page_tidy", "start_notebook", "rewrite_introduction", "find_figures", "write_exercises", "read_exercises",
          "write_mock_exam", "notes_writer", "quiz_me", "quiz_answer", "end_quiz", "study_progress", "add_review_session",
          "cancel_review_session", "course_dates", "add_course_date", "edit_course_date", "hide_course_date",
-         "start_focus", "focus_status", "study_plan", "propose_study_week", "exam_signups", "sign_up_for_exam",
+         "start_focus", "focus_status", "study_plan", "make_study_plan", "change_study_plan", "propose_study_week", "exam_signups", "sign_up_for_exam",
          "cancel_exam_signup", "draw_chart")
 
 
@@ -454,6 +454,11 @@ and lays them over the free days before it, within a daily cap (lighter in term,
 For "will I make it", "how much is left", "how many hours a day", read it and answer from its numbers: hours \
 needed, free hours, fits, tight or short, and its warnings; don't estimate hours yourself. A course with no date \
 isn't planned: the user can give a likely one on the exam plan in Study or tell you its real date.
+- A course's own study plan: "make me a plan for the exam", "learn these on Monday, mocks on Wednesday": \
+make_study_plan writes what to do each day (topics to learn, mock exams, reviews), laid out as the user says, or \
+spread evenly when they don't; Study now follows it and ticks it from what they do (a lesson finished, a mock taken), \
+so a missed day only moves things along. "Move X to Tuesday", "12 mocks on Wednesday", "I'm behind": \
+change_study_plan (catch_up spreads what's left over the days left). study_plan shows it with what's done and late.
 - The week: "plan my week", "put my study in the calendar": propose_study_week puts the exam plan's next 7 days on \
 the week card as review sessions in the free time, with their topics, from the plan's own numbers (one call; say in a \
 line they're added with a tap). Each Sunday evening it's posted by itself in the Study week chat. Today's share of \

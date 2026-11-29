@@ -155,6 +155,7 @@ class ExamPlan:
         self.conn, self.tz = conn, tz
         self.study, self.notebook, self.quizzes = study, notebook, quizzes
         self.lessons, self.focus, self.bedtime = lessons, focus, bedtime
+        self.studyplans = None  # studyplans.StudyPlans: the courses' own plans, for study_plan
         self.nudges = None  # nudges.Nudges: off-task nudges during study events, for study_plan (#84)
         self.timetable = timetable  # UniTo's planner (unitimetable.py): every lecture, not only the calendar's
         self._uni: tuple[date, list] | None = None  # the planner's lectures, read once a day
@@ -999,6 +1000,10 @@ def examplan_tools(store: ExamPlan, study, plans=None, where=None) -> list[Tool]
                 raise ValueError(f"no course {course!r}; see list_courses")
             cid = c["id"]
         text = store.text(await store.plan(), cid)
+        if store.studyplans is not None:
+            for p in ([store.studyplans.active(cid)] if cid else store.studyplans.all_active()):
+                if p and (own := store.studyplans.text(p["course_id"])):
+                    text += "\n\n" + own
         if store.nudges is not None and (off := store.nudges.study_text(course_id=cid)):
             text += "\n\n" + off
         return text
