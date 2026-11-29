@@ -3493,6 +3493,8 @@ struct NewLock: Encodable {
     var strict: Bool?
     /// An app list's id, or nil: each device's own pick.
     var list: Int? = nil
+    /// Painted on the week, instead of start, end and days.
+    var windows: [LockWindow]? = nil
 }
 
 /// Only what changes.
@@ -3505,6 +3507,8 @@ struct LockPatch: Encodable {
     var strict: Bool?
     /// 0 takes the list off.
     var list: Int? = nil
+    /// Replaces start, end and days.
+    var windows: [LockWindow]? = nil
 }
 
 struct UnlockReason: Encodable {

@@ -399,20 +399,20 @@ final class ScreenTimeService: ObservableObject {
 
     /// A weekly lock, new or changed, with the Mac apps it covers (a list's, its own, or nil: the usual ones). One
     /// that's on now only takes a new name, or strict (never back to not strict).
-    func save(_ lock: ScreenLock?, title: String, start: String, end: String, days: [Int], enabled: Bool,
+    func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
               strict: Bool, list: Int? = nil, apps: Set<String>?) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
-                _ = try await self.api.updateLock(lock.id, LockPatch(title: title, start: on ? nil : start,
-                                                                     end: on ? nil : end, days: on ? nil : days,
-                                                                     enabled: on ? nil : enabled,
+                let moved = !on && windows != LockClock.pieces(lock)
+                _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
-                                                                     list: on || list == lock.list ? nil : (list ?? 0)))
+                                                                     list: on || list == lock.list ? nil : (list ?? 0),
+                                                                     windows: moved ? windows : nil))
                 if !on { self.setApps(apps, for: lock) }
             } else {
-                let made = try await self.api.createLock(NewLock(title: title, start: start, end: end, days: days,
-                                                                 strict: strict ? true : nil, list: list))
+                let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
+                                                                 windows: windows))
                 self.lockApps[made.id] = apps == self.usualApps ? nil : apps
                 MacLockApps.perLock = self.lockApps
             }

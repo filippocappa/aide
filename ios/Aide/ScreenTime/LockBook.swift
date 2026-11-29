@@ -416,10 +416,14 @@ enum LockBook {
         limits.filter { limitHolds($0) }.first { covers(limitSelection($0.id), app: app, category: category, domain: domain) }
     }
 
-    static func activity(_ id: Int) -> DeviceActivityName { DeviceActivityName("lock-\(id)") }
+    /// A lock's activity: "lock-3" for a one-off or a schedule's first time of day, "lock-3-1" and on for the others.
+    static func activity(_ id: Int, _ n: Int = 0) -> DeviceActivityName {
+        DeviceActivityName(n == 0 ? "lock-\(id)" : "lock-\(id)-\(n)")
+    }
 
     static func id(of activity: DeviceActivityName) -> Int? {
-        activity.rawValue.hasPrefix("lock-") ? Int(activity.rawValue.dropFirst(5)) : nil
+        guard activity.rawValue.hasPrefix("lock-") else { return nil }
+        return Int(activity.rawValue.dropFirst(5).prefix { $0.isNumber })
     }
 
     private static func store(_ id: Int) -> ManagedSettingsStore { ManagedSettingsStore(named: .init("lock-\(id)")) }
@@ -449,17 +453,23 @@ enum LockBook {
     /// The lock that holds now and ends last: the one the shield names.
     static func current(at now: Date = Date()) -> (lock: ScreenLock, until: Date)? { LockClock.current(locks, at: now) }
 
-    /// The schedule DeviceActivity watches for a lock: daily for a schedule (the monitor checks the day), the exact
-    /// times for a one-off. nil: nothing to watch (a schedule that's off, a one-off that's over).
-    static func schedule(for lock: ScreenLock, now: Date = Date()) -> DeviceActivitySchedule? {
+    /// What DeviceActivity watches for a lock, with a key that changes when it does: the exact times for a one-off;
+    /// for a schedule each time of day it holds (`LockClock.dailyTimes`), repeating daily, the monitor checking
+    /// whether the lock holds that day. Empty: nothing to watch (a schedule that's off, a one-off that's over).
+    static func schedules(for lock: ScreenLock, now: Date = Date()) -> [(name: DeviceActivityName, schedule: DeviceActivitySchedule, key: String)] {
         if lock.once {
-            guard let start = LockClock.date(lock.startsAt), let end = LockClock.date(lock.endsAt), end > now else { return nil }
+            guard let start = LockClock.date(lock.startsAt), let end = LockClock.date(lock.endsAt), end > now else { return [] }
             let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
-            return DeviceActivitySchedule(intervalStart: Calendar.current.dateComponents(fields, from: max(start, now)),
-                                          intervalEnd: Calendar.current.dateComponents(fields, from: end), repeats: false)
+            let schedule = DeviceActivitySchedule(intervalStart: Calendar.current.dateComponents(fields, from: max(start, now)),
+                                                  intervalEnd: Calendar.current.dateComponents(fields, from: end), repeats: false)
+            return [(activity(lock.id), schedule, "\(lock.startsAt ?? "")-\(lock.endsAt ?? "")")]
         }
-        guard lock.enabled, let start = LockClock.minutes(lock.start), let end = LockClock.minutes(lock.end) else { return nil }
-        return DeviceActivitySchedule(intervalStart: DateComponents(hour: start / 60, minute: start % 60),
-                                      intervalEnd: DateComponents(hour: end / 60, minute: end % 60), repeats: true)
+        guard lock.enabled else { return [] }
+        return LockClock.dailyTimes(lock).enumerated().map { n, time in
+            let schedule = DeviceActivitySchedule(intervalStart: DateComponents(hour: time.start / 60, minute: time.start % 60),
+                                                  intervalEnd: DateComponents(hour: time.end / 60, minute: time.end % 60),
+                                                  repeats: true)
+            return (activity(lock.id, n), schedule, "\(time.start)-\(time.end)")
+        }
     }
 }

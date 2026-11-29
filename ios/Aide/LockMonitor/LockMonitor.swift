@@ -2,7 +2,8 @@ import DeviceActivity
 import Foundation
 
 /// Turns each lock on and off on time with the app closed (docs/API.md, "Screen Time"). A schedule is watched
-/// every day, so this checks the lock's days, and whether it was unlocked early, before shielding. Daily limits
+/// every day at each of its times of day, so this checks whether the lock holds (its windows, whether it was unlocked
+/// early) before shielding, and again before opening. Daily limits
 /// ("Daily app limits") lock their apps when their threshold fires and open them when the next day starts; the
 /// usage estimate ("Screen time estimates") keeps the day's highest step for the app to send. A ration's open
 /// ("Rations") is watched for a minute of use, which keeps it open `gap` minutes more; its interval's end, with no
@@ -28,6 +29,9 @@ final class LockMonitor: DeviceActivityMonitor {
         } else if let id = LockBook.limitID(of: activity.rawValue) {
             LockBook.openLimit(id)
         } else if let id = LockBook.id(of: activity) {
+            // A lock watched at several times of day may still hold from another of them, or run on past midnight.
+            if let lock = LockBook.locks.first(where: { $0.id == id }),
+               LockClock.until(lock, at: Date().addingTimeInterval(60)) != nil { return }
             LockBook.open(id)
         }
     }

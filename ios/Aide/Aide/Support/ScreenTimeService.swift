@@ -354,16 +354,15 @@ final class ScreenTimeService: ObservableObject {
         var wanted = Set<DeviceActivityName>()
         applyLimits(&scheduled, &wanted)
         for lock in locks {
-            let name = LockBook.activity(lock.id)
-            guard let schedule = LockBook.schedule(for: lock) else { continue }
-            wanted.insert(name)
-            let key = "\(lock.start ?? "")-\(lock.end ?? "")-\(lock.startsAt ?? "")-\(lock.endsAt ?? "")"
-            guard scheduled[name.rawValue] != key || !center.activities.contains(name) else { continue }
-            do {
-                try center.startMonitoring(name, during: schedule)
-                scheduled[name.rawValue] = key
-            } catch {
-                lastError = "Couldn't set '\(lock.title)': \(error.localizedDescription)"
+            for (name, schedule, key) in LockBook.schedules(for: lock) {
+                wanted.insert(name)
+                guard scheduled[name.rawValue] != key || !center.activities.contains(name) else { continue }
+                do {
+                    try center.startMonitoring(name, during: schedule)
+                    scheduled[name.rawValue] = key
+                } catch {
+                    lastError = "Couldn't set '\(lock.title)': \(error.localizedDescription)"
+                }
             }
         }
         for name in center.activities where !wanted.contains(name)
@@ -446,21 +445,20 @@ final class ScreenTimeService: ObservableObject {
 
     /// A lock that's on keeps its times, list and apps: only its title changes, or it becomes strict. With a list,
     /// the list's apps; else `picked`.
-    func save(_ lock: ScreenLock?, title: String, start: String, end: String, days: [Int], enabled: Bool,
+    func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
               strict: Bool, list: Int?, apps picked: LockApps) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
                 let listChange = on || list == lock.list ? nil : (list ?? 0)
-                _ = try await self.api.updateLock(lock.id, LockPatch(title: title, start: on ? nil : start,
-                                                                     end: on ? nil : end, days: on ? nil : days,
-                                                                     enabled: on ? nil : enabled,
+                let moved = !on && windows != LockClock.pieces(lock)
+                _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
-                                                                     list: listChange))
+                                                                     list: listChange, windows: moved ? windows : nil))
                 if !on && list == nil { self.setApps(picked, for: lock.id) }
             } else {
-                let made = try await self.api.createLock(NewLock(title: title, start: start, end: end, days: days,
-                                                                 strict: strict ? true : nil, list: list))
+                let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
+                                                                 windows: windows))
                 if list == nil { self.setApps(picked, for: made.id) }
             }
         }

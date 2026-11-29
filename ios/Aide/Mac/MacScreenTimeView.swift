@@ -44,6 +44,8 @@ struct MacScreenTimeView: View {
     /// A lock to change, or a new one (nil).
     struct Editing: Identifiable {
         let lock: ScreenLock?
+        /// A new lock's week, drawn on the overview.
+        var windows: [LockWindow] = []
         var id: Int { lock?.id ?? 0 }
     }
 
@@ -69,7 +71,8 @@ struct MacScreenTimeView: View {
         .sheet(item: $editingRation) { item in NavigationStack { MacRationEditor(ration: item.ration) } }
         .sheet(item: $editing) { item in
             NavigationStack {
-                MacLockEditor(lock: item.lock, apps: item.lock.map { screenTime.lockApps[$0.id] } ?? nil)
+                MacLockEditor(lock: item.lock, apps: item.lock.map { screenTime.lockApps[$0.id] } ?? nil,
+                              windows: item.windows)
             }
         }
         .task { await screenTime.sync() }
@@ -186,7 +189,12 @@ struct MacScreenTimeView: View {
                     + "breaks open them again. Start one from a course in Study.")
         }
         Section {
-            ForEach(screenTime.locks.filter { !$0.once && $0.id >= 0 }) { lock in
+            let weekly = screenTime.locks.filter { !$0.once && $0.id >= 0 }
+            WeekGrid(layers: weekly.filter(\.enabled).map(WeekGrid.Layer.init), hourHeight: 13,
+                     onDraw: { editing = Editing(lock: nil, windows: $0) },
+                     onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } })
+                .padding(.vertical, 4)
+            ForEach(weekly) { lock in
                 Button { editing = Editing(lock: lock) } label: { MacLockRow(lock: lock) }
                     .buttonStyle(.plain)
             }
@@ -396,9 +404,7 @@ private struct MacLockEditor: View {
     let lock: ScreenLock?
 
     @State private var title: String
-    @State private var start: Date
-    @State private var end: Date
-    @State private var days: Set<Int>
+    @State private var windows: [LockWindow]
     @State private var enabled: Bool
     @State private var strict: Bool
     @State private var ownApps: Bool
@@ -406,13 +412,12 @@ private struct MacLockEditor: View {
     @State private var isBusy = false
     @State private var list: Int?
 
-    init(lock: ScreenLock?, apps: Set<String>?) {
+    /// `windows`: a new lock's week, drawn on the overview.
+    init(lock: ScreenLock?, apps: Set<String>?, windows: [LockWindow] = []) {
         self.lock = lock
         _list = State(initialValue: lock?.list)
-        _title = State(initialValue: lock?.title ?? "Bedtime")
-        _start = State(initialValue: RoutineEditor.date(from: lock?.start ?? "23:00"))
-        _end = State(initialValue: RoutineEditor.date(from: lock?.end ?? "07:00"))
-        _days = State(initialValue: Set(lock?.days ?? []))
+        _title = State(initialValue: lock?.title ?? "")
+        _windows = State(initialValue: lock.map(LockClock.pieces) ?? windows)
         _enabled = State(initialValue: lock?.enabled ?? true)
         _strict = State(initialValue: lock?.isStrict ?? false)
         _ownApps = State(initialValue: apps != nil)
@@ -427,16 +432,24 @@ private struct MacLockEditor: View {
                 TextField("Name", text: $title)
             }
             Section {
-                DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
-                DatePicker("To", selection: $end, displayedComponents: .hourAndMinute)
-                DayPicker(days: $days, tint: Theme.accent)
-                if lock != nil { Toggle("On", isOn: $enabled) }
+                WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.id >= 0 && $0.id != lock?.id }.map(WeekGrid.Layer.init),
+                         editing: $windows, tint: Theme.tint(for: title.isEmpty ? "lock" : title), hourHeight: 15,
+                         disabled: on)
+                    .padding(.vertical, 4)
+                if lock != nil { Toggle("On", isOn: $enabled).disabled(on) }
+            } header: {
+                HStack {
+                    Text("When")
+                    Spacer()
+                    if !windows.isEmpty && !on {
+                        Button("Clear") { windows = [] }.buttonStyle(.borderless).font(.caption)
+                    }
+                }
             } footer: {
                 Text(on ? "It's on now: change it once it's over, or end it early."
-                     : "A \"to\" before the \"from\" is the next morning. The days are the ones it starts on; none "
-                        + "picked is every day.")
+                     : "Painted blocks that touch, across midnight too, hold as one: Sunday 23:00 to Monday 07:00 is "
+                        + "one night. The other locks are behind, faint.")
             }
-            .disabled(on)
             Section {
                 MacListPicker(list: $list)
                 if list == nil {
@@ -486,7 +499,7 @@ private struct MacLockEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView().controlSize(.small) } else {
                     Button("Save") { Task { await save() } }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty)
                 }
             }
         }
@@ -495,9 +508,8 @@ private struct MacLockEditor: View {
     private func save() async {
         isBusy = true
         defer { isBusy = false }
-        if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces),
-                                 start: RoutineEditor.string(from: start), end: RoutineEditor.string(from: end),
-                                 days: days.sorted(), enabled: enabled, strict: strict, list: list,
+        if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
+                                 enabled: enabled, strict: strict, list: list,
                                  apps: ownApps ? apps : nil) {
             dismiss()
         }

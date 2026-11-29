@@ -20,7 +20,7 @@ enum LockClock {
             guard let start = date(lock.startsAt), let end = date(lock.endsAt), start <= now, now < end else { return nil }
             return end
         }
-        for (from, to) in times(of: lock, around: now, days: -1...0) where from <= now && now < to {
+        for (from, to) in times(of: lock, around: now, weeks: -1...0) where from <= now && now < to {
             if let opened = date(lock.openUntil), opened >= to { return nil }
             return to
         }
@@ -39,27 +39,154 @@ enum LockClock {
             if lock.once {
                 moments += [date(lock.startsAt), date(lock.endsAt)].compactMap { $0 }
             } else {
-                for (from, to) in times(of: lock, around: now, days: -1...7) { moments += [from, to] }
+                for (from, to) in times(of: lock, around: now, weeks: -1...1) { moments += [from, to] }
             }
         }
         return moments.filter { $0 > now }.min()
     }
 
-    /// A weekly schedule's times that start on the days `days` away from `now`'s (on its weekdays only). An `end`
-    /// before the `start` is the next morning.
-    private static func times(of lock: ScreenLock, around now: Date, days: ClosedRange<Int>) -> [(Date, Date)] {
-        guard !lock.once, lock.enabled, let start = minutes(lock.start), let end = minutes(lock.end) else { return [] }
-        let calendar = Calendar.current
-        let length = ((end - start) % 1440 + 1440) % 1440
-        let today = calendar.startOfDay(for: now)
-        return days.compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
-                  let from = calendar.date(byAdding: .minute, value: start, to: day),
-                  let to = calendar.date(byAdding: .minute, value: length, to: from) else { return nil }
-            // Calendar's weekday is 1 = Sunday; the server's is ISO, 1 = Monday.
-            let weekday = (calendar.component(.weekday, from: day) + 5) % 7 + 1
-            guard lock.days?.isEmpty != false || lock.days!.contains(weekday) else { return nil }
-            return (from, to)
+    // MARK: The week
+
+    static let week = 7 * 1440
+
+    /// A schedule's pieces: its windows, or worked out from its start, end and days (an older server).
+    static func pieces(_ lock: ScreenLock) -> [LockWindow] {
+        guard !lock.once else { return [] }
+        if let windows = lock.windows, !windows.isEmpty { return windows }
+        guard let start = minutes(lock.start), let end = minutes(lock.end), start != end else { return [] }
+        let days = lock.days?.isEmpty == false ? lock.days! : Array(1...7)
+        return days.flatMap { day -> [LockWindow] in
+            if end > start { return [LockWindow(day: day, start: lock.start!, end: lock.end!)] }
+            var pieces = [LockWindow(day: day, start: lock.start!, end: "24:00")]
+            if end > 0 { pieces.append(LockWindow(day: day % 7 + 1, start: "00:00", end: lock.end!)) }
+            return pieces
         }
+    }
+
+    /// The pieces as stretches of the week: (start, length) in minutes from Monday 00:00, touching ones joined
+    /// (Sunday night into Monday too), in order.
+    static func stretches(_ pieces: [LockWindow]) -> [(start: Int, length: Int)] {
+        let spans = pieces.compactMap { piece -> (Int, Int)? in
+            guard let a = minutes(piece.start), let b = minutes(piece.end), b > a else { return nil }
+            return ((piece.day - 1) * 1440 + a, (piece.day - 1) * 1440 + b)
+        }.sorted { $0.0 < $1.0 }
+        var joined: [(Int, Int)] = []
+        for (a, b) in spans {
+            if let last = joined.last, a <= last.1 { joined[joined.count - 1].1 = max(last.1, b) } else { joined.append((a, b)) }
+        }
+        if joined.count > 1, joined[0].0 == 0, joined[joined.count - 1].1 == week {
+            let first = joined.removeFirst()
+            joined[joined.count - 1].1 = week + first.1
+        }
+        return joined.map { (start: $0.0, length: $0.1 - $0.0) }
+    }
+
+    /// A schedule's stretches in the weeks `weeks` away from `now`'s, as dates (wall-clock times, so a DST change
+    /// keeps them where they are).
+    private static func times(of lock: ScreenLock, around now: Date, weeks: ClosedRange<Int>) -> [(Date, Date)] {
+        guard !lock.once, lock.enabled else { return [] }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        // Calendar's weekday is 1 = Sunday; ISO's 1 = Monday.
+        let iso = (calendar.component(.weekday, from: today) + 5) % 7 + 1
+        guard let monday = calendar.date(byAdding: .day, value: 1 - iso, to: today) else { return [] }
+        func wall(_ week: Int, _ minute: Int) -> Date? {
+            guard let day = calendar.date(byAdding: .day, value: 7 * week + minute / 1440, to: monday) else { return nil }
+            return calendar.date(bySettingHour: minute % 1440 / 60, minute: minute % 60, second: 0, of: day)
+        }
+        let stretches = stretches(pieces(lock))
+        return weeks.flatMap { week in
+            stretches.compactMap { stretch -> (Date, Date)? in
+                guard let from = wall(week, stretch.start), let to = wall(week, stretch.start + stretch.length) else { return nil }
+                return (from, to)
+            }
+        }.sorted { $0.0 < $1.0 }
+    }
+
+    /// The times of day DeviceActivity watches for a schedule, each repeating daily (the monitor checks the day):
+    /// a stretch under a day as it is (over midnight when it ends the next day), a longer one cut at each midnight,
+    /// a whole day being 00:00–23:59. Never shorter than 15 minutes, DeviceActivity's floor: a short first piece
+    /// runs on into the next day's (the same stretch), a short last one starts earlier (also the stretch).
+    static func dailyTimes(_ lock: ScreenLock) -> [(start: Int, end: Int)] {
+        var times: [(start: Int, end: Int)] = []
+        for stretch in stretches(pieces(lock)) {
+            let first = stretch.start % 1440
+            if stretch.length < 1440 {
+                times.append((first, (first + stretch.length) % 1440))
+                continue
+            }
+            var at = stretch.start
+            let stop = stretch.start + stretch.length
+            while at < stop {
+                let midnight = (at / 1440 + 1) * 1440
+                let to = min(midnight, stop)
+                let a = at % 1440, length = to - at
+                if a == 0 && length == 1440 {
+                    times.append((0, 1439))
+                } else if length >= 15 {
+                    times.append((a, to % 1440))
+                } else if at == stretch.start {
+                    times.append((a, (a + 15) % 1440))
+                } else {
+                    times.append(((to % 1440 + 1440 - 15) % 1440, to % 1440))
+                }
+                at = to
+            }
+        }
+        var seen = Set<Int>()
+        return times.filter { seen.insert($0.start * 10000 + $0.end).inserted }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+    }
+}
+
+/// Painting a schedule's week: pieces per day joined, a rectangle of days and times added or taken away. Shared by
+/// the week grid on the phone and the Mac.
+enum LockWeek {
+    /// Each day's spans (minutes after midnight, joined, in order), by ISO weekday.
+    static func spans(_ pieces: [LockWindow]) -> [Int: [(Int, Int)]] {
+        var days: [Int: [(Int, Int)]] = [:]
+        for piece in pieces {
+            guard let a = LockClock.minutes(piece.start), let b = LockClock.minutes(piece.end), b > a else { continue }
+            days[piece.day, default: []].append((a, b))
+        }
+        return days.mapValues(join)
+    }
+
+    static func pieces(_ spans: [Int: [(Int, Int)]]) -> [LockWindow] {
+        spans.keys.sorted().flatMap { day in
+            join(spans[day] ?? []).map { LockWindow(day: day, start: hhmm($0.0), end: hhmm($0.1)) }
+        }
+    }
+
+    /// The pieces with days `days` from `from` to `to` (minutes) painted (`add`) or rubbed out.
+    static func paint(_ pieces: [LockWindow], days: ClosedRange<Int>, from: Int, to: Int, add: Bool) -> [LockWindow] {
+        guard to > from else { return pieces }
+        var spans = spans(pieces)
+        for day in days {
+            let old = spans[day] ?? []
+            if add {
+                spans[day] = join(old + [(from, to)])
+            } else {
+                spans[day] = old.flatMap { a, b -> [(Int, Int)] in
+                    guard b > from, a < to else { return [(a, b)] }
+                    return [(a, from), (to, b)].filter { $0.1 > $0.0 }
+                }
+            }
+        }
+        return Self.pieces(spans.filter { !$0.value.isEmpty })
+    }
+
+    /// Whether the pieces cover `minute` on `day`.
+    static func covers(_ pieces: [LockWindow], day: Int, minute: Int) -> Bool {
+        (spans(pieces)[day] ?? []).contains { $0.0 <= minute && minute < $0.1 }
+    }
+
+    static func hhmm(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
+
+    private static func join(_ spans: [(Int, Int)]) -> [(Int, Int)] {
+        var joined: [(Int, Int)] = []
+        for (a, b) in spans.sorted(by: { $0.0 < $1.0 }) {
+            if let last = joined.last, a <= last.1 { joined[joined.count - 1].1 = max(last.1, b) } else { joined.append((a, b)) }
+        }
+        return joined
     }
 }

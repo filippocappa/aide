@@ -1691,14 +1691,69 @@ final class ScreenTimeTests: XCTestCase {
         let focus = try lock(once: true, start: nil, end: nil, days: nil, startsAt: local("15:00"), endsAt: local("16:00"))
         XCTAssertEqual(LockClock.until(focus, at: local("15:30")), local("16:00"))
         XCTAssertNil(LockClock.until(focus, at: local("16:00")))
-        let schedule = try XCTUnwrap(LockBook.schedule(for: focus, now: local("15:30")))
+        let schedule = try XCTUnwrap(LockBook.schedules(for: focus, now: local("15:30")).first?.schedule)
         XCTAssertFalse(schedule.repeats)
         XCTAssertEqual(schedule.intervalStart.minute, 30) // from now, not from its start
-        XCTAssertNil(LockBook.schedule(for: focus, now: local("16:01")))
-        let weekly = try XCTUnwrap(LockBook.schedule(for: try lock()))
+        XCTAssertTrue(LockBook.schedules(for: focus, now: local("16:01")).isEmpty)
+        let all = LockBook.schedules(for: try lock())
+        XCTAssertEqual(all.count, 1) // every night the same: one activity
+        let weekly = try XCTUnwrap(all.first?.schedule)
+        XCTAssertEqual(all.first?.name, LockBook.activity(1))
         XCTAssertTrue(weekly.repeats)
         XCTAssertEqual(weekly.intervalStart.hour, 23)
         XCTAssertEqual(weekly.intervalEnd.hour, 7)
+    }
+
+    private func painted(_ windows: [LockWindow]) throws -> ScreenLock {
+        let json: [String: Any] = ["id": 5, "title": "Work", "once": false, "enabled": true, "locked": false,
+                                   "start": "09:00", "end": "12:00", "days": [1], "summary": "…",
+                                   "windows": windows.map { ["day": $0.day, "start": $0.start, "end": $0.end] }]
+        return try JSONDecoder.api.decode(ScreenLock.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func testPaintedWindowsHoldAsStretches() throws {
+        // 2026-10-27 is a Tuesday (ISO 2). Tuesday mornings, Tuesday evening into Wednesday, Sunday into Monday.
+        let work = try painted([LockWindow(day: 2, start: "09:00", end: "12:00"),
+                                LockWindow(day: 2, start: "22:00", end: "24:00"),
+                                LockWindow(day: 3, start: "00:00", end: "01:30"),
+                                LockWindow(day: 7, start: "23:50", end: "24:00"),
+                                LockWindow(day: 1, start: "00:00", end: "06:00")])
+        XCTAssertEqual(LockClock.until(work, at: local("10:00")), local("12:00"))
+        XCTAssertNil(LockClock.until(work, at: local("10:00", days: 1))) // Wednesday morning: nothing
+        XCTAssertEqual(LockClock.until(work, at: local("23:00")), local("01:30", days: 1)) // one stretch over midnight
+        XCTAssertEqual(LockClock.until(work, at: local("23:55", days: 5)), local("06:00", days: 6)) // Sunday into Monday
+        XCTAssertEqual(LockClock.nextChange([work], after: local("12:00")), local("22:00"))
+        // What the phone watches: each time of day once, never under 15 minutes.
+        let times = LockClock.dailyTimes(work).map { "\($0.start)-\($0.end)" }
+        XCTAssertEqual(Set(times), ["540-720", "1320-90", "1430-360"])
+        XCTAssertEqual(LockBook.schedules(for: work).map(\.name.rawValue), ["lock-5", "lock-5-1", "lock-5-2"])
+        XCTAssertEqual(LockBook.id(of: LockBook.activity(5, 2)), 5)
+    }
+
+    func testLongStretchIsCutAtMidnight() throws {
+        // Saturday 20:00 to Monday 08:00: a whole Sunday in the middle.
+        let weekend = try painted([LockWindow(day: 6, start: "20:00", end: "24:00"),
+                                   LockWindow(day: 7, start: "00:00", end: "24:00"),
+                                   LockWindow(day: 1, start: "00:00", end: "08:00")])
+        let times = LockClock.dailyTimes(weekend).map { "\($0.start)-\($0.end)" }
+        XCTAssertEqual(Set(times), ["1200-0", "0-1439", "0-480"])
+        XCTAssertEqual(LockClock.until(weekend, at: local("12:00", days: 5)), local("08:00", days: 6))
+    }
+
+    func testPaintingAddsAndRubsOut() {
+        var week = LockWeek.paint([], days: 1...5, from: 9 * 60, to: 12 * 60, add: true)
+        XCTAssertEqual(week.count, 5)
+        week = LockWeek.paint(week, days: 3...3, from: 10 * 60, to: 11 * 60, add: false) // a hole on Wednesday
+        XCTAssertEqual(week.filter { $0.day == 3 }, [LockWindow(day: 3, start: "09:00", end: "10:00"),
+                                                    LockWindow(day: 3, start: "11:00", end: "12:00")])
+        week = LockWeek.paint(week, days: 3...3, from: 9 * 60 + 45, to: 11 * 60 + 15, add: true) // filled again
+        XCTAssertEqual(week.filter { $0.day == 3 }, [LockWindow(day: 3, start: "09:00", end: "12:00")])
+        week = LockWeek.paint(week, days: 1...7, from: 0, to: 24 * 60, add: false)
+        XCTAssertTrue(week.isEmpty)
+        XCTAssertEqual(LockWeek.paint([], days: 7...7, from: 23 * 60, to: 24 * 60, add: true),
+                       [LockWindow(day: 7, start: "23:00", end: "24:00")])
+        // A plain schedule seen as pieces: Bedtime every night is 14 of them.
+        XCTAssertTrue(LockWeek.covers([LockWindow(day: 2, start: "00:00", end: "07:00")], day: 2, minute: 6 * 60 + 59))
     }
 }
 

@@ -29,8 +29,19 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     var focus: String? = nil
     /// The app list it locks (`ScreenList`), else each device's own pick.
     var list: Int? = nil
+    /// A schedule's pieces of the week (since 2026-11-29; a plain one's worked out by the server). nil on a one-off,
+    /// or from an older server: then `start`, `end` and `days`.
+    var windows: [LockWindow]? = nil
 
     var isStrict: Bool { strict == true }
+}
+
+/// A piece of a schedule's week (docs/API.md, "Screen Time"): a day (ISO, 1 = Monday) from `start` to `end` within it
+/// ("24:00" is midnight at its end). Pieces that touch, across midnight too, hold as one stretch.
+struct LockWindow: Codable, Hashable {
+    var day: Int
+    var start: String
+    var end: String
 }
 
 /// An app list (docs/API.md, "App lists"): a name for a set of apps, picked once on each device and used by any

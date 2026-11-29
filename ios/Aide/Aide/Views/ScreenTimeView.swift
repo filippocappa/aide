@@ -197,6 +197,11 @@ struct ScreenTimeView: View {
             Text("Now")
         }
         Section {
+            NavigationLink { LocksWeekPage().macPageBack() } label: {
+                WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.enabled }.map(WeekGrid.Layer.init),
+                         hourHeight: 5, interactive: false)
+                    .padding(.vertical, 4)
+            }
             ForEach(screenTime.locks.filter { !$0.once }) { lock in
                 NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack() } label: { LockRow(lock: lock) }
             }
@@ -348,9 +353,7 @@ private struct LockEditor: View {
     let lock: ScreenLock?
 
     @State private var title: String
-    @State private var start: Date
-    @State private var end: Date
-    @State private var days: Set<Int>
+    @State private var windows: [LockWindow]
     @State private var enabled: Bool
     @State private var strict: Bool
     @State private var isBusy = false
@@ -362,13 +365,12 @@ private struct LockEditor: View {
     /// An app list instead of its own apps.
     @State private var list: Int?
 
-    init(lock: ScreenLock?, apps: LockApps) {
+    /// `windows`: a new lock's week, drawn on the week page.
+    init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = []) {
         self.lock = lock
         _list = State(initialValue: lock?.list)
-        _title = State(initialValue: lock?.title ?? "Bedtime")
-        _start = State(initialValue: RoutineEditor.date(from: lock?.start ?? "23:00"))
-        _end = State(initialValue: RoutineEditor.date(from: lock?.end ?? "07:00"))
-        _days = State(initialValue: Set(lock?.days ?? []))
+        _title = State(initialValue: lock?.title ?? "")
+        _windows = State(initialValue: lock.map(LockClock.pieces) ?? windows)
         _enabled = State(initialValue: lock?.enabled ?? true)
         _strict = State(initialValue: lock?.isStrict ?? false)
         _only = State(initialValue: apps.only)
@@ -385,17 +387,24 @@ private struct LockEditor: View {
             }
             .listRowBackground(Theme.row)
             Section {
-                DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
-                DatePicker("To", selection: $end, displayedComponents: .hourAndMinute)
-                DayPicker(days: $days, tint: Theme.accent)
-                if lock != nil { Toggle("On", isOn: $enabled).tint(Theme.toggle) }
+                NavigationLink {
+                    LockWeekPage(title: title.isEmpty ? "When" : title, windows: $windows,
+                                 others: screenTime.locks.filter { !$0.once && $0.id != lock?.id }.map(WeekGrid.Layer.init),
+                                 tint: tint, disabled: lock?.locked == true)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(windows.isEmpty ? "Paint when it holds" : "When")
+                        WeekGrid(editing: .constant(windows), tint: tint, hourHeight: 5, interactive: false)
+                    }
+                    .padding(.vertical, 4)
+                }
+                if lock != nil { Toggle("On", isOn: $enabled).tint(Theme.toggle).disabled(lock?.locked == true) }
             } footer: {
                 Text(lock?.locked == true ? "It's on now: change it once it's over, or end it early."
-                     : "A \"to\" before the \"from\" is the next morning. The days are the ones it starts on; none "
-                        + "picked is every day.")
+                     : "Paint the hours on the week. Blocks that touch, across midnight too, hold as one: Sunday "
+                        + "23:00 to Monday 07:00 is one night.")
             }
             .listRowBackground(Theme.row)
-            .disabled(lock?.locked == true)
             Section {
                 ListPicker(list: $list)
                 if list == nil {
@@ -458,11 +467,13 @@ private struct LockEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView() } else {
                     Button("Save") { Task { await save() } }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty)
                 }
             }
         }
     }
+
+    private var tint: Color { Theme.tint(for: title.isEmpty ? "lock" : title) }
 
     private var appsValue: String {
         let text = apps.text
@@ -472,9 +483,8 @@ private struct LockEditor: View {
     private func save() async {
         isBusy = true
         defer { isBusy = false }
-        if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces),
-                                 start: RoutineEditor.string(from: start), end: RoutineEditor.string(from: end),
-                                 days: days.sorted(), enabled: enabled, strict: strict, list: list, apps: apps) {
+        if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
+                                 enabled: enabled, strict: strict, list: list, apps: apps) {
             dismiss()
         }
     }
@@ -1012,5 +1022,65 @@ private struct RationEditor: View {
     private var appsValue: String {
         let text = LockApps(only: true, selection: apps).text
         return text == "Nothing picked" ? "Pick" : text
+    }
+}
+
+/// One lock's week to paint, filling the screen (a drag in a scrolling form would fight the scrolling).
+private struct LockWeekPage: View {
+    let title: String
+    @Binding var windows: [LockWindow]
+    let others: [WeekGrid.Layer]
+    let tint: Color
+    let disabled: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            WeekGrid(layers: others, editing: $windows, tint: tint, hourHeight: max((geo.size.height - 60) / 24, 12),
+                     disabled: disabled)
+                .padding(.horizontal)
+                .padding(.top, 8)
+        }
+        .background(Theme.grouped)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !disabled && !windows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { Button("Clear") { windows = [] } }
+            }
+        }
+    }
+}
+
+/// Every weekly lock on one week: tap one to change it, drag on empty time to draw a new one.
+private struct LocksWeekPage: View {
+    @EnvironmentObject private var screenTime: ScreenTimeService
+    @State private var opened: ScreenLock?
+    @State private var drawn: Drawn?
+
+    struct Drawn: Identifiable {
+        let id = UUID()
+        let windows: [LockWindow]
+    }
+
+    var body: some View {
+        let weekly = screenTime.locks.filter { !$0.once && $0.enabled }
+        GeometryReader { geo in
+            WeekGrid(layers: weekly.map(WeekGrid.Layer.init), hourHeight: max((geo.size.height - 60) / 24, 12),
+                     onDraw: { drawn = Drawn(windows: $0) },
+                     onSelect: { id in opened = weekly.first { $0.id == id } })
+                .padding(.horizontal)
+                .padding(.top, 8)
+        }
+        .background(Theme.grouped)
+        .navigationTitle("Week")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $opened) { lock in
+            LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack()
+        }
+        .sheet(item: $drawn) { drawn in
+            NavigationStack {
+                LockEditor(lock: nil, apps: LockApps(only: false, selection: screenTime.allowed), windows: drawn.windows)
+            }
+        }
     }
 }

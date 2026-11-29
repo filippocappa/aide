@@ -138,6 +138,7 @@
 		602B2EC193F185B9C24FCF83 /* LockClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5487E7ED947288363682E7BA /* LockClock.swift */; };
 		604B0E7F4A64D6A407C64C90 /* LineBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2712472C5856CDCD16C4FAB /* LineBadge.swift */; };
 		6050EEA9BDAD57AB18630D2E /* DigestSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8F4F63D7C636512F7DD2BAF /* DigestSettingsView.swift */; };
+		60AD1A28C3F65060E6416BBE /* WeekGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE705887165B8FBB658B0D7C /* WeekGrid.swift */; };
 		60CBB09FDD434C00966C43C6 /* AskViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 467B6FCEEB1CB9F7935A70F4 /* AskViews.swift */; };
 		614FB8A923D0C9B65B375A44 /* FoodViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFDB90CA977D76111828E4F /* FoodViews.swift */; };
 		618597A9E81865B795463D24 /* LiveCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7D6F956C9FD3A0BBAEE53FD /* LiveCall.swift */; };
@@ -264,6 +265,7 @@
 		CD298D0A7EB8B503ED6D60DC /* BedtimeLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67782FCDB5152CF81791C990 /* BedtimeLiveActivity.swift */; };
 		CDA6BD42FE40FA43362C4856 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 591D1D0440D0AE931595EE83 /* HealthView.swift */; };
 		CE2D4B4269DEFB55B032EC1B /* ScoreViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCA7B69273B0FB7E574AC3DB /* ScoreViews.swift */; };
+		CE7DEBF09F4453EB661AFC75 /* WeekGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE705887165B8FBB658B0D7C /* WeekGrid.swift */; };
 		CEC4AA18A94FB6F2545EB6A0 /* StudyNowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC83DCF9FC37E09A3454C537 /* StudyNowView.swift */; };
 		D00FE2AE1795496FD3D24903 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFEF5446D771554DAAA7229 /* AppSettings.swift */; };
 		D0F090F167DBCEE35F588816 /* ObjectivesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 054584741E8F0145B3456003 /* ObjectivesView.swift */; };
@@ -601,6 +603,7 @@
 		E8F4F63D7C636512F7DD2BAF /* DigestSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestSettingsView.swift; sourceTree = "<group>"; };
 		EBA213D456FF8A690E35B36F /* ScreenTimeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeService.swift; sourceTree = "<group>"; };
 		ED75A40C75D31819393889F1 /* MacLoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLoginItem.swift; sourceTree = "<group>"; };
+		EE705887165B8FBB658B0D7C /* WeekGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGrid.swift; sourceTree = "<group>"; };
 		F052E49EFFBA77932E41460B /* StudySessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySessionView.swift; sourceTree = "<group>"; };
 		F2884A9E5CE8EFF2BA09F5D5 /* RecentFoodViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentFoodViews.swift; sourceTree = "<group>"; };
 		F32DFE4D7AD03B872AE8A96C /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -702,6 +705,7 @@
 				AE34FAE9A713F5C8D1AE1DA5 /* TransitAlertsView.swift */,
 				CC57D10E5C0CD2E06529692F /* VideoViews.swift */,
 				7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */,
+				EE705887165B8FBB658B0D7C /* WeekGrid.swift */,
 				D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */,
 			);
 			path = Views;
@@ -1566,6 +1570,7 @@
 				AA3680675B432D6D50CD97E9 /* VoiceController.swift in Sources */,
 				CB0EE634A585D77AA9BC3B87 /* VoiceLog.swift in Sources */,
 				0FCF8B6FDC9B0F339B8500A4 /* VoicePanel.swift in Sources */,
+				CE7DEBF09F4453EB661AFC75 /* WeekGrid.swift in Sources */,
 				3D533DFC5B0CE8E94D3D2FD2 /* WeightViews.swift in Sources */,
 				EB6BE3F5468E8439B148575C /* iOSCompat.swift in Sources */,
 			);
@@ -1695,6 +1700,7 @@
 				134B9B0384FE48DECD7613EE /* VoiceLog.swift in Sources */,
 				E0244E5AF24BFFC84C55D2A4 /* VoicePanel.swift in Sources */,
 				313DDC3B1BB41035C1030689 /* WakeUpIntent.swift in Sources */,
+				60AD1A28C3F65060E6416BBE /* WeekGrid.swift in Sources */,
 				058C1D6DDCF73028E25DB202 /* WeightViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
