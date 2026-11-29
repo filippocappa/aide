@@ -36,6 +36,8 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     /// Strict with no emergency pass either: it holds to its end (a one-off from Lock now's Until). nil from an older
     /// server.
     var sealed: Bool? = nil
+    /// The colour picked for it (`#RRGGBB`); nil: its name's.
+    var color: String? = nil
 
     var isStrict: Bool { strict == true }
     var isSealed: Bool { sealed == true }

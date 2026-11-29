@@ -303,8 +303,44 @@ struct WeekGrid: View {
 }
 
 extension WeekGrid.Layer {
-    /// A lock as a layer, in its own colour (the same one everywhere for its name).
+    /// A lock as a layer, in its own colour (the one picked for it, else its name's).
     init(_ lock: ScreenLock) {
-        self.init(id: lock.id, title: lock.title, color: Theme.tint(for: lock.title), pieces: LockClock.pieces(lock))
+        self.init(id: lock.id, title: lock.title, color: Theme.lockTint(lock.color, title: lock.title),
+                  pieces: LockClock.pieces(lock))
+    }
+}
+
+/// A lock's colour as swatches: its name's (Auto), then the palette. `color` nil is Auto.
+struct LockColorSwatches: View {
+    @Binding var color: String?
+    /// The lock's name, for Auto's colour.
+    let title: String
+    var size: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: 8) {
+            swatch(nil, Theme.tint(for: title.isEmpty ? "lock" : title), help: "Its name's colour")
+                .overlay(Text("A").font(.system(size: size * 0.45, weight: .bold)).foregroundStyle(.white))
+            ForEach(Theme.lockColors, id: \.hex) { item in
+                swatch(item.hex, Theme.hex(item.hex) ?? .gray, help: item.name)
+            }
+        }
+    }
+
+    private func swatch(_ hex: String?, _ fill: Color, help: String) -> some View {
+        let picked = color == hex
+        return Button {
+            color = hex
+        } label: {
+            Circle().fill(fill)
+                .frame(width: size, height: size)
+                .padding(3)
+                .overlay(Circle().strokeBorder(picked ? fill : .clear, lineWidth: 2))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }

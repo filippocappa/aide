@@ -36,20 +36,30 @@ enum Theme {
     #endif
     static let accent = color(light: 0x34413F, dark: 0xECE5D8)
     static let onAccent = color(light: 0xECE5D8, dark: 0x34413F)
-    private static let palette: [Color] = [
-        Color(red: 0.24, green: 0.49, blue: 0.69), // ocean
-        Color(red: 0.42, green: 0.56, blue: 0.44), // sage
-        Color(red: 0.56, green: 0.35, blue: 0.61), // plum
-        Color(red: 0.85, green: 0.64, blue: 0.25), // amber
-        Color(red: 0.78, green: 0.36, blue: 0.48), // rose
-        Color(red: 0.16, green: 0.62, blue: 0.56), // teal
+    /// The colours a lock can be given (and that names hash to), as the server keeps them.
+    static let lockColors: [(name: String, hex: String)] = [
+        ("Ocean", "#3D7DB0"), ("Sage", "#6B8F70"), ("Plum", "#8F599C"), ("Amber", "#D9A340"),
+        ("Rose", "#C75C7A"), ("Teal", "#299E8F"), ("Coral", "#E07A5F"), ("Slate", "#6E7787"),
     ]
+    /// The first six: what a name hashes to (the same as before the lock colours).
+    private static let palette: [Color] = lockColors.prefix(6).compactMap { hex($0.hex) }
 
     /// A stable colour per name (calendar, event title), the same on every launch.
     static func tint(for key: String) -> Color {
         var h: UInt32 = 5381
         for u in key.lowercased().unicodeScalars { h = h &* 33 &+ u.value }
         return palette[Int(h % UInt32(palette.count))]
+    }
+
+    /// A lock's colour: the one picked for it (`#RRGGBB`), else its name's.
+    static func lockTint(_ color: String?, title: String) -> Color {
+        color.flatMap(hex) ?? tint(for: title.isEmpty ? "lock" : title)
+    }
+
+    /// `#RRGGBB` as a colour; nil when it isn't one.
+    static func hex(_ text: String) -> Color? {
+        guard text.count == 7, text.first == "#", let value = UInt32(text.dropFirst(), radix: 16) else { return nil }
+        return Color(uiColor: UIColor(hex: value))
     }
 
     /// A colour from the server (`#RRGGBB`), lightened a little in dark mode so a dark one stays readable on black.

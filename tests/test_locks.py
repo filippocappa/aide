@@ -224,6 +224,17 @@ def test_api_lock_until(client):
     assert client.post("/v1/locks", json={"title": "Long", "until": too_long}, headers=AUTH).status_code == 400
 
 
+def test_api_lock_colour(client):
+    made = client.post("/v1/locks", json={"title": "Mornings", "windows": [{"day": 1, "start": "07:00", "end": "09:00"}],
+                                          "color": "#3d7db0"}, headers=AUTH).json()
+    assert made["color"] == "#3D7DB0"
+    sealed = client.post("/v1/locks", json={"title": "Now", "minutes": 60, "sealed": True}, headers=AUTH).json()
+    got = client.patch(f"/v1/locks/{sealed['id']}", json={"color": "#FF0000"}, headers=AUTH)
+    assert got.status_code == 200 and got.json()["color"] == "#FF0000"  # even while it holds: it's only the look
+    assert client.patch(f"/v1/locks/{made['id']}", json={"color": ""}, headers=AUTH).json()["color"] is None
+    assert client.patch(f"/v1/locks/{made['id']}", json={"color": "red"}, headers=AUTH).status_code == 400
+
+
 def test_limits_reached_unlocked_and_strict(store):
     now = at("2026-11-02T15:00")  # a Monday
     with pytest.raises(ValueError, match="5 minutes"):

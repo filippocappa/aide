@@ -446,7 +446,7 @@ final class ScreenTimeService: ObservableObject {
     /// A lock that's on keeps its times, list and apps: only its title changes, or it becomes strict. With a list,
     /// the list's apps; else `picked`.
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
-              strict: Bool, list: Int?, apps picked: LockApps) async -> Bool {
+              strict: Bool, list: Int?, apps picked: LockApps, color: String? = nil) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
@@ -454,11 +454,12 @@ final class ScreenTimeService: ObservableObject {
                 let moved = !on && windows != LockClock.pieces(lock)
                 _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
-                                                                     list: listChange, windows: moved ? windows : nil))
+                                                                     list: listChange, windows: moved ? windows : nil,
+                                                                     color: color == lock.color ? nil : (color ?? "")))
                 if !on && list == nil { self.setApps(picked, for: lock.id) }
             } else {
                 let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
-                                                                 windows: windows))
+                                                                 windows: windows, color: color))
                 if list == nil { self.setApps(picked, for: made.id) }
             }
         }

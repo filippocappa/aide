@@ -3499,6 +3499,8 @@ struct NewLock: Encodable {
     var list: Int? = nil
     /// Painted on the week, instead of start, end and days.
     var windows: [LockWindow]? = nil
+    /// `#RRGGBB`; nil: its name's colour.
+    var color: String? = nil
 }
 
 /// Only what changes.
@@ -3513,6 +3515,8 @@ struct LockPatch: Encodable {
     var list: Int? = nil
     /// Replaces start, end and days.
     var windows: [LockWindow]? = nil
+    /// `#RRGGBB`, or "" for its name's colour again.
+    var color: String? = nil
 }
 
 struct UnlockReason: Encodable {

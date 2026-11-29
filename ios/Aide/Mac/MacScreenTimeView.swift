@@ -155,7 +155,7 @@ struct MacScreenTimeView: View {
         if let (lock, until) = screenTime.current {
             MacCard {
                 HStack(spacing: 12) {
-                    Image(systemName: "lock.fill").font(.title3).foregroundStyle(Theme.tint(for: lock.title))
+                    Image(systemName: "lock.fill").font(.title3).foregroundStyle(Theme.lockTint(lock.color, title: lock.title))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(lock.title): locked until \(Self.time(until))").font(.headline)
                         Text("Closes \(MacApp.names(screenTime.apps(for: lock)))")
@@ -327,7 +327,7 @@ private struct MacLockCard: View {
     let lock: ScreenLock
 
     var body: some View {
-        let tint = Theme.tint(for: lock.title)
+        let tint = Theme.lockTint(lock.color, title: lock.title)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint).frame(width: 10, height: 10)
@@ -418,6 +418,7 @@ private struct MacLockEditor: View {
     @State private var apps: Set<String>
     @State private var isBusy = false
     @State private var list: Int?
+    @State private var color: String?
     @State private var confirmDelete = false
     @State private var endingEarly: MacScreenTimeView.Unlocking?
 
@@ -425,6 +426,7 @@ private struct MacLockEditor: View {
     init(lock: ScreenLock?, apps: Set<String>?, draft: MacLockDraft = MacLockDraft(windows: [])) {
         self.lock = lock
         _list = State(initialValue: lock?.list ?? draft.list)
+        _color = State(initialValue: lock?.color ?? draft.color)
         _title = State(initialValue: lock?.title ?? draft.title)
         _windows = State(initialValue: lock.map(LockClock.pieces) ?? draft.windows)
         _enabled = State(initialValue: lock?.enabled ?? true)
@@ -443,7 +445,7 @@ private struct MacLockEditor: View {
         let typed = title.trimmingCharacters(in: .whitespaces)
         return typed.isEmpty ? suggested : typed
     }
-    private var tint: Color { Theme.tint(for: name) }
+    private var tint: Color { Theme.lockTint(color, title: name) }
 
     var body: some View {
         ScrollView {
@@ -520,7 +522,7 @@ private struct MacLockEditor: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tint).frame(width: 18, height: 18)
+                MacLockColorButton(color: $color, title: name, size: 18)
                 TextField("Name", text: $title, prompt: Text(suggested))
                     .textFieldStyle(.plain)
                     .font(.system(size: 28, weight: .bold))
@@ -612,7 +614,7 @@ private struct MacLockEditor: View {
         isBusy = true
         defer { isBusy = false }
         if await screenTime.save(live, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
-                                 apps: list == nil && ownApps ? apps : nil) {
+                                 apps: list == nil && ownApps ? apps : nil, color: color) {
             dismiss()
         }
     }

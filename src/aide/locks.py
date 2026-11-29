@@ -233,6 +233,8 @@ class LockStore:
             self.conn.execute("ALTER TABLE screen_unlocks ADD COLUMN limit_id INTEGER")  # lock_id 0 then
         if "sealed" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
             self.conn.execute("ALTER TABLE screen_locks ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")
+        if "color" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
+            self.conn.execute("ALTER TABLE screen_locks ADD COLUMN color TEXT")  # "#RRGGBB" the user picked
         if "focus" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
             self.conn.execute("ALTER TABLE screen_locks ADD COLUMN focus TEXT")  # a focus session's round (focus.py)
         if "windows" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
@@ -324,6 +326,18 @@ class LockStore:
              (now or utcnow()).isoformat()))
         self._changed()
         return self.get(cur.lastrowid)
+
+    def set_color(self, lock_id: int, color: str | None) -> dict:
+        """The lock's colour on the week ("#RRGGBB"); None or "" goes back to the one from its name. Any time, even
+        while it's on: it changes nothing it holds."""
+        lock = self.get(lock_id)
+        color = (color or "").strip().upper() or None
+        if color is not None and not re.fullmatch(r"#[0-9A-F]{6}", color):
+            raise ValueError("a colour is #RRGGBB")
+        if color != lock.get("color"):
+            self.conn.execute("UPDATE screen_locks SET color = ? WHERE id = ?", (color, lock_id))
+            self._changed()
+        return self.get(lock_id)
 
     def update(self, lock_id: int, now: datetime | None = None, **changes) -> dict:
         """A schedule's title, start, end, days, windows, enabled, strict or list (new windows replace the start, end
@@ -920,7 +934,7 @@ class LockStore:
                 "locked": until is not None, "until": self._local(until),
                 "open_until": self._local(window[1]) if opened else None,
                 "next": self._local(self.next_start(lock, now)), "summary": self.summary(lock, now),
-                "focus": lock.get("focus"), "list": lock.get("list_id")}
+                "focus": lock.get("focus"), "list": lock.get("list_id"), "color": lock.get("color")}
 
     def line(self, lock: dict, now: datetime) -> str:
         """'[3] Bedtime · every day 22:30–07:00 · on now, until 07:00 · set by Coach', for the agents."""

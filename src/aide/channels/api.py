@@ -557,6 +557,7 @@ class LockIn(BaseModel):
     windows: list[dict] | None = None  # [{"day": 1, "start": "09:00", "end": "12:00"}]: painted on the week
     strict: bool = False
     list_id: int | None = Field(None, alias="list")  # a list's apps; else each device's usual ones
+    color: str | None = None  # "#RRGGBB"; else the colour from its name
 
 
 class LockPatch(BaseModel):
@@ -568,6 +569,7 @@ class LockPatch(BaseModel):
     enabled: bool | None = None
     strict: bool | None = None
     list_id: int | None = Field(None, alias="list")  # 0: no list
+    color: str | None = None  # "#RRGGBB"; "" back to the colour from its name (any time, even while it's on)
 
 
 class UnlockIn(BaseModel):
@@ -3360,16 +3362,22 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             until = body.until
             if until is not None and until.tzinfo is None:
                 until = until.replace(tzinfo=locks.tz)
-            return locks.as_json(locks.lock_for(body.title, minutes=body.minutes, until=until, strict=body.strict,
-                                                list_id=body.list_id, sealed=body.sealed))
-        if body.windows is None and (body.start is None or body.end is None):
-            raise HTTPException(400, "a lock needs minutes, a start and an end, or windows")
-        return locks.as_json(locks.schedule(body.title, body.start, body.end, body.days, strict=body.strict,
-                                            list_id=body.list_id, windows=body.windows))
+            lock = locks.lock_for(body.title, minutes=body.minutes, until=until, strict=body.strict,
+                                  list_id=body.list_id, sealed=body.sealed)
+        else:
+            if body.windows is None and (body.start is None or body.end is None):
+                raise HTTPException(400, "a lock needs minutes, a start and an end, or windows")
+            lock = locks.schedule(body.title, body.start, body.end, body.days, strict=body.strict,
+                                  list_id=body.list_id, windows=body.windows)
+        if body.color:
+            lock = locks.set_color(lock["id"], body.color)
+        return locks.as_json(lock)
 
     @app.patch("/v1/locks/{lock_id}", dependencies=[Depends(auth)])
     async def edit_lock(lock_id: int, body: LockPatch):
         lock_or_404(lock_id)
+        if body.color is not None:
+            locks.set_color(lock_id, body.color)
         lock = locks.update(lock_id, title=body.title, start_time=body.start, end_time=body.end, days=body.days,
                             windows=body.windows, enabled=body.enabled, strict=body.strict, list_id=body.list_id)
         return locks.as_json(lock)

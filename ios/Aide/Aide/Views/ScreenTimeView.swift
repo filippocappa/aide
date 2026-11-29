@@ -364,11 +364,13 @@ private struct LockEditor: View {
     @State private var picking = false
     /// An app list instead of its own apps.
     @State private var list: Int?
+    @State private var color: String?
 
     /// `windows`: a new lock's week, drawn on the week page.
     init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = []) {
         self.lock = lock
         _list = State(initialValue: lock?.list)
+        _color = State(initialValue: lock?.color)
         _title = State(initialValue: lock?.title ?? "")
         _windows = State(initialValue: lock.map(LockClock.pieces) ?? windows)
         _enabled = State(initialValue: lock?.enabled ?? true)
@@ -384,6 +386,9 @@ private struct LockEditor: View {
         Form {
             Section {
                 TextField("Name", text: $title)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LockColorSwatches(color: $color, title: title, size: 26)
+                }
             }
             .listRowBackground(Theme.row)
             Section {
@@ -473,7 +478,7 @@ private struct LockEditor: View {
         }
     }
 
-    private var tint: Color { Theme.tint(for: title.isEmpty ? "lock" : title) }
+    private var tint: Color { Theme.lockTint(color, title: title) }
 
     private var appsValue: String {
         let text = apps.text
@@ -484,7 +489,7 @@ private struct LockEditor: View {
         isBusy = true
         defer { isBusy = false }
         if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
-                                 enabled: enabled, strict: strict, list: list, apps: apps) {
+                                 enabled: enabled, strict: strict, list: list, apps: apps, color: color) {
             dismiss()
         }
     }

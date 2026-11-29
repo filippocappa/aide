@@ -2783,12 +2783,14 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   "windows": [{"day": 7, "start": "23:00", "end": "24:00"}, {"day": 1, "start": "00:00", "end": "07:00"}, …],
   "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "sealed": false, "agent": "coach",
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
-  "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null
+  "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null, "list": null, "color": null
 }
 ```
 - `focus` (since 2026-11-03): a focus session's round, its id (see Study, Focus sessions); null for any other lock.
 - `list` (since 2026-11-23): the app list it locks (see App lists below), else null: each device's own pick. `POST`
   and `PATCH` take it too (`"list": 0` takes it off); changing it is refused while the lock is on.
+- `color` (since 2026-11-29): `"#RRGGBB"` the user picked for it on the week, else null: the colour from its name
+  (`Theme.tint(for:)`). `POST` and `PATCH` take it (`""` back to the name's), any time, even while it's on.
 - `locked` and `until`: on right now, until then. `open_until`: unlocked early, open until then. `next`: the next
   start (null for a one-off already started, or a schedule that's off). `agent`: who set it, null for the user.
 - Every change (from chat or the app) sends a silent `sync` push; the app fetches the list and sets the device's

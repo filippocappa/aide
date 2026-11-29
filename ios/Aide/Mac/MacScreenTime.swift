@@ -422,7 +422,8 @@ final class ScreenTimeService: ObservableObject {
     /// A weekly lock, new or changed, with the Mac apps it covers (a list's, its own, or nil: the usual ones). One
     /// that's on now only takes a new name, or strict (never back to not strict).
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
-              strict: Bool, list: Int? = nil, apps: Set<String>?) async -> Bool {
+              strict: Bool, list: Int? = nil, apps: Set<String>?,
+              color: String? = nil) async -> Bool {
         await change {
             if let lock {
                 let on = lock.locked
@@ -430,11 +431,12 @@ final class ScreenTimeService: ObservableObject {
                 _ = try await self.api.updateLock(lock.id, LockPatch(title: title, enabled: on ? nil : enabled,
                                                                      strict: on && !strict ? nil : strict,
                                                                      list: on || list == lock.list ? nil : (list ?? 0),
-                                                                     windows: moved ? windows : nil))
+                                                                     windows: moved ? windows : nil,
+                                                                     color: color == lock.color ? nil : (color ?? "")))
                 if !on { self.setApps(apps, for: lock) }
             } else {
                 let made = try await self.api.createLock(NewLock(title: title, strict: strict ? true : nil, list: list,
-                                                                 windows: windows))
+                                                                 windows: windows, color: color))
                 self.lockApps[made.id] = apps == self.usualApps ? nil : apps
                 MacLockApps.perLock = self.lockApps
             }

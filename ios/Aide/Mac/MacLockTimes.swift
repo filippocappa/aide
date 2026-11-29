@@ -142,6 +142,33 @@ struct MacLockDraft {
     var title = ""
     var strict = false
     var list: Int?
+    var color: String?
+}
+
+/// A lock's colour square; a click opens the swatches.
+struct MacLockColorButton: View {
+    @Binding var color: String?
+    let title: String
+    var size: CGFloat = 14
+    @State private var picking = false
+
+    var body: some View {
+        Button { picking = true } label: {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(Theme.lockTint(color, title: title))
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Colour")
+        .popover(isPresented: $picking, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Colour").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                LockColorSwatches(color: Binding(get: { color }, set: { color = $0; picking = false }), title: title)
+            }
+            .padding(14)
+        }
+    }
 }
 
 /// The popover a block drawn on the Locks page's week opens: a name, from and to, the days it repeats on, what it
@@ -158,6 +185,7 @@ struct MacQuickLock: View {
     /// 0: Distractions; else a list's id.
     @State private var pick = 0
     @State private var strict = false
+    @State private var color: String?
     @State private var busy = false
     @FocusState private var naming: Bool
 
@@ -179,13 +207,13 @@ struct MacQuickLock: View {
         pick == 0 ? screenTime.usualApps : (screenTime.listApps(pick) ?? [])
     }
     private var draft: MacLockDraft {
-        MacLockDraft(windows: windows, title: title, strict: strict, list: pick == 0 ? nil : pick)
+        MacLockDraft(windows: windows, title: title, strict: strict, list: pick == 0 ? nil : pick, color: color)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.tint(for: name)).frame(width: 14, height: 14)
+                MacLockColorButton(color: $color, title: name)
                 TextField("Name", text: $title, prompt: Text(suggested))
                     .textFieldStyle(.plain)
                     .font(.title3.weight(.bold))
@@ -193,7 +221,7 @@ struct MacQuickLock: View {
             }
             section("Time") { LockTimeFields(time: $time) }
             section("Repeat", trailing: { LockDayPresets(days: $time.days) }) {
-                LockDayChips(days: $time.days, tint: Theme.tint(for: name))
+                LockDayChips(days: $time.days, tint: Theme.lockTint(color, title: name))
                 Text(time.days.isEmpty ? "Pick the days it holds." : "\(LockWords.when(windows)) · \(LockWords.hours(windows))")
                     .font(.caption).foregroundStyle(time.days.isEmpty ? .orange : .secondary)
             }
@@ -260,7 +288,7 @@ struct MacQuickLock: View {
         busy = true
         defer { busy = false }
         if await screenTime.save(nil, title: name, windows: windows, enabled: true, strict: strict,
-                                 list: pick == 0 ? nil : pick, apps: nil) {
+                                 list: pick == 0 ? nil : pick, apps: nil, color: color) {
             done()
         }
     }
