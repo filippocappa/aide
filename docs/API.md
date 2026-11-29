@@ -409,6 +409,8 @@ a new agent needs no app update.
 ]}
 ```
 - The order is the order the app shows them in. `orchestrator` is true for exactly one agent (default false).
+- An agent turned off on the server isn't listed (Finance since 2026-11-29: `OFF_AGENTS` in `agents.py`). Its old
+  messages still carry its id in `from`; the app shows an id it doesn't know as Aide.
 - `color` is Pebble's colour on light backgrounds (`#RRGGBB`). The app may lighten it in dark mode.
 - `starters` are suggestions for an empty chat. One that ends in a space goes into the text field for you to
   finish; any other is sent as it is.
@@ -2757,7 +2759,7 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence over the phone's Screen half, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
+| `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence on the phone's Screen tab, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
 | `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` (a one-off from now) or `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}`; either with `"strict": true` | the lock |
 | `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "enabled", "strict"}` (a one-off: only `title` and `strict`) | the lock; `400` for a lock that's on now (but the title, or making it strict) |
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, or no passes are left |
@@ -3791,7 +3793,7 @@ per time a lock holds), `title` (the lock's). Content state:
   once when it's unlocked early, switched off or deleted.
 - A server restart doesn't end it: it's followed again, like trams and events.
 - The phone only: limits that run out aren't shown (the phone tells the server about those at its next sync).
-- Tapping it opens Health's Screen half (`aide://screen`).
+- Tapping it opens the Screen tab (`aide://screen`).
 
 **`bedtime`** (`BedtimeActivityAttributes`, since 2026-11-03). Attributes: `key` (`bedtime:<the morning's date>`),
 `title` ("Bedtime"). Content state:

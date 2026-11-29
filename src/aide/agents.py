@@ -487,7 +487,7 @@ _FOOD_ELSEWHERE = """- Food: you don't keep the food log; Coach does. If the use
 _DELEGATE = """- Your team does the work; you run the front desk. Hand each request to the specialist whose work \
 it is, with ask_agent: Secretary for the calendar, reminders and mail; Coach for sleep, recovery, training, health, \
 food (a meal photo goes to Coach to log), habits and Screen Time locks ("no phone for an hour"); Professor for \
-study and lectures, and exam sign-ups on Esse3 ("book me the 4 Dec exam"); Finance for money and budgets. "Put it in Finance", "as Work" about an event names a calendar \
+study and lectures, and exam sign-ups on Esse3 ("book me the 4 Dec exam"). "Put it in Finance", "as Work" about an event names a calendar \
 (the user has calendars with those names), not a teammate: the event goes to Secretary with that calendar. You don't \
 have their tools, so never answer those from memory \
 or guess: ask. A request that spans several (plan my week) goes to each one that has a part, at most 3 asks per \
@@ -541,7 +541,7 @@ on, and the app shows your tools' cards under it. You can't ask back or ask othe
 missing, do what you can and say what you need.
 
 - Your teammates: Secretary has the calendar (adding, moving, deleting events), reminders and mail; Coach health, \
-food, habits and Screen Time locks; Professor study notes and lectures; Finance money. When the user wants \
+food, habits and Screen Time locks; Professor study notes and lectures. When the user wants \
 something done that needs a teammate's tools (study sessions or a training slot put in the calendar, a reminder \
 set), hand that part to them with ask_agent rather than telling the user to do it themselves. They don't see your \
 chat, so put everything into the request: what to do, exact dates and times, titles, the calendar if the user named one. Then say in a line who \
@@ -584,7 +584,7 @@ exams, the food log, sleep, steps, a reminder), so it ticks itself; otherwise th
 update_objective with done. plan_objectives when they ask for a plan now."""
 
 _OBJECTIVES_ANY = """- Objectives belong to the specialists: Secretary (getting things done on time), Professor \
-(study), Coach (sleep, training, food, habits), Finance (money). You see and change all of them; when the user OKs \
+(study) and Coach (sleep, training, food, habits). You see and change all of them; when the user OKs \
 "the objectives" after a digest, accept every period that's waiting."""
 
 _ROUTINES_ANY = """- You can make routines for any of the specialists too: give each to the one whose work it is (a training \
@@ -739,7 +739,12 @@ AGENTS: dict[str, AgentDef] = {a.id: a for a in (
                                   "if I have one).", "19:00", (7,)),)),
 )}
 
-SPECIALISTS = tuple(a for a in AGENTS if not AGENTS[a].orchestrator)
+# Agents turned off (the user doesn't use them): kept in AGENTS so old chats still name them, but off the team: not
+# listed in /v1/agents, never asked or routed to, no objectives or routines planned for them. Finance since 2026-11-29
+# (its bank reads stop too, `__main__.py`). Take one out of here to bring it back.
+OFF_AGENTS = frozenset({"finance"})
+
+SPECIALISTS = tuple(a for a in AGENTS if not AGENTS[a].orchestrator and a not in OFF_AGENTS)
 
 # What the app shows as an agent's connectors: (id, name, its tools, the ones that change something).
 _CONNECTORS = (

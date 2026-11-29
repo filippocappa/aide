@@ -469,7 +469,7 @@ def test_the_starting_watches_are_set_up_once(env):
     assert len(client.get("/v1/routines", headers=AUTH).json()["routines"]) == 4
     ideas = {a["id"]: a["routine_ideas"] for a in client.get("/v1/agents", headers=AUTH).json()["agents"]}
     assert [i["title"] for i in ideas["secretary"] if i["watch"]] == ["Mail that needs you", "Tomorrow"]
-    assert not any(i["watch"] for i in ideas["finance"])
+    assert not any(i["watch"] for i in ideas["professor"]) and "finance" not in ideas  # Finance is off
 
 
 def test_watch_round_trips_and_old_routines_are_not_watches(env):

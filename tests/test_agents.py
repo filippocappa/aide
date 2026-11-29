@@ -110,8 +110,8 @@ def new_chat(client, agent_id):
 def test_agents_endpoint_matches_the_contract(env):
     client, _, _ = env()
     agents = client.get("/v1/agents", headers=AUTH).json()["agents"]
-    assert [a["id"] for a in agents] == ["aide", "secretary", "professor", "coach", "finance"]
-    assert [a["orchestrator"] for a in agents] == [True, False, False, False, False]
+    assert [a["id"] for a in agents] == ["aide", "secretary", "professor", "coach"]  # Finance is off (OFF_AGENTS)
+    assert [a["orchestrator"] for a in agents] == [True, False, False, False]
     coach = {k: v for k, v in agents[3].items() if k not in ("prompt", "tools", "connectors")}
     assert {**coach, "routine_ideas": coach["routine_ideas"][:1]} == {
         "id": "coach", "name": "Coach", "role": "Sleep, training, food and habits", "color": "#23A26D",
@@ -124,8 +124,7 @@ def test_agents_endpoint_matches_the_contract(env):
         ("Plan my week", "20:00", [7], False), ("Mail sweep", "09:00", [1, 2, 3, 4, 5], False),
         ("Mail that needs you", "11:00", [1, 2, 3, 4, 5], True), ("Tomorrow", "18:30", [1, 2, 3, 4, 7], True),
         ("Review what I studied", "17:00", [7], False), ("Weekly recap", "18:00", [7], False),
-        ("Recovery check", "09:00", [], True), ("Habits tonight", "20:30", [], True), ("Weigh-in", "08:30", [1], True),
-        ("Week's spending", "19:00", [7], False)]
+        ("Recovery check", "09:00", [], True), ("Habits tonight", "20:30", [], True), ("Weigh-in", "08:30", [1], True)]
     assert all(a["color"].startswith("#") and len(a["color"]) == 7 for a in agents)
     assert client.get("/v1/agents").status_code == 401
 
@@ -361,10 +360,10 @@ def test_an_asked_coach_reads_what_the_photo_reader_saw(env, tmp_path):
 
 
 def test_at_most_three_asks_per_turn(env):
-    ask = ("ask_agent", {"agent": "finance", "request": "?"})
+    ask = ("ask_agent", {"agent": "coach", "request": "?"})
     client, agent, _ = env([calls(ask, ask, ask, ask), done("a"), done("b"), done("c"), done("Done.")])
-    body = client.post("/v1/chat", json={"text": "money?"}, headers=AUTH).json()
-    assert body["consulted"] == ["finance"] * 3
+    body = client.post("/v1/chat", json={"text": "sleep?"}, headers=AUTH).json()
+    assert body["consulted"] == ["coach"] * 3
     results = agent.client.requests[-1]["messages"][-1]["content"]
     assert [r["is_error"] for r in results] == [False, False, False, True]
     assert "already asked 3 times" in results[3]["content"]
@@ -373,7 +372,7 @@ def test_at_most_three_asks_per_turn(env):
 def test_an_asked_specialist_cannot_ask_others(env):
     client, agent, _ = env([
         calls(("ask_agent", {"agent": "coach", "request": "?"})),
-        calls(("ask_agent", {"agent": "finance", "request": "?"})),  # Coach tries to ask
+        calls(("ask_agent", {"agent": "secretary", "request": "?"})),  # Coach tries to ask
         done("I'll answer myself."),
         done("Coach says so."),
     ])
@@ -401,7 +400,7 @@ def test_a_specialist_hands_a_teammate_what_needs_their_tools(env):
     professor, secretary = agent.client.requests[:2]
     assert "ask_agent" in tool_names(professor) and "create_event" not in tool_names(professor)
     enum = next(t for t in professor["tools"] if t["name"] == "ask_agent")["input_schema"]["properties"]["agent"]["enum"]
-    assert enum == ["secretary", "coach", "finance"]  # not itself, not Aide
+    assert enum == ["secretary", "coach"]  # not itself, not Aide, not Finance (off)
     assert secretary["system"][0]["text"] == AGENTS["secretary"].prompt and "ask_agent" not in tool_names(secretary)
     assert "[Asked by Professor] Add 'Business law study'" in str(secretary["messages"][0])
 
@@ -420,7 +419,7 @@ def team_lines(team):
 def test_team_messages_are_in_chat_history_and_the_team_chat(env):
     client, agent, _ = env([ask("coach", "Gym tonight? Slept 6h."), done("Easy session is fine."),
                             done("Coach says go easy."), done("Gym chat"),
-                            ask("finance", "Budget for a bike?"), done("Save 50 a month."), done("Finance says 50.")])
+                            ask("professor", "Budget for a bike?"), done("Save 50 a month."), done("Professor says 50.")])
     cid = new_chat(client, "aide")
     body = client.post("/v1/chat", json={"text": "gym tonight?", "conversation_id": cid}, headers=AUTH).json()
     expected = [("aide", "coach", "Gym tonight? Slept 6h."), ("coach", "aide", "Easy session is fine.")]
@@ -433,7 +432,7 @@ def test_team_messages_are_in_chat_history_and_the_team_chat(env):
 
     team = client.get("/v1/team", headers=AUTH).json()["messages"]
     assert [(t["from"], t["conversation_id"]) for t in team] == [("aide", cid), ("coach", cid),
-                                                                ("aide", "main"), ("finance", "main")]
+                                                                ("aide", "main"), ("professor", "main")]
     assert [t["text"] for t in client.get("/v1/team?limit=2", headers=AUTH).json()["messages"]] == [
         "Budget for a bike?", "Save 50 a month."]  # the latest, oldest first
 

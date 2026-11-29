@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from .. import activity, usage
 from ..agent import CONVERSATION, PENDING_TTL, SCANNED, TEAM, Agent, Turn, UnknownConversation
-from ..agents import AGENTS, ORCHESTRATOR, check_agent, connectors, mentions
+from ..agents import AGENTS, OFF_AGENTS, ORCHESTRATOR, check_agent, connectors, mentions
 from ..db import Database, utcnow
 from ..decide import Decider
 from ..feedback import FeedbackStore
@@ -1360,6 +1360,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     async def agents():
         out = []
         for a in AGENTS.values():
+            if a.id in OFF_AGENTS:
+                continue
             tools = [t.name for t in agent.registries[a.id]]
             out.append({**a.as_json(), "prompt": a.prompt, "tools": tools, "connectors": connectors(tools)})
         return {"agents": out}

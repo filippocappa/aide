@@ -172,9 +172,10 @@ struct ContentView: View {
     /// Things waiting for your OK, on the Team tab's badge.
     @State private var waiting = 0
 
-    /// Settings isn't a tab: the gear in Team's corner opens it as a sheet (`env.showSettings`). Screen is Health's
-    /// third half.
-    enum Tab { case chat, study, health, money }
+    /// Team, Study, Health (Body and Food), Screen and Settings (2026-11-29: Screen was Health's third half, Settings a
+    /// sheet from a gear in Team's corner). `env.showSettings` still asks for Settings: it switches to the tab. Money
+    /// is off (the user doesn't use it; `MoneyView` and its routes are kept, the tab isn't shown).
+    enum Tab { case chat, study, health, screen, settings, money }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -188,28 +189,34 @@ struct ContentView: View {
             HealthView()
                 .tabItem { Label("Health", systemImage: "heart.text.square") }
                 .tag(Tab.health)
-            MoneyView()
-                .tabItem { Label("Money", systemImage: "eurosign.circle") }
-                .tag(Tab.money)
+            ScreenTab()
+                .tabItem { Label("Screen", systemImage: "hourglass") }
+                .tag(Tab.screen)
+            SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(Tab.settings)
+        }
+        // Settings asked for (a link, Siri, onboarding): its tab.
+        .onChange(of: env.showSettings) { _, show in
+            if show { tab = .settings; env.showSettings = false }
         }
         .onAppear {
-            // Not set up yet: Settings first, and it stays until it is.
-            if !settings.isConfigured { env.showSettings = true }
+            // Not set up yet: Settings first.
+            if !settings.isConfigured { tab = .settings }
             #if DEBUG
             // Simulator screenshots: `-previewTab today`, `health`, `food`, `screen`, `study`, `money` or `settings`
             // (Team otherwise).
             if settings.isPreview, let name = UserDefaults.standard.string(forKey: "previewTab") {
                 tab = switch name {
-                case "health", "food", "screen": .health
+                case "health", "food": .health
+                case "screen": .screen
                 case "study": .study
-                case "money": .money
+                case "settings": .settings
                 default: .chat
                 }
                 if name == "today" { env.showToday = true }
-                if name == "settings" { env.showSettings = true }
                 switch name {
                 case "food": healthHalf = .food
-                case "screen": healthHalf = .screen
                 case "health": healthHalf = .body
                 default: break
                 }
@@ -224,15 +231,14 @@ struct ContentView: View {
         .onReceive(push.$route.compactMap { $0 }) { route in
             push.route = nil
             guard settings.isConfigured else { return }
-            env.showSettings = false // what the route opens is under the sheet
             let onToday: Bool
             switch route {
             case .today, .digest, .note, .objectives: tab = .chat; onToday = true
             case .health: tab = .health; healthHalf = .body; env.showToday = false; return
             case .food: tab = .health; healthHalf = .food; env.showToday = false; return
             case .meal(let way): tab = .health; healthHalf = .food; env.showToday = false; env.mealLog = way; return
-            case .screen: tab = .health; healthHalf = .screen; env.showToday = false; return
-            case .money(let payment): tab = .money; env.showToday = false; env.openPayment = payment; return
+            case .screen: tab = .screen; env.showToday = false; return
+            case .money: tab = .chat; env.showToday = false; return // Money is off
             case .study(let link): tab = .study; env.showToday = false; env.studyLink = link; return
             case .record:
                 tab = .study; env.showToday = false
@@ -245,7 +251,7 @@ struct ContentView: View {
                         try? await Task.sleep(for: .milliseconds(450)) // let Today slide away first
                     }
                     env.settingsPage = page
-                    env.showSettings = true
+                    tab = .settings
                 }
                 return
             case .chats: tab = .chat; env.showToday = false; return
@@ -261,9 +267,6 @@ struct ContentView: View {
                 }
                 await env.open(route)
             }
-        }
-        .sheet(isPresented: $env.showSettings) {
-            SettingsView().interactiveDismissDisabled(!settings.isConfigured)
         }
         .sheet(isPresented: $env.showMoodle) {
             NavigationStack {

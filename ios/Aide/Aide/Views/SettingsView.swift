@@ -51,7 +51,7 @@ struct SettingsView: View {
                     row("Screen Time", "hourglass", .indigo, value: screenTimeValue, off: !screenTime.isAuthorized) {
                         ScreenTimeView()
                     }
-                    row("Payments", "creditcard.fill", Color(red: 0.72, green: 0.57, blue: 0.11)) { PaymentSetupView() }
+                    // Payments: off with Money (2026-11-29); its page still opens from aide://settings/payments.
                 }
                 #else
                 Section {
@@ -110,14 +110,6 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.grouped)
             .navigationTitle("Settings")
-            #if os(iOS)
-            // A sheet on the phone (the gear in Team's corner); it can't close until Aide is set up.
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { env.showSettings = false }.disabled(!settings.isConfigured)
-                }
-            }
-            #endif
             .task(id: settings.serverURL + settings.token) {
                 if connection.state != .unset { try? await Task.sleep(for: .milliseconds(700)) } // typing
                 guard !Task.isCancelled else { return }

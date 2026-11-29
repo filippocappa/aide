@@ -13,6 +13,7 @@ import uvicorn
 from . import usage
 from .agenda import Agenda, WatchedCalendar
 from .agent import CONVERSATION, TEAM, Agent, calling_agent
+from .agents import OFF_AGENTS
 from .browser import Browser
 from .browsing import ChatBrowsing, browsing_tools
 from .channels.api import create_app
@@ -531,7 +532,7 @@ def main() -> None:
             *([browsing.run()] if browsing else []),
             videos.run(),
             lessons.run(),
-            *([banks.run()] if banks.enabled else []),
+            *([banks.run()] if banks.enabled and "finance" not in OFF_AGENTS else []),
         ]
         if settings.api_token:
             transcriber = (Transcriber(settings.openrouter_api_key, settings.transcribe_model)

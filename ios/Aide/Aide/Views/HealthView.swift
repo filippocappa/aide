@@ -1,14 +1,13 @@
 import SwiftUI
 
-/// The Health tab's parts, Body, Food and Screen (iPhone only), on the switch at the top; the tab opens on the one
-/// used last. All three are Coach's.
+/// The Health tab's parts, Body and Food, on the switch at the top; the tab opens on the one used last. Both are
+/// Coach's. `screen` is only what an older version stored (Screen has its own tab since 2026-11-29): it shows Body.
 enum HealthHalf: String { case body, food, screen }
 
 /// The Health tab, for a day (today, or an earlier one from the arrows), in halves; Body and Food share the day. Body:
 /// Strain, Recovery and Sleep as rings (docs/API.md, "Scores"; each opens its page) with the day in a sentence, last
 /// night's numbers against your usual range, the day's heart rate and workouts, activity and weight. Food: the food
-/// page (`FoodPage`). Screen: where the phone's time went (`ScreenView`, its own day, week or month), with Lock now
-/// in the corner instead of the camera. The camera in the corner logs a meal from Body or Food. On the Mac, Body only
+/// page (`FoodPage`). The camera in the corner logs a meal from Body or Food. On the Mac, Body only
 /// (Food and Screen are their own sections there). Habits are on Today.
 struct HealthView: View {
     @EnvironmentObject private var env: AppEnvironment
@@ -28,8 +27,6 @@ struct HealthView: View {
     @State private var weight: WeightList?
     @State private var showWeight = false
     @State private var loggingWeight = false
-    /// The Screen half's Locks and limits, also opened from Lock now in the corner.
-    @State private var showLocks = false
 
     @State private var day = Calendar.current.startOfDay(for: Date())
     /// Shared with `ContentView`, which turns it to Food for `aide://food` and the meal buttons.
@@ -66,23 +63,12 @@ struct HealthView: View {
         NavigationStack {
             Group {
                 #if os(iOS)
-                ZStack {
-                    // Screen stays loaded under the other halves once Health opens, so its report (slow: iOS reads
-                    // the usage hour by hour) is already drawn when you switch to it.
-                    let onScreen = half == .screen
-                    ScreenView(showLocks: $showLocks)
-                        .opacity(onScreen ? 1 : 0)
-                        .allowsHitTesting(onScreen)
-                        .accessibilityHidden(!onScreen)
-                    switch half {
-                    case .food:
-                        FoodPage(day: $day)
-                            .pageGlow(coach.tint, reach: 700)
-                    case .body:
-                        bodyPage
-                    case .screen:
-                        EmptyView()
-                    }
+                switch half {
+                case .food:
+                    FoodPage(day: $day)
+                        .pageGlow(coach.tint, reach: 700)
+                case .body, .screen:
+                    bodyPage
                 }
                 #else
                 bodyPage
@@ -101,21 +87,16 @@ struct HealthView: View {
     }
 
     #if os(iOS)
-    /// The title with the camera on its line (it logs a meal from Body or Food; Lock now on Screen), and the
-    /// Body · Food · Screen switch.
+    /// The title with the camera on its line (it logs a meal), and the Body · Food switch.
     private var tabHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             TopBlock("Health") { EmptyView() } trailing: {
-                if half == .screen {
-                    ScreenLockMenu { showLocks = true }
-                } else {
-                    cameraButton
-                }
+                cameraButton
             }
-            Picker("Show", selection: Binding(get: { half }, set: { h in withAnimation(.snappy) { half = h } })) {
+            Picker("Show", selection: Binding(get: { half == .food ? .food : .body },
+                                              set: { h in withAnimation(.snappy) { half = h } })) {
                 Text("Body").tag(HealthHalf.body)
                 Text("Food").tag(HealthHalf.food)
-                Text("Screen").tag(HealthHalf.screen)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 4)

@@ -37,8 +37,6 @@ struct ChatsView: View {
                     } else {
                         TopBlock("Your team") {
                             Text("Add your server token in Settings to start.").foregroundStyle(.secondary)
-                        } trailing: {
-                            SettingsButton()
                         }
                     }
                     AideCard(agent: chat.orchestrator, latest: chat.chats(with: chat.orchestrator).first,
@@ -748,7 +746,7 @@ private struct Greeting: View {
                 .padding(.horizontal, -20)
                 .padding(.top, 2)
             } trailing: {
-                SettingsButton()
+                EmptyView()
             }
         }
         .task { await load() }
@@ -824,19 +822,6 @@ private struct Greeting: View {
         habits = (try? await env.api.habits()) ?? habits
         if let a = await approvals { waiting = a.waiting }
         await latest
-    }
-}
-
-/// Settings' gear in the Team tab's corner (a sheet over the tabs). The Mac has Settings in its sidebar.
-private struct SettingsButton: View {
-    @EnvironmentObject private var env: AppEnvironment
-
-    var body: some View {
-        #if os(iOS)
-        Button { env.showSettings = true } label: { CornerIcon(systemImage: "gearshape") }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-        #endif
     }
 }
 

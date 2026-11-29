@@ -2,10 +2,11 @@ import DeviceActivity
 import FamilyControls
 import SwiftUI
 
-/// Health's Screen half: where the phone's time went, for a day, a week or a month. The total is every app's time
-/// added up, so it's the same as the list under it (Apple's own total isn't). The page under the date is drawn by the
+/// The Screen tab's page (`ScreenTab`; Health's third half until 2026-11-29): where the phone's time went, for a day,
+/// a week or a month. The total is every app's time added up, so it's the same as the list under it (Apple's own total
+/// isn't). The page under the date is drawn by the
 /// UsageReport extension (`UsageReportView`), the only place iOS shows which apps were used; this keeps the switch,
-/// the date and Locks and limits. Health's title bar holds it, with Lock now (`ScreenLockMenu`) in its corner.
+/// the date and Locks and limits. The tab's title bar holds it, with Lock now (`ScreenLockMenu`) in its corner.
 /// iPhone only.
 struct ScreenView: View {
     @EnvironmentObject private var settings: AppSettings
@@ -306,12 +307,12 @@ private struct UsageSkeleton: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         // Only the space under the header: taller, the page (which doesn't scroll) grew past the screen and pushed
-        // Health's title up under the status bar.
+        // the tab's title up under the status bar.
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .clipped()
         .opacity(dim ? 0.5 : 1)
         // A few breaths each time the page changes, then still: it sits under the report once that's drawn (and
-        // under Body and Food, where Screen stays loaded), and a pulse that never ends redraws every frame there.
+        // when another tab is in front), and a pulse that never ends redraws every frame there.
         .task(id: page) {
             for _ in 0..<4 {
                 withAnimation(.easeInOut(duration: 0.9)) { dim = true }
@@ -332,8 +333,24 @@ private struct UsageSkeleton: View {
     }
 }
 
-/// Lock now, in Health's corner while the Screen half is shown: a length, or a strict one; while a lock holds, when
-/// it ends.
+/// The Screen tab: the title with Lock now in its corner, over the page.
+struct ScreenTab: View {
+    /// Locks and limits, from the page's row or the corner's menu.
+    @State private var showLocks = false
+
+    var body: some View {
+        NavigationStack {
+            ScreenView(showLocks: $showLocks)
+                .topBar {
+                    TopBlock("Screen") { EmptyView() } trailing: { ScreenLockMenu { showLocks = true } }
+                        .padding(.horizontal, 16)
+                }
+                .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+/// Lock now, in the Screen tab's corner: a length, or a strict one; while a lock holds, when it ends.
 struct ScreenLockMenu: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let openLocks: () -> Void

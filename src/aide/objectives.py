@@ -587,7 +587,7 @@ def _hours(h: float) -> str:
 
 PLAN_PROMPT = """You plan objectives for one person, on behalf of their specialists, each in their own area: \
 Secretary (calendar, reminders, mail: getting things done on time), Professor (study: exams, courses, notes, \
-practice exams), Coach (sleep, training, food, habits) and Finance (money and budgets). You get what the server \
+practice exams) and Coach (sleep, training, food, habits). You get what the server \
 knows, then propose objectives for one period: a day, a week or a month.
 
 What makes a good objective:

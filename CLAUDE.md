@@ -335,7 +335,7 @@ xcodebuild -scheme AideMac -destination 'platform=macOS' build    # the Mac app
 Built on both sides and in use unless it says otherwise. Each area's contract is its section in `docs/API.md`; how it
 came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.md) and the closed issues.
 
-- **Chat and the team:** Aide and the specialists (Secretary, Professor, Coach, Finance), each with its chats, tools,
+- **Chat and the team:** Aide and the specialists (Secretary, Professor, Coach; Finance is off), each with its chats, tools,
   memory and Pebble colour; `ask_agent`, the Team chat with @mentions, the router (#59), queued messages (#69),
   streamed replies, photos, cards under replies (`attachments`, `open` links into the app), the confirm queue,
   Activity and approvals (#12). Chats readable offline (#79, `Support/ChatCache.swift`: the server's JSON kept per
@@ -349,7 +349,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
   off); each specialist's objectives as plans that start by themselves; routines and watches (#13); weather (#51).
 - **Health:** Apple Health uploads and the scores, a page per metric, weight, bedtime (#53), habits (limit habits,
-  some counted from Health); the Health tab is Body · Food · Screen.
+  some counted from Health); the phone's tabs are Team · Study · Health (Body · Food) · Screen · Settings (2026-11-29).
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
 - **Screen Time:** locks (strict ones end early only with a pass), daily limits, the usage report; the Mac holds the
   same locks and limits itself, apps and websites (#30). Nudges while still at a device (#84): firmer ones toward
@@ -361,7 +361,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 - **Errands:** Aide's Chrome on cappa for shops and bookings (#22), the live view, price watches and timed drops
   (#57), release trackers, the bot-check fixes (#76).
 - **Getting around:** GTT trams (alerts, Live Activities, following the ride), leave-now for events, Maps, web search.
-- **Money:** Apple Pay taps through a Shortcut, categories, budget, subscriptions, bank accounts (#31).
+- **Money:** Apple Pay taps through a Shortcut, categories, budget, subscriptions, bank accounts (#31). **Off since
+  2026-11-29** (the user doesn't use it): the code stays; `OFF_AGENTS` in `agents.py` takes Finance off the team (not
+  in `/v1/agents`, never asked or routed to, no objectives), the bank reads stop, and the phone has no Money tab.
+  Take it out of `OFF_AGENTS` and put the tab back to bring it back.
 - **Voice:** voice chat and live calls on cappa's own voice (#34); the faster answers (#71) are live, not yet tried on
   a call.
 - **On the phone:** push, Live Activities (trams, the next event, agents at work, locks, focus, bedtime), widgets,
