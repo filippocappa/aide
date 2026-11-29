@@ -255,8 +255,11 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   start or end; the menu bar panel's glance says "Locked until 07:00". Step 2 (2026-11-01): the Mac app is no longer sandboxed
   (it quits other apps, an Apple Event). What a lock covers is the Mac's own, "only these" apps by bundle ID, kept on
   this Mac (`MacLockApps`). `Mac/MacShield.swift` quits a covered app when it opens or comes forward (hides it if it
-  won't quit) and Pebble pops up asleep over its Dock icon with Open anyway. Settings → This Mac → Screen Time
-  (`Mac/MacScreenTimeView.swift`): Lock now, the usual apps, weekly locks with their own apps. Debug builds:
+  won't quit) and Pebble pops up asleep over its Dock icon with Open anyway. The Locks page
+  (`Mac/MacScreenTimeView.swift`, its pieces in `Mac/MacLockParts.swift`; 2026-11-29), tabs Schedule · Limits · Lists ·
+  Browsers: the week with every lock painted (drag to draw a new one, a suggested name like "Mornings"), a card per lock,
+  each lock's editor its name, the week, a list to close (chips) and Strict; Lock now is a popover (a list, how long,
+  strict). The old "usual apps" (`MacLockApps.usual`) show as the list Distractions: Lock now's and Coach's. Debug builds:
   `-shieldTest 2` adds a local 2-minute lock.
   Aide Guard (#85, 2026-11-23, `Mac/MacGuard.swift`, `Guard/`): a quit Aide left Bedtime unenforced, so the shield,
   Pebble's nudge and `MacUsage`'s counting run in a helper, `AideGuard.app` in Aide.app's `Contents/Library/LoginItems`,
@@ -272,8 +275,8 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   Daily limits on the Mac (2026-11-01): the phone's limits, each with its own Mac apps (`MacLockApps.perLimit`),
   counted from this Mac's own time (`Mac/MacUsage.swift`) and held until midnight when used up (`MacHold` is a lock
   or a limit holding now, what the shield and the unlock sheet show); a hit goes to the server with `days: []`.
-- The Screen section (`Mac/MacScreenPage.swift`): the phone's Screen tab for this Mac, Day · Week · Month, Lock now and
-  a gear (Locks and limits, ⇧⌘,) in the corner, a line under the date only while a lock or limit holds, the report drawn by the phone's `Usage/UsageReportView.swift` (shared;
+- The Screen section (`Mac/MacScreenPage.swift`): the phone's Screen tab for this Mac, Day · Week · Month, Lock now (the
+  popover) and Locks (⇧⌘,) in the corner, a line under the date only while a lock or limit holds, the report drawn by the phone's `Usage/UsageReportView.swift` (shared;
   on the Mac app icons come from the bundle ID). `MacUsage` records it in Aide Guard (the app reads the files; it
   opens at login too, `Mac/MacLoginItem.swift`, Settings → This Mac): every 5 s one app gets the time, so it's never doubled: the app in
   front if touched in the last minute; else an app playing a video (it holds the display awake; `runningboardd` holds it
@@ -300,8 +303,8 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   fixed ID from the manifest's `key`), Safari through the `AideSafari` app extension (sandboxed, that one folder
   opened). A page it stopped makes Pebble say why on the Mac. No way around it: while any hold has websites, a
   browser without the extension beating (or kept out of private windows) and Firefox and the like are quit, with
-  Pebble saying why (not in the first hour after the folder first appears: time to set it up). Settings → This Mac →
-  Screen Time → Browser extension shows each browser and how to turn it on. The extension's test:
+  Pebble saying why (not in the first hour after the folder first appears: time to set it up). The Locks page's Browsers tab
+  shows each browser and how to turn it on. The extension's test:
   `node ios/Aide/ExtensionTests/background.test.js`.
 - Course folders (#73, `Mac/MacCourseFolders.swift`, Settings → This Mac → Course folders): each subfolder of the
   chosen folder is a course (guessed by name, or chosen); its PDFs go up once (`POST /v1/files?from=folder`, by SHA-256),

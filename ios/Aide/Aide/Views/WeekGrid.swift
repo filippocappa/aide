@@ -77,7 +77,7 @@ struct WeekGrid: View {
     private func lines(column: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(1...7, id: \.self) { day in dayHeader(day, column: column) }
-            ForEach(0...24, id: \.self) { hour in hourLine(hour) }
+            ForEach(0...24, id: \.self) { hour in hourLine(hour, width: 7 * column) }
             ForEach(0...7, id: \.self) { day in
                 Rectangle()
                     .fill(Theme.line)
@@ -97,11 +97,11 @@ struct WeekGrid: View {
     }
 
     @ViewBuilder
-    private func hourLine(_ hour: Int) -> some View {
+    private func hourLine(_ hour: Int, width: CGFloat) -> some View {
         let major = hour % 6 == 0
         Rectangle()
             .fill(Theme.line.opacity(major ? 1 : 0.5))
-            .frame(height: major ? 1 : 0.5)
+            .frame(width: width, height: major ? 1 : 0.5)
             .offset(x: gutter, y: y(hour * 60))
         if hour % 3 == 0 && hour < 24 {
             Text(String(format: "%02d", hour))

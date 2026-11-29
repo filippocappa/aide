@@ -410,7 +410,7 @@ final class ScreenTimeService: ObservableObject {
 
     func lockNow(minutes: Int, strict: Bool = false, list: Int? = nil) async {
         await change {
-            _ = try await self.api.createLock(NewLock(title: strict ? "Strict focus" : self.list(list)?.name ?? "Focus",
+            _ = try await self.api.createLock(NewLock(title: self.list(list)?.name ?? "Distractions",
                                                       minutes: minutes, strict: strict ? true : nil, list: list))
         }
     }

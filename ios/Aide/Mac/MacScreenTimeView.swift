@@ -1,24 +1,49 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// Settings → This Mac → Screen Time (#30): the phone's locks (docs/API.md, "Screen Time"), with what they cover on
-/// this Mac. Lock now (Strict switched on or off), the apps a lock usually covers, and the weekly locks, each with its
-/// own apps if it wants. A lock made here holds on the phone too, over the phone's own apps. While a strict lock is
-/// on, the page is locked: only an emergency pass is left, as on the phone.
+/// The Locks page (#30; Screen → Locks, and Settings → This Mac → Screen Time): the phone's locks (docs/API.md,
+/// "Screen Time"), with what they close on this Mac. Four tabs, so it's never one long form:
+/// - Schedule: the week with every lock painted on it (drag to draw a new one), then a card per lock.
+/// - Limits: daily limits and rations.
+/// - Lists: what a lock closes. Distractions (Lock now's and Coach's, kept on this Mac), the app lists (named on the
+///   server, shared with the phone), and what stays open in a focus round.
+/// - Browsers: the extension in each browser (`MacExtensionSection`).
+/// A lock made here holds on the phone too, over the phone's own apps. While a strict lock is on, the page is locked:
+/// only an emergency pass is left, as on the phone.
 struct MacScreenTimeView: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
-    @State private var minutes = 60
-    @State private var strict = false
+    @AppStorage("locksTab") private var tab = Tab.schedule
     @State private var unlocking: Unlocking?
     @State private var editing: Editing?
     @State private var editingLimit: EditingLimit?
     @State private var editingList: EditingList?
     @State private var editingRation: EditingRation?
+    @State private var lockingNow = false
 
+    enum Tab: String, CaseIterable {
+        case schedule, limits, lists, browsers
+
+        var title: String {
+            switch self {
+            case .schedule: "Schedule"
+            case .limits: "Limits"
+            case .lists: "Lists"
+            case .browsers: "Browsers"
+            }
+        }
+    }
+
+    /// A list to change: an app list (nil: a new one), Distractions, or what stays open in focus.
     struct EditingList: Identifiable {
-        let list: ScreenList?
-        var id: Int { list?.id ?? 0 }
+        enum Kind { case list(ScreenList?), distractions, focus }
+        let kind: Kind
+        var id: String {
+            switch kind {
+            case .list(let list): "list\(list?.id ?? 0)"
+            case .distractions: "distractions"
+            case .focus: "focus"
+            }
+        }
     }
 
     struct EditingRation: Identifiable {
@@ -49,25 +74,60 @@ struct MacScreenTimeView: View {
         var id: Int { lock?.id ?? 0 }
     }
 
+    private var weekly: [ScreenLock] { screenTime.locks.filter { !$0.once && $0.id >= 0 } }
+
     var body: some View {
-        List {
-            if let error = screenTime.lastError {
-                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TopBlock("Locks", overline: "This Mac and your phone") {
+                    if screenTime.strictOn == nil {
+                        Picker("Show", selection: Binding(get: { tab }, set: { t in withAnimation(.snappy) { tab = t } })) {
+                            ForEach(Tab.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                } trailing: {
+                    if screenTime.strictOn == nil {
+                        Button { lockingNow = true } label: {
+                            MacCornerCapsule(title: screenTime.current == nil ? "Lock now" : "Locked",
+                                             systemImage: screenTime.current == nil ? "lock" : "lock.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .popover(isPresented: $lockingNow, arrowEdge: .bottom) {
+                            MacLockNowPanel(endEarly: { unlocking = Unlocking(lock: $0, pass: false) }) {
+                                lockingNow = false
+                            }
+                        }
+                    }
+                }
+                if let error = screenTime.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
+                }
+                if let (lock, until) = screenTime.strictOn {
+                    strictPage(lock, until: until)
+                } else {
+                    switch tab {
+                    case .schedule: schedule
+                    case .limits: limitsTab
+                    case .lists: listsTab
+                    case .browsers: MacExtensionSection()
+                    }
+                }
             }
-            if let (lock, until) = screenTime.strictOn {
-                strictPage(lock, until: until)
-            } else {
-                page
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+            .pageColumn(1040)
         }
-        .navigationTitle("Screen Time")
+        .background(Theme.grouped)
+        .navigationTitle("Locks")
         .sheet(item: $unlocking) { item in MacUnlockSheet(hold: item.hold, pass: item.pass) }
         .sheet(item: $editingLimit) { item in
             NavigationStack {
                 MacLimitEditor(limit: item.limit, apps: item.limit.flatMap { screenTime.limitApps[$0.id] } ?? [])
             }
         }
-        .sheet(item: $editingList) { item in NavigationStack { MacListEditor(list: item.list) } }
+        .sheet(item: $editingList) { item in NavigationStack { MacListEditor(kind: item.kind) } }
         .sheet(item: $editingRation) { item in NavigationStack { MacRationEditor(ration: item.ration) } }
         .sheet(item: $editing) { item in
             NavigationStack {
@@ -78,35 +138,140 @@ struct MacScreenTimeView: View {
         .task { await screenTime.sync() }
     }
 
+    // MARK: Schedule
+
+    @ViewBuilder
+    private var schedule: some View {
+        if let (lock, until) = screenTime.current {
+            MacCard {
+                HStack(spacing: 12) {
+                    Image(systemName: "lock.fill").font(.title3).foregroundStyle(Theme.tint(for: lock.title))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(lock.title): locked until \(Self.time(until))").font(.headline)
+                        Text("Closes \(MacApp.names(screenTime.apps(for: lock)))")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("End early…") { unlocking = Unlocking(lock: lock, pass: false) }
+                }
+            }
+        }
+        MacCard {
+            WeekGrid(layers: weekly.filter(\.enabled).map(WeekGrid.Layer.init), hourHeight: 17,
+                     onDraw: { editing = Editing(lock: nil, windows: $0) },
+                     onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } })
+        }
+        MacCardsHeading(title: "Your locks",
+                        detail: "Each holds on your phone too. Coach can set them in chat: \"no Mac after 23:00\".")
+        MacCardGrid {
+            ForEach(weekly) { lock in
+                Button { editing = Editing(lock: lock) } label: { MacLockCard(lock: lock) }
+                    .buttonStyle(.plain)
+            }
+            MacNewCard(title: "New lock", minHeight: 132) { editing = Editing(lock: nil) }
+        }
+        let once = screenTime.locks.filter { $0.once && !$0.locked && $0.id >= 0 }
+        if !once.isEmpty {
+            MacCardsHeading(title: "Coming up")
+            MacCardGrid {
+                ForEach(once) { lock in MacLockCard(lock: lock) }
+            }
+        }
+    }
+
+    // MARK: Limits
+
+    @ViewBuilder
+    private var limitsTab: some View {
+        MacCardsHeading(title: "Daily limits",
+                        detail: "So many minutes a day, then closed until midnight. Each device counts its own time.")
+        MacCardGrid {
+            ForEach(screenTime.limits) { limit in
+                Button { editingLimit = EditingLimit(limit: limit) } label: {
+                    MacLimitRow(limit: limit) { unlocking = Unlocking(limit: limit, pass: limit.strict) }
+                        .macTappableCard(minHeight: 112)
+                }
+                .buttonStyle(.plain)
+            }
+            MacNewCard(title: "New limit", minHeight: 112) { editingLimit = EditingLimit(limit: nil) }
+        }
+        MacCardsHeading(title: "Rations",
+                        detail: "Closed but for so many opens a day, shared with the phone. Pebble offers one when you try.")
+        MacCardGrid {
+            ForEach(screenTime.rations) { ration in
+                Button { editingRation = EditingRation(ration: ration) } label: {
+                    MacRationRow(ration: ration).macTappableCard(minHeight: 112)
+                }
+                .buttonStyle(.plain)
+            }
+            MacNewCard(title: "New ration", minHeight: 112) { editingRation = EditingRation(ration: nil) }
+        }
+    }
+
+    // MARK: Lists
+
+    @ViewBuilder
+    private var listsTab: some View {
+        MacCardsHeading(title: "What a lock closes",
+                        detail: "Pick one of these in a lock, a limit or a ration. Websites close as a tab, apps quit.")
+        MacCardGrid {
+            Button { editingList = EditingList(kind: .distractions) } label: {
+                MacListCard(name: "Distractions", apps: screenTime.usualApps,
+                            note: "Lock now's, and the locks Coach sets")
+            }
+            .buttonStyle(.plain)
+            ForEach(screenTime.lists) { list in
+                Button { editingList = EditingList(kind: .list(list)) } label: {
+                    MacListCard(name: list.name, apps: Set(list.mac), note: usedBy(list))
+                }
+                .buttonStyle(.plain)
+            }
+            MacNewCard(title: "New list", minHeight: 112) { editingList = EditingList(kind: .list(nil)) }
+        }
+        MacCardsHeading(title: "Focus sessions",
+                        detail: "A focus round closes every other app; breaks open them again. Start one from a course in Study.")
+        MacCardGrid {
+            Button { editingList = EditingList(kind: .focus) } label: {
+                MacListCard(name: "Open during focus", apps: screenTime.focusApps, note: "Aide stays open too")
+            }
+            .buttonStyle(.plain)
+        }
+        let filter = screenTime.list(screenTime.focusFilterList)?.name
+        Text("Work Focus: System Settings → Focus → Work → Add Filter → Aide, and choose a list"
+             + (filter.map { " (now: \($0))." } ?? "."))
+            .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+    }
+
+    /// "Used by Nights and Social".
+    private func usedBy(_ list: ScreenList) -> String? {
+        let names = screenTime.locks.filter { $0.list == list.id && !$0.once }.map(\.title)
+            + screenTime.limits.filter { $0.list == list.id }.map(\.title)
+            + screenTime.rations.filter { $0.list == list.id }.map(\.title)
+        return names.isEmpty ? nil : "Used by " + names.formatted(.list(type: .and))
+    }
+
     // MARK: A strict lock is on
 
     @ViewBuilder
     private func strictPage(_ lock: ScreenLock, until: Date) -> some View {
-        Section {
+        MacCard {
             VStack(spacing: 10) {
                 LivePebble(mood: "sleeping", size: 72).foregroundStyle(Theme.accent)
                 Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
                 Text("\(lock.title) is strict: nothing here changes until it's over.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                let left = screenTime.passes?.left
+                Button("Use an emergency pass…") { unlocking = Unlocking(lock: lock, pass: true) }
+                    .disabled(left == 0)
+                    .padding(.top, 6)
+                Text(passesText(left)).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         }
-        let left = screenTime.passes?.left
-        Section {
-            Button {
-                unlocking = Unlocking(lock: lock, pass: true)
-            } label: {
-                Label("Use an emergency pass", systemImage: "cross.case")
-            }
-            .disabled(left == 0)
-        } header: {
-            Text("Emergency")
-        } footer: {
-            Text(passesText(left))
-        }
         if let used = screenTime.passes?.used, !used.isEmpty {
-            Section("Used this month") {
+            MacCardsHeading(title: "Passes used this month")
+            MacCard {
                 ForEach(used, id: \.self) { pass in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pass.reason)
@@ -123,133 +288,7 @@ struct MacScreenTimeView: View {
         let renews = (try? Date(passes.renews, strategy: .iso8601.year().month().day()))
             .map { $0.formatted(.dateTime.day().month(.abbreviated)) } ?? passes.renews
         if left == 0 { return "No passes left this month: they come back on \(renews)." }
-        return "\(left) of \(passes.month) left this month (they come back on \(renews)). A pass ends this lock now; "
-            + "Coach sees why."
-    }
-
-    // MARK: The page
-
-    @ViewBuilder
-    private var page: some View {
-        Section {
-            if let (lock, until) = screenTime.current {
-                LabeledContent {
-                    Button("End early…") { unlocking = Unlocking(lock: lock, pass: false) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Locked until \(Self.time(until))")
-                        Text(lock.title).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-            } else {
-                Picker("For", selection: $minutes) {
-                    ForEach([15, 30, 60, 120, 240], id: \.self) { Text(Self.length($0)).tag($0) }
-                }
-                Toggle("Strict", isOn: $strict)
-                Button {
-                    Task { await screenTime.lockNow(minutes: minutes, strict: strict) }
-                } label: {
-                    Label(strict ? "Lock now, strict" : "Lock now", systemImage: strict ? "lock.shield" : "lock")
-                }
-                .disabled(screenTime.usualApps.isEmpty)
-                ForEach(screenTime.lists.filter { !$0.mac.isEmpty }) { list in
-                    Button {
-                        Task { await screenTime.lockNow(minutes: minutes, strict: strict, list: list.id) }
-                    } label: {
-                        Label("Lock \(list.name) now", systemImage: "square.stack")
-                    }
-                }
-            }
-        } header: {
-            Text("Now")
-        } footer: {
-            if screenTime.current == nil {
-                Text(strict ? "Strict: no Open anyway. It ends early only with an emergency pass "
-                                + "(\(screenTime.passes?.month ?? 3) a month), and this page is locked until it's over."
-                            : "Locks the usual apps below, on the phone too (its own apps there). Open anyway takes a "
-                                + "reason and a 10 s wait.")
-            }
-        }
-        Section {
-            AppList(apps: screenTime.usualApps, locked: screenTime.usualInUse) { screenTime.setUsualApps($0) }
-        } header: {
-            Text("Usually locked")
-        } footer: {
-            Text(screenTime.usualInUse ? "A lock that uses these is on now: change them once it's over."
-                 : "For Lock now and the locks Coach sets. Only these are closed, and a website's tab in Safari, "
-                    + "Chrome, Arc, Brave or Edge; everything else stays open. Finder, System Settings and Aide never are.")
-        }
-        Section {
-            AppList(apps: screenTime.focusApps, locked: screenTime.focusInUse, sites: false) { screenTime.setFocusApps($0) }
-        } header: {
-            Text("Open during focus")
-        } footer: {
-            Text(screenTime.focusInUse ? "A focus round is on now: change these once it's over."
-                 : "A focus session's rounds close every other app on this Mac (Aide stays open, for the Study page); "
-                    + "breaks open them again. Start one from a course in Study.")
-        }
-        Section {
-            let weekly = screenTime.locks.filter { !$0.once && $0.id >= 0 }
-            WeekGrid(layers: weekly.filter(\.enabled).map(WeekGrid.Layer.init), hourHeight: 13,
-                     onDraw: { editing = Editing(lock: nil, windows: $0) },
-                     onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } })
-                .padding(.vertical, 4)
-            ForEach(weekly) { lock in
-                Button { editing = Editing(lock: lock) } label: { MacLockRow(lock: lock) }
-                    .buttonStyle(.plain)
-            }
-            ForEach(screenTime.locks.filter { $0.once && !$0.locked && $0.id >= 0 }) { lock in
-                MacLockRow(lock: lock)
-            }
-            Button { editing = Editing(lock: nil) } label: { Label("Add a lock", systemImage: "plus") }
-        } header: {
-            Text("Locks")
-        } footer: {
-            Text("The phone's locks: each holds on both, over the apps each picked. Coach sets these in chat too: "
-                 + "\"no Mac or phone after 23:00\".")
-        }
-        Section {
-            ForEach(screenTime.limits) { limit in
-                Button { editingLimit = EditingLimit(limit: limit) } label: {
-                    MacLimitRow(limit: limit) {
-                        unlocking = Unlocking(limit: limit, pass: limit.strict)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            Button { editingLimit = EditingLimit(limit: nil) } label: { Label("Add a limit", systemImage: "plus") }
-        } header: {
-            Text("Daily limits")
-        } footer: {
-            Text("So many minutes a day in some apps, then they're closed until midnight. Each device counts its own "
-                 + "time: here, this Mac's time in the apps picked here; on the phone, the phone's.")
-        }
-        Section {
-            ForEach(screenTime.rations) { ration in
-                Button { editingRation = EditingRation(ration: ration) } label: { MacRationRow(ration: ration) }
-                    .buttonStyle(.plain)
-            }
-            Button { editingRation = EditingRation(ration: nil) } label: { Label("Add a ration", systemImage: "plus") }
-        } header: {
-            Text("Rations")
-        } footer: {
-            Text("Some apps stay closed but for so many opens a day, shared with the phone: Telegram, 3. Pebble offers "
-                 + "the open when you try one; it lasts while you use the app and ends a few minutes after you stop.")
-        }
-        Section {
-            ForEach(screenTime.lists) { list in
-                Button { editingList = EditingList(list: list) } label: { MacListRow(list: list) }
-                    .buttonStyle(.plain)
-            }
-            Button { editingList = EditingList(list: nil) } label: { Label("Add a list", systemImage: "plus") }
-        } header: {
-            Text("App lists")
-        } footer: {
-            Text("A set of apps and websites, named once, for any lock, limit or ration: Work, Sleep. The phone has "
-                 + "its own pick of each. For Work Focus: System Settings → Focus → Work → Add Filter → Aide, and "
-                 + "choose a list" + (screenTime.list(screenTime.focusFilterList).map { " (now: \($0.name))" } ?? "") + ".")
-        }
-        MacExtensionSection()
+        return "\(left) of \(passes.month) left this month (they come back on \(renews)). Coach sees why."
     }
 
     static func length(_ minutes: Int) -> String {
@@ -262,142 +301,52 @@ struct MacScreenTimeView: View {
     }
 }
 
-/// Mac apps by bundle ID: each with its icon and name, − to take it out, and Add Apps… (the Applications folder).
-private struct AppList: View {
-    let apps: Set<String>
-    var locked = false
-    /// A website row too.
-    var sites = true
-    let set: (Set<String>) -> Void
-    @State private var site = ""
-    @State private var allow = ""
-
-    var body: some View {
-        ForEach(MacApp.sorted(apps)) { app in
-            HStack(spacing: 10) {
-                Image(nsImage: app.icon).resizable().frame(width: 22, height: 22)
-                Text(app.name)
-                Spacer()
-                Button {
-                    set(apps.subtracting([app.id]))
-                } label: {
-                    Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(sites ? "Don't lock \(app.name)" : "Close \(app.name) in focus too")
-                .disabled(locked)
-            }
-        }
-        Button { pick() } label: { Label("Add Apps…", systemImage: "plus") }
-            .disabled(locked)
-        if sites {
-            webRow("globe", text: $site, prompt: "Add a website: youtube.com, or a part: youtube.com/shorts") {
-                MacSites.entry($0)
-            }
-            // An exception inside a site on the list: youtube.com/watch while youtube.com is.
-            if apps.contains(where: { MacSites.site(of: $0) != nil }) {
-                webRow("checkmark.circle", text: $allow, prompt: "Keep a part open: youtube.com/watch") {
-                    MacSites.allowPrefix + $0
-                }
-            }
-        }
-    }
-
-    /// A website typed in: the whole site, a part of it (youtube.com/shorts), or its home page (youtube.com/).
-    private func webRow(_ symbol: String, text: Binding<String>, prompt: String,
-                        entry: @escaping (String) -> String) -> some View {
-        let add = {
-            guard let found = MacSites.site(typed: text.wrappedValue) else { return }
-            set(apps.union([entry(found)]))
-            text.wrappedValue = ""
-        }
-        return HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
-            TextField(prompt, text: text, prompt: Text(prompt))
-                .textFieldStyle(.plain)
-                .onSubmit(add)
-            if MacSites.site(typed: text.wrappedValue) != nil {
-                Button("Add", action: add)
-            }
-        }
-        .disabled(locked)
-    }
-
-    private func pick() {
-        let panel = NSOpenPanel()
-        panel.title = "Apps to lock"
-        panel.prompt = "Lock"
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.directoryURL = URL(filePath: "/Applications")
-        guard panel.runModal() == .OK else { return }
-        let picked = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-            .filter { !MacLockApps.never.contains($0) }
-        set(apps.union(picked))
-    }
-}
-
-/// An app on this Mac, found from its bundle ID (one that's gone keeps its ID as the name).
-private struct MacApp: Identifiable {
-    let id: String
-    let name: String
-    let icon: NSImage
-
-    init(_ id: String) {
-        self.id = id
-        if let site = MacSites.site(of: id) {
-            name = MacSites.name(site)
-            icon = NSImage(systemSymbolName: "globe", accessibilityDescription: site) ?? NSImage()
-        } else if let site = MacSites.allowed(of: id) {
-            name = "Open: " + MacSites.name(site)
-            icon = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: site) ?? NSImage()
-        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-            icon = NSWorkspace.shared.icon(forFile: url.path)
-        } else {
-            name = id
-            icon = NSWorkspace.shared.icon(for: .application)
-        }
-    }
-
-    static func sorted(_ ids: Set<String>) -> [MacApp] {
-        ids.map(MacApp.init).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-}
-
-/// Title, when, what it covers here, and who set it, with a switch for a weekly lock.
-private struct MacLockRow: View {
+/// A lock as a card: its colour and name, when, what it closes as icons, and a switch for a weekly one.
+private struct MacLockCard: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let lock: ScreenLock
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(lock.title)
-                Text(lock.summary).font(.subheadline).foregroundStyle(.secondary)
-                Text(appsLine).font(.caption).foregroundStyle(.secondary)
-                if let note {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+        let tint = Theme.tint(for: lock.title)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint).frame(width: 10, height: 10)
+                Text(lock.title).font(.headline).lineLimit(1)
+                Spacer(minLength: 6)
+                if !lock.once {
+                    Toggle(lock.title, isOn: Binding(get: { lock.enabled },
+                                                     set: { on in Task { await screenTime.setEnabled(lock, on) } }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .disabled(lock.locked)
                 }
             }
-            Spacer()
-            if !lock.once {
-                Toggle(lock.title, isOn: Binding(get: { lock.enabled },
-                                                 set: { on in Task { await screenTime.setEnabled(lock, on) } }))
-                    .labelsHidden()
-                    .disabled(lock.locked)
+            Text(when).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                MacAppIcons(ids: screenTime.apps(for: lock), size: 18, most: 6)
+                Text(closes).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let note {
+                Text(note).font(.caption.weight(.medium)).foregroundStyle(lock.locked ? tint : .secondary)
             }
         }
-        .contentShape(Rectangle())
-        .opacity(lock.enabled ? 1 : 0.6)
+        .macTappableCard(minHeight: 132)
+        .opacity(lock.enabled ? 1 : 0.55)
     }
 
-    private var appsLine: String {
-        let apps = MacApp.sorted(screenTime.apps(for: lock)).map(\.name)
-        if apps.isEmpty { return "Locks nothing on this Mac" }
-        let names = apps.count <= 3 ? apps.formatted(.list(type: .and)) : "\(apps.prefix(2).joined(separator: ", ")) and \(apps.count - 2) more"
-        return "Locks " + names + (screenTime.lockApps[lock.id] == nil ? " (the usual)" : "")
+    private var when: String {
+        if lock.once, let start = LockClock.date(lock.startsAt), let end = LockClock.date(lock.endsAt) {
+            return "\(MacScreenTimeView.time(start)) – \(MacScreenTimeView.time(end))"
+        }
+        return LockWords.when(LockClock.pieces(lock))
+    }
+
+    private var closes: String {
+        if let list = screenTime.list(lock.list) { return list.name }
+        if screenTime.lockApps[lock.id] == nil { return "Distractions" }
+        return MacApp.names(screenTime.apps(for: lock), most: 2)
     }
 
     private var note: String? {
@@ -412,8 +361,30 @@ private struct MacLockRow: View {
     }
 }
 
-/// A weekly lock: its name, times, days, the Mac apps it covers, Strict. One that's on now can only be renamed (or
-/// made strict).
+/// A list as a card: its name, its icons, the names.
+private struct MacListCard: View {
+    let name: String
+    let apps: Set<String>
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(name).font(.headline)
+            if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
+            if apps.isEmpty {
+                Text("Empty: nothing closes yet").font(.subheadline).foregroundStyle(.orange)
+            } else {
+                MacAppIcons(ids: apps, size: 22, most: 8)
+                Text(MacApp.names(apps, most: 4)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .macTappableCard(minHeight: 112)
+    }
+}
+
+/// A lock: its name, the week it holds, what it closes, Strict. A new one drawn on the overview comes with its week
+/// and a name from when it starts ("Mornings"). One that's on now can only be renamed (or made strict).
 private struct MacLockEditor: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @Environment(\.dismiss) private var dismiss
@@ -427,6 +398,7 @@ private struct MacLockEditor: View {
     @State private var apps: Set<String>
     @State private var isBusy = false
     @State private var list: Int?
+    @State private var confirmDelete = false
 
     /// `windows`: a new lock's week, drawn on the overview.
     init(lock: ScreenLock?, apps: Set<String>?, windows: [LockWindow] = []) {
@@ -441,92 +413,155 @@ private struct MacLockEditor: View {
     }
 
     private var on: Bool { lock?.locked == true }
+    private var suggested: String {
+        LockWords.name(windows, taken: Set(screenTime.locks.filter { $0.id != lock?.id }.map(\.title)))
+    }
+    private var name: String {
+        let typed = title.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? suggested : typed
+    }
+    private var tint: Color { Theme.tint(for: name) }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $title)
-            }
-            Section {
-                WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.id >= 0 && $0.id != lock?.id }.map(WeekGrid.Layer.init),
-                         editing: $windows, tint: Theme.tint(for: title.isEmpty ? "lock" : title), hourHeight: 15,
-                         disabled: on)
-                    .padding(.vertical, 4)
-                if lock != nil { Toggle("On", isOn: $enabled).disabled(on) }
-            } header: {
-                HStack {
-                    Text("When")
-                    Spacer()
-                    if !windows.isEmpty && !on {
-                        Button("Clear") { windows = [] }.buttonStyle(.borderless).font(.caption)
-                    }
-                }
-            } footer: {
-                Text(on ? "It's on now: change it once it's over, or end it early."
-                     : "Painted blocks that touch, across midnight too, hold as one: Sunday 23:00 to Monday 07:00 is "
-                        + "one night. The other locks are behind, faint.")
-            }
-            Section {
-                MacListPicker(list: $list)
-                if list == nil {
-                    Picker("On this Mac", selection: $ownApps) {
-                        Text("The usual apps").tag(false)
-                        Text("Its own apps").tag(true)
-                    }
-                    if ownApps {
-                        AppList(apps: apps) { apps = $0 }
-                    }
-                }
-            } header: {
-                Text("Apps")
-            } footer: {
-                Text(list != nil ? MacListPicker.footer(screenTime, list)
-                     : ownApps ? "Only these are closed on this Mac while it holds. The phone keeps its own pick."
-                     : "The usual apps from the Screen Time page. The phone keeps its own pick.")
-            }
-            .disabled(on)
-            Section {
-                Toggle("Strict", isOn: $strict)
-            } footer: {
-                Text(on && lock?.isStrict == false
-                     ? "It's on now: making it strict locks the Screen Time page until it's over."
-                     : "No Open anyway: once it's on, it ends early only with an emergency pass (3 a month), not with "
-                        + "a reason or through Coach, on the phone and here.")
-            }
-            .disabled(on && lock?.isStrict == true)
-            if let lock {
-                Section {
-                    Button("Delete lock", role: .destructive) {
-                        Task {
-                            isBusy = true
-                            if await screenTime.delete(lock) { dismiss() }
-                            isBusy = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                MacCard {
+                    HStack {
+                        Text("When").font(.headline)
+                        Spacer()
+                        if !windows.isEmpty && !on {
+                            Button("Clear") { windows = [] }.buttonStyle(.borderless)
                         }
                     }
+                    WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.id >= 0 && $0.id != lock?.id }
+                                .map(WeekGrid.Layer.init),
+                             editing: $windows, tint: tint, hourHeight: 15, disabled: on)
                 }
-                .disabled(isBusy || on)
+                closesCard
+                MacCard {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Strict").font(.headline)
+                            Text(on && lock?.isStrict == false
+                                 ? "It's on now: making it strict locks this page until it's over."
+                                 : "No Open anyway: once it's on, only an emergency pass ends it early (3 a month).")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("Strict", isOn: $strict)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(on && lock?.isStrict == true)
+                    }
+                }
+                if let error = screenTime.lastError {
+                    Text(error).foregroundStyle(.red).font(.footnote)
+                }
+                if let lock {
+                    HStack {
+                        Button(confirmDelete ? "Delete \(lock.title)? Click again" : "Delete lock", role: .destructive) {
+                            guard confirmDelete else { confirmDelete = true; return }
+                            Task {
+                                isBusy = true
+                                if await screenTime.delete(lock) { dismiss() }
+                                isBusy = false
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.red)
+                        .disabled(isBusy || on)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 4)
+                }
             }
-            if let error = screenTime.lastError {
-                Text(error).foregroundStyle(.red)
-            }
+            .padding(24)
         }
-        .macSheetTitle(lock?.title ?? "New lock")
+        .background(Theme.grouped)
+        .macSheetTitle(lock == nil ? "New lock" : "Lock")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView().controlSize(.small) } else {
                     Button("Save") { Task { await save() } }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty)
+                        .disabled(windows.isEmpty)
+                        .keyboardShortcut("s", modifiers: .command)
                 }
             }
         }
     }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tint).frame(width: 18, height: 18)
+                TextField("Name", text: $title, prompt: Text(suggested))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 28, weight: .bold))
+                if lock != nil {
+                    Toggle("On", isOn: $enabled).toggleStyle(.switch).disabled(on)
+                }
+            }
+            Text(on ? "On now: its week and what it closes change once it's over."
+                 : windows.isEmpty ? "Drag on the week to paint when it holds."
+                 : "\(LockWords.when(windows)) · \(LockWords.hours(windows))")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 30)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    /// What it closes: Distractions, a list, or apps of its own.
+    private var closesCard: some View {
+        MacCard {
+            Text("Closes").font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip("Distractions", selected: list == nil && !ownApps) { list = nil; ownApps = false }
+                    ForEach(screenTime.lists) { item in
+                        chip(item.name, selected: list == item.id) { list = item.id; ownApps = false }
+                    }
+                    chip("Its own apps", selected: list == nil && ownApps) { list = nil; ownApps = true }
+                }
+            }
+            if list == nil && ownApps {
+                MacAppGrid(apps: apps) { apps = $0 }
+            } else {
+                let shown = list.flatMap { screenTime.listApps($0) } ?? screenTime.usualApps
+                if shown.isEmpty {
+                    Text("Nothing in it yet: add apps on the Lists tab.").font(.subheadline).foregroundStyle(.orange)
+                } else {
+                    HStack(spacing: 10) {
+                        MacAppIcons(ids: shown, size: 26, most: 10)
+                        Text(MacApp.names(shown, most: 4)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Text("Change what's in it on the Lists tab. The phone closes its own pick.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(on)
+    }
+
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? Theme.onAccent : .primary)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.chip), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func save() async {
         isBusy = true
         defer { isBusy = false }
-        if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
-                                 enabled: enabled, strict: strict, list: list,
-                                 apps: ownApps ? apps : nil) {
+        if await screenTime.save(lock, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
+                                 apps: list == nil && ownApps ? apps : nil) {
             dismiss()
         }
     }
@@ -534,7 +569,7 @@ private struct MacLockEditor: View {
 
 /// Ending a lock or a limit early from the page: say why, then wait 10 s (a strict one: an emergency pass). Coach sees
 /// the reason.
-private struct MacUnlockSheet: View {
+struct MacUnlockSheet: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @Environment(\.dismiss) private var dismiss
     let hold: MacHold
@@ -613,34 +648,39 @@ private struct MacLimitRow: View {
     let endEarly: () -> Void
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(limit.title)
-                Text(limit.summary).font(.subheadline).foregroundStyle(.secondary)
-                Text(appsLine).font(.caption).foregroundStyle(.secondary)
-                if let note {
-                    Text(note).font(.caption).foregroundStyle(screenTime.holds(limit) ? Theme.accent : .secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(limit.title).font(.headline).lineLimit(1)
+                Spacer(minLength: 6)
+                if screenTime.holds(limit) {
+                    Button(limit.strict ? "Use a pass…" : "End early…", action: endEarly)
+                        .controlSize(.small)
+                        .disabled(limit.strict && screenTime.passes?.left == 0)
+                } else {
+                    Toggle(limit.title, isOn: Binding(get: { limit.enabled },
+                                                      set: { on in Task { await screenTime.setEnabled(limit, on) } }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
                 }
             }
-            Spacer()
-            if screenTime.holds(limit) {
-                Button(limit.strict ? "Use a pass…" : "End early…", action: endEarly)
-                    .disabled(limit.strict && screenTime.passes?.left == 0)
-            } else {
-                Toggle(limit.title, isOn: Binding(get: { limit.enabled },
-                                                  set: { on in Task { await screenTime.setEnabled(limit, on) } }))
-                    .labelsHidden()
+            Text(limit.summary).font(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                MacAppIcons(ids: screenTime.apps(for: limit), size: 18, most: 6)
+                Text(appsLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let note {
+                Text(note).font(.caption.weight(.medium)).foregroundStyle(screenTime.holds(limit) ? Theme.accent : .secondary)
             }
         }
-        .contentShape(Rectangle())
-        .opacity(limit.enabled ? 1 : 0.6)
+        .opacity(limit.enabled ? 1 : 0.55)
     }
 
     private var appsLine: String {
-        let apps = MacApp.sorted(screenTime.apps(for: limit)).map(\.name)
-        if apps.isEmpty { return "No apps on this Mac yet: it counts only on the phone" }
-        let names = apps.count <= 3 ? apps.formatted(.list(type: .and)) : "\(apps.prefix(2).joined(separator: ", ")) and \(apps.count - 2) more"
-        return "Counts " + names
+        if let list = screenTime.list(limit.list) { return list.name }
+        let apps = screenTime.apps(for: limit)
+        return apps.isEmpty ? "Nothing on this Mac: it counts only on the phone" : MacApp.names(apps, most: 2)
     }
 
     private var note: String? {
@@ -711,10 +751,11 @@ private struct MacLimitEditor: View {
             Section {
                 MacListPicker(list: $list).disabled(held)
                 if list == nil {
-                    AppList(apps: apps, locked: held) { apps = $0 }
+                    MacAppGrid(apps: apps, locked: held) { apps = $0 }
+                        .padding(.vertical, 4)
                 }
             } header: {
-                Text("Apps and websites on this Mac")
+                Text("What it counts on this Mac")
             } footer: {
                 Text(list != nil ? MacListPicker.footer(screenTime, list)
                      : held ? "Used up today: its apps change tomorrow, or end it early."
@@ -779,107 +820,143 @@ private struct MacListPicker: View {
     @MainActor
     static func footer(_ screenTime: ScreenTimeService, _ id: Int?) -> String {
         guard let list = screenTime.list(id) else { return "" }
-        let apps = MacApp.sorted(Set(list.mac)).map(\.name)
-        if apps.isEmpty {
-            return "\(list.name) has no apps on this Mac yet: add them under App lists. Until then it locks and counts "
-                + "nothing here."
+        if list.mac.isEmpty {
+            return "\(list.name) has nothing on this Mac yet: add apps on the Lists tab. Until then it counts nothing here."
         }
-        let names = apps.count <= 4 ? apps.formatted(.list(type: .and))
-            : "\(apps.prefix(3).joined(separator: ", ")) and \(apps.count - 3) more"
-        return "\(list.name): \(names) (change them under App lists). The phone uses its own pick of the same list."
+        return "\(list.name): \(MacApp.names(Set(list.mac), most: 4)) (change them on the Lists tab). The phone uses "
+            + "its own pick of the same list."
     }
 }
 
-/// A list: its name and its Mac apps.
-private struct MacListRow: View {
-    let list: ScreenList
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(list.name)
-            Text(line).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
-    private var line: String {
-        let apps = MacApp.sorted(Set(list.mac)).map(\.name)
-        if apps.isEmpty { return "Nothing on this Mac yet" }
-        return apps.count <= 4 ? apps.formatted(.list(type: .and))
-            : "\(apps.prefix(3).joined(separator: ", ")) and \(apps.count - 3) more"
-    }
-}
-
-/// A list's name and Mac apps, kept on the server (so the phone sees the name, and another Mac the apps).
+/// What a lock closes, to change: an app list (named on the server, so the phone sees the name and another Mac the
+/// apps), Distractions (this Mac's, for Lock now and Coach's locks), or the apps a focus round leaves open.
 private struct MacListEditor: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @Environment(\.dismiss) private var dismiss
-    let list: ScreenList?
+    let kind: MacScreenTimeView.EditingList.Kind
 
     @State private var name: String
     @State private var apps: Set<String>
     @State private var isBusy = false
+    @State private var confirmDelete = false
 
-    init(list: ScreenList?) {
-        self.list = list
-        _name = State(initialValue: list?.name ?? "")
-        _apps = State(initialValue: Set(list?.mac ?? []))
+    init(kind: MacScreenTimeView.EditingList.Kind) {
+        self.kind = kind
+        switch kind {
+        case .list(let list):
+            _name = State(initialValue: list?.name ?? "")
+            _apps = State(initialValue: Set(list?.mac ?? []))
+        case .distractions:
+            _name = State(initialValue: "Distractions")
+            _apps = State(initialValue: MacLockApps.usual)
+        case .focus:
+            _name = State(initialValue: "Open during focus")
+            _apps = State(initialValue: MacLockApps.focus)
+        }
     }
 
-    private var inUse: Bool { list.map { screenTime.listInUse($0.id) } ?? false }
+    private var list: ScreenList? { if case .list(let list) = kind { list } else { nil } }
+    private var isList: Bool { if case .list = kind { true } else { false } }
+
+    /// On now: can't change (a list held strictly can only grow).
+    private var frozen: Bool {
+        switch kind {
+        case .list: false
+        case .distractions: screenTime.usualInUse
+        case .focus: screenTime.focusInUse
+        }
+    }
     private var removes: Bool {
         (list.map { screenTime.listHeldStrictly($0.id) } ?? false) && !Set(list?.mac ?? []).isSubset(of: apps)
     }
 
+    private var about: String {
+        switch kind {
+        case .list:
+            "A lock, a limit or a ration can close this. The phone has its own pick of it, in its Screen Time page."
+        case .distractions:
+            "What Lock now closes, and the locks Coach sets for you. Kept on this Mac; the phone has its own."
+        case .focus:
+            "A focus round closes every other app on this Mac (Aide stays open, for the Study page)."
+        }
+    }
+
     var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name)
-            }
-            Section {
-                AppList(apps: apps) { apps = $0 }
-            } header: {
-                Text("Apps and websites on this Mac")
-            } footer: {
-                Text(removes ? "A strict lock or limit using it is on now: you can add apps, not take them out."
-                     : "A website is closed as a tab in Safari and the Chromium browsers. The phone has its own pick "
-                        + "of this list, in its Screen Time page.")
-            }
-            if let list {
-                Section {
-                    Button("Delete list", role: .destructive) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if isList {
+                        TextField("Name", text: $name, prompt: Text("Name: Social, Games…"))
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 28, weight: .bold))
+                    } else {
+                        Text(name).font(.system(size: 28, weight: .bold))
+                    }
+                    Text(about).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
+                MacCard {
+                    MacAppGrid(apps: apps, locked: frozen, sites: !isFocus) { apps = $0 }
+                    if frozen {
+                        Text("A lock that uses these is on now: change them once it's over.")
+                            .font(.caption).foregroundStyle(.orange)
+                    } else if removes {
+                        Text("A strict lock or limit using it is on now: you can add, not take out.")
+                            .font(.caption).foregroundStyle(.orange)
+                    } else if !isFocus {
+                        Text("Apps quit; a website closes as a tab, before it loads with the browser extension. "
+                             + "Finder, System Settings and Aide never close.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let error = screenTime.lastError {
+                    Text(error).foregroundStyle(.red).font(.footnote)
+                }
+                if let list {
+                    Button(confirmDelete ? "Delete \(list.name)? What uses it goes back to its own apps. Click again"
+                           : "Delete list", role: .destructive) {
+                        guard confirmDelete else { confirmDelete = true; return }
                         Task {
                             isBusy = true
                             if await screenTime.delete(list) { dismiss() }
                             isBusy = false
                         }
                     }
-                } footer: {
-                    Text("What uses it goes back to its own apps.")
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
+                    .disabled(isBusy || screenTime.listInUse(list.id))
+                    .padding(.horizontal, 4)
                 }
-                .disabled(isBusy || inUse)
             }
-            if let error = screenTime.lastError {
-                Text(error).foregroundStyle(.red)
-            }
+            .padding(24)
         }
-        .macSheetTitle(list?.name ?? "New list")
+        .background(Theme.grouped)
+        .macSheetTitle(isList ? (list == nil ? "New list" : "List") : name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if isBusy { ProgressView().controlSize(.small) } else {
-                    Button("Save") {
-                        Task {
-                            isBusy = true
-                            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), mac: apps) {
-                                dismiss()
-                            }
-                            isBusy = false
-                        }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || removes)
+                    Button("Save") { Task { await save() } }
+                        .disabled((isList && name.trimmingCharacters(in: .whitespaces).isEmpty) || removes || frozen)
+                        .keyboardShortcut("s", modifiers: .command)
                 }
             }
+        }
+    }
+
+    private var isFocus: Bool { if case .focus = kind { true } else { false } }
+
+    private func save() async {
+        switch kind {
+        case .list(let list):
+            isBusy = true
+            if await screenTime.saveList(list, name: name.trimmingCharacters(in: .whitespaces), mac: apps) { dismiss() }
+            isBusy = false
+        case .distractions:
+            screenTime.setUsualApps(apps)
+            dismiss()
+        case .focus:
+            screenTime.setFocusApps(apps)
+            dismiss()
         }
     }
 }
@@ -890,19 +967,24 @@ private struct MacRationRow: View {
     let ration: ScreenRation
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ration.title)
-                Text(today).font(.subheadline).foregroundStyle(.secondary)
-                Text(appsLine).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(ration.title).font(.headline).lineLimit(1)
+                Spacer(minLength: 6)
+                Toggle(ration.title, isOn: Binding(get: { ration.enabled },
+                                                   set: { on in Task { await screenTime.setEnabled(ration, on) } }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
             }
-            Spacer()
-            Toggle(ration.title, isOn: Binding(get: { ration.enabled },
-                                               set: { on in Task { await screenTime.setEnabled(ration, on) } }))
-                .labelsHidden()
+            Text(today).font(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                MacAppIcons(ids: screenTime.apps(for: ration), size: 18, most: 6)
+                Text(appsLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
         }
-        .contentShape(Rectangle())
-        .opacity(ration.enabled ? 1 : 0.6)
+        .opacity(ration.enabled ? 1 : 0.55)
     }
 
     private var today: String {
@@ -912,10 +994,10 @@ private struct MacRationRow: View {
     }
 
     private var appsLine: String {
-        let apps = MacApp.sorted(screenTime.apps(for: ration)).map(\.name)
+        let apps = screenTime.apps(for: ration)
         let list = screenTime.list(ration.list)?.name
         if apps.isEmpty { return list.map { "\($0): nothing on this Mac yet" } ?? "Pick a list for its Mac apps" }
-        return apps.count <= 3 ? apps.formatted(.list(type: .and)) : "\(apps.prefix(2).joined(separator: ", ")) and \(apps.count - 2) more"
+        return list ?? MacApp.names(apps, most: 2)
     }
 }
 

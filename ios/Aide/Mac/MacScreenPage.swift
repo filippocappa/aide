@@ -2,14 +2,16 @@ import SwiftUI
 
 /// The Screen section: where this Mac's time went, for a day, a week or a month, as the phone's Screen tab shows the
 /// phone's. The phone reads Apple's Screen Time; the Mac counts its own (`MacUsage`), so the page under the date is the
-/// phone's `UsageReportView` drawn from this Mac's days. In the corner Lock now and the gear (Locks and limits, the
-/// page's settings); under the date a line only while a lock or a limit holds.
+/// phone's `UsageReportView` drawn from this Mac's days. In the corner Lock now (what to close, for how long) and
+/// Locks (the schedule, limits and lists: `MacScreenTimeView`); under the date a line only while a lock or a limit holds.
 struct MacScreenPage: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @ObservedObject private var usage = MacUsage.shared
     @AppStorage("screenKind") private var kind = UsageKind.day
     @State private var date = Calendar.current.startOfDay(for: Date())
     @State private var showLocks = false
+    @State private var lockingNow = false
+    @State private var unlocking: MacScreenTimeView.Unlocking?
 
     private var period: DateInterval { UsageMath.period(kind, containing: date) }
     private var isCurrent: Bool { period.contains(Date()) }
@@ -30,6 +32,7 @@ struct MacScreenPage: View {
             .background(Theme.grouped)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showLocks) { MacScreenTimeView().macPageBack() }
+            .sheet(item: $unlocking) { item in MacUnlockSheet(hold: item.hold, pass: item.pass) }
             .task { await screenTime.sync() }
         }
     }
@@ -54,11 +57,20 @@ struct MacScreenPage: View {
             if let holding { holdingRow(holding) }
         } trailing: {
             HStack(spacing: 10) {
-                lockMenu
-                Button { showLocks = true } label: { CornerIcon(systemImage: "gearshape") }
+                Button { lockingNow = true } label: {
+                    MacCornerCapsule(title: screenTime.current == nil ? "Lock now" : "Locked",
+                                     systemImage: screenTime.current == nil ? "lock" : "lock.fill")
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $lockingNow, arrowEdge: .bottom) {
+                    MacLockNowPanel(endEarly: { unlocking = MacScreenTimeView.Unlocking(lock: $0, pass: false) }) {
+                        lockingNow = false
+                    }
+                }
+                Button { showLocks = true } label: { MacCornerCapsule(title: "Locks", systemImage: "calendar") }
                     .buttonStyle(.plain)
                     .keyboardShortcut(",", modifiers: [.command, .shift])
-                    .help("Locks and limits (⇧⌘,)")
+                    .help("Your locks, limits and lists (⇧⌘,)")
             }
         }
     }
@@ -131,45 +143,5 @@ struct MacScreenPage: View {
         }
         .buttonStyle(.plain)
         .transition(.opacity)
-    }
-
-    private var lockMenu: some View {
-        Menu {
-            if let (lock, until) = screenTime.current {
-                Section("\(lock.title): locked until \(MacScreenTimeView.time(until))") {
-                    Button("Locks and limits…") { showLocks = true }
-                }
-            } else {
-                Section("Lock now: \(usualNames)") {
-                    ForEach([15, 30, 60, 120], id: \.self) { minutes in
-                        Button(MacScreenTimeView.length(minutes)) { Task { await screenTime.lockNow(minutes: minutes) } }
-                    }
-                    Menu("Strict") {
-                        ForEach([30, 60, 120, 240], id: \.self) { minutes in
-                            Button(MacScreenTimeView.length(minutes)) {
-                                Task { await screenTime.lockNow(minutes: minutes, strict: true) }
-                            }
-                        }
-                    }
-                }
-            }
-        } label: {
-            CornerIcon(systemImage: screenTime.current == nil ? "lock" : "lock.fill")
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .disabled(screenTime.current == nil && screenTime.usualApps.isEmpty)
-        .help("Lock now")
-    }
-
-    private var usualNames: String {
-        let names = screenTime.usualApps.compactMap { id in
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-                .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") }
-        }.sorted()
-        if names.count <= 2 { return names.joined(separator: " and ") }
-        return "\(names[0]) and \(names.count - 1) more"
     }
 }
