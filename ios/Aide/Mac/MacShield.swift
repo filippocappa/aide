@@ -31,6 +31,11 @@ final class MacShield {
     private let started = Date().timeIntervalSince1970
     /// Browsers being closed for want of the extension: once each.
     private var closingBrowsers: Set<pid_t> = []
+    /// Browsers seen without the extension (or out of private windows) while websites are held, and since when:
+    /// warned first, closed only if it's still so after `browserGrace` (a change in Safari's settings takes up to a
+    /// minute to reach Aide).
+    private var browserWarned: [pid_t: Date] = [:]
+    private static let browserGrace: TimeInterval = 75
 
     init(screenTime: ScreenTimeService) {
         self.screenTime = screenTime
@@ -115,22 +120,43 @@ final class MacShield {
         // No way around it: while websites are held, a browser without the extension closes.
         closingBrowsers = closingBrowsers.filter { pid in NSRunningApplication(processIdentifier: pid)?.isTerminated == false }
         guard !MacExtension.settingUp, let strongest = holds.max(by: { $0.hold.until < $1.hold.until }),
-              let entry = strongest.entries.filter({ MacSites.site(of: $0) != nil }).sorted().first else { return }
+              let entry = strongest.entries.filter({ MacSites.site(of: $0) != nil }).sorted().first else {
+            browserWarned = [:]
+            return
+        }
+        var stillWarned: [pid_t: Date] = [:]
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isTerminated {
             guard let id = app.bundleIdentifier, MacExtension.isBrowser(id),
                   !closingBrowsers.contains(app.processIdentifier) else { continue }
             let state = MacExtension.state(of: app, beats: beats)
             guard state != .fine, state != .starting else { continue }
             let name = app.localizedName ?? "This browser"
-            NSLog("Aide: closing \(id), \(state) while \(strongest.hold.title) holds websites")
-            closingBrowsers.insert(app.processIdentifier)
+            let pid = app.processIdentifier
             let icon = DockIcon.top(of: app)
+            // A browser that can't have it closes at once; one that can gets a minute to be put right.
+            if state != .cantHave {
+                guard let since = browserWarned[pid] else {
+                    stillWarned[pid] = Date()
+                    NSLog("Aide: warning \(id), \(state) while \(strongest.hold.title) holds websites")
+                    nudge.show(app: name, bundleID: entry, hold: strongest.hold, above: icon,
+                               title: "\(name) closes in a minute", note: MacExtension.note(state, browser: name))
+                    continue
+                }
+                if Date().timeIntervalSince(since) < Self.browserGrace {
+                    stillWarned[pid] = since
+                    continue
+                }
+            }
+            NSLog("Aide: closing \(id), \(state) while \(strongest.hold.title) holds websites")
+            closingBrowsers.insert(pid)
             app.terminate()
             // A browser asking about its tabs: closed anyway after a few seconds (it opens them again next time).
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if !app.isTerminated { app.forceTerminate() } }
             nudge.show(app: name, bundleID: entry, hold: strongest.hold, above: icon,
+                       title: "\(name) closed",
                        note: MacExtension.note(state, browser: name))
         }
+        browserWarned = stillWarned
     }
 
     /// A hold as the extension reads it.
@@ -283,6 +309,8 @@ private final class LockNudgeModel: ObservableObject {
     @Published var bundleID: String?
     /// A line of its own under the headline (a browser closed for want of the extension), else the hold's.
     @Published var note: String?
+    /// A headline of its own (a browser closing for want of the extension): no Open anyway then, nothing to open.
+    @Published var title: String?
     @Published var hold: MacHold?
     @Published var shown = false
     @Published var expanded = false
@@ -331,9 +359,11 @@ private final class LockNudge {
     /// The app being opened anyway: brought back once its lock is gone.
     var opening: String? { model.expanded ? model.bundleID : model.rationOpening }
 
-    func show(app: String, bundleID: String, hold: MacHold, above icon: NSPoint?, note: String? = nil) {
-        if model.bundleID != bundleID { model.expanded = false; model.typing = false }
+    func show(app: String, bundleID: String, hold: MacHold, above icon: NSPoint?, title: String? = nil,
+              note: String? = nil) {
+        if model.bundleID != bundleID || title != nil { model.expanded = false; model.typing = false }
         model.appName = app
+        model.title = title
         model.note = note
         model.bundleID = bundleID
         model.hold = hold
@@ -558,6 +588,7 @@ private struct LockNudgeView: View {
 
     private var headline: String {
         if model.happy { return "Go on then" }
+        if let title = model.title { return title }
         guard let hold = model.hold else { return "\(model.appName)'s asleep" }
         if hold.limit != nil { return "\(model.appName)'s used up for today" }
         if hold.list != nil { return "\(model.appName)'s asleep while you focus" }
@@ -592,7 +623,9 @@ private struct LockNudgeView: View {
                     }
                 }
                 .contentTransition(.opacity)
-                if let ration = hold?.ration, let left = opensLeft {
+                if model.title != nil {
+                    // A browser closing for the extension: nothing to open.
+                } else if let ration = hold?.ration, let left = opensLeft {
                     if left > 0 && !model.happy {
                         NudgeButton(isBusy ? "Opening…" : "Open · \(left) left", prominent: true, enabled: !isBusy) {
                             spend(ration)
@@ -628,7 +661,8 @@ private struct LockNudgeView: View {
         }
         .fixedSize()
         .padding(.leading, 18)
-        .padding(.trailing, model.expanded || model.happy || noPasses || hold?.list != nil || opensLeft == 0 ? 18 : 6)
+        .padding(.trailing, model.expanded || model.happy || noPasses || hold?.list != nil || opensLeft == 0
+                 || model.title != nil ? 18 : 6)
         .padding(.vertical, 6)
         .frame(minHeight: 46)
         .padding(.vertical, model.expanded ? 8 : 0)
