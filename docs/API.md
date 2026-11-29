@@ -2749,6 +2749,14 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 - **One-off** (`once` true): from `starts_at` to `ends_at`, 15 minutes to 24 hours. Dropped once over.
 - **Schedule** (`once` false): every week from `start` to `end` (HH:MM local; an `end` before `start` is the next
   morning, and the two can't be the same) on the ISO weekdays in `days` it starts on (`[]` every day). At least 15 minutes (DeviceActivity's floor).
+- **Painted on the week** (since 2026-11-29, the week grid): a schedule can instead hold in `windows`, pieces of the
+  week, each `{"day": 1, "start": "09:00", "end": "12:00"}` within one day (ISO weekday; `end` after `start`, `"24:00"`
+  for midnight). Pieces that touch, across midnight and from Sunday into Monday too, hold as one stretch: Sunday
+  `23:00–24:00` and Monday `00:00–07:00` is one, until 07:00 (`until` is the stretch's end). Each stretch lasts at
+  least 15 minutes, not the whole week; at most 70 pieces, overlapping or touching ones on a day joined. Every
+  schedule's JSON carries `windows` (a plain one's worked out from `start`, `end` and `days`), so the apps need read
+  only that; `start`, `end` and `days` stay for older apps, as the commonest stretch under a day when painted.
+  Sending `windows` replaces `start`, `end` and `days`; sending any of those (without `windows`) makes it plain again.
 - **Unlocking early** takes a reason, which Coach sees for a week. A one-off is gone; a schedule is open until this
   time's end (`open_until`) and comes back next time. A lock that's on can't be moved or turned off with `PATCH`:
   that's unlocking early.
@@ -2760,8 +2768,8 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence on the phone's Screen tab, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
-| `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` (a one-off from now) or `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}`; either with `"strict": true` | the lock |
-| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "enabled", "strict"}` (a one-off: only `title` and `strict`) | the lock; `400` for a lock that's on now (but the title, or making it strict) |
+| `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` (a one-off from now), `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}` or `{"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"}]}`; any with `"strict": true` | the lock |
+| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict"}` (a one-off: only `title` and `strict`) | the lock; `400` for a lock that's on now (but the title, or making it strict) |
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, or no passes are left |
 | `DELETE /v1/locks/{id}` | | `{"ok": true}`; `400` for a strict lock that's on |
 | `PUT /v1/locks/device` | `{"authorized": true, "allowed_apps": 3}` | what the server now knows |
@@ -2769,6 +2777,7 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 ```json
 {
   "id": 2, "title": "Bedtime", "once": false, "start": "23:00", "end": "07:00", "days": [7, 1, 2, 3, 4],
+  "windows": [{"day": 7, "start": "23:00", "end": "24:00"}, {"day": 1, "start": "00:00", "end": "07:00"}, …],
   "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "agent": "coach",
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
   "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null

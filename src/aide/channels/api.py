@@ -552,6 +552,7 @@ class LockIn(BaseModel):
     start: str | None = None  # HH:MM local
     end: str | None = None
     days: list[int] = []
+    windows: list[dict] | None = None  # [{"day": 1, "start": "09:00", "end": "12:00"}]: painted on the week
     strict: bool = False
     list_id: int | None = Field(None, alias="list")  # a list's apps; else each device's usual ones
 
@@ -561,6 +562,7 @@ class LockPatch(BaseModel):
     start: str | None = None
     end: str | None = None
     days: list[int] | None = None
+    windows: list[dict] | None = None  # replaces start, end and days
     enabled: bool | None = None
     strict: bool | None = None
     list_id: int | None = Field(None, alias="list")  # 0: no list
@@ -3355,16 +3357,16 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if body.minutes is not None:
             return locks.as_json(locks.lock_for(body.title, minutes=body.minutes, strict=body.strict,
                                                 list_id=body.list_id))
-        if body.start is None or body.end is None:
-            raise HTTPException(400, "a lock needs minutes, or a start and an end")
+        if body.windows is None and (body.start is None or body.end is None):
+            raise HTTPException(400, "a lock needs minutes, a start and an end, or windows")
         return locks.as_json(locks.schedule(body.title, body.start, body.end, body.days, strict=body.strict,
-                                            list_id=body.list_id))
+                                            list_id=body.list_id, windows=body.windows))
 
     @app.patch("/v1/locks/{lock_id}", dependencies=[Depends(auth)])
     async def edit_lock(lock_id: int, body: LockPatch):
         lock_or_404(lock_id)
         lock = locks.update(lock_id, title=body.title, start_time=body.start, end_time=body.end, days=body.days,
-                            enabled=body.enabled, strict=body.strict, list_id=body.list_id)
+                            windows=body.windows, enabled=body.enabled, strict=body.strict, list_id=body.list_id)
         return locks.as_json(lock)
 
     @app.post("/v1/locks/{lock_id}/unlock", dependencies=[Depends(auth)])

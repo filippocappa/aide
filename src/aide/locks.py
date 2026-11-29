@@ -14,6 +14,7 @@ closed `gap` minutes; the phone and the Mac spend the same day's opens.
 """
 
 import json
+import re
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
@@ -21,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from .agents import AGENTS
 from .db import utcnow
-from .routines import check_days, check_time, days_text
+from .routines import DAY_NAMES, check_days, check_time, days_text
 
 SHORTEST = timedelta(minutes=15)  # DeviceActivity won't watch a shorter interval
 LONGEST = timedelta(hours=24)  # a one-off
@@ -123,6 +124,102 @@ def _check_length(start: str, end: str) -> None:
         raise ValueError("a lock lasts at least 15 minutes (Screen Time won't watch a shorter one)")
 
 
+# -- a schedule's windows --------------------------------------------------------
+#
+# A schedule holds in pieces of the week: each a day (ISO, 1 = Monday) from a start to an end within it ("24:00" is
+# midnight at its end). Pieces that touch, across midnight too, are one stretch: Sunday 23:00–24:00 and Monday
+# 00:00–07:00 hold as one, until 07:00. A schedule made with a start, an end and days is the same pieces worked out.
+
+WEEK = 7 * 24 * 60
+WINDOWS_MOST = 70
+
+
+def _clock(value) -> int:
+    """'HH:MM' (or '24:00') as minutes after midnight."""
+    if not isinstance(value, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d|24:00", value.strip()):
+        raise ValueError(f"time must be HH:MM (24-hour, or 24:00 for midnight), not {value!r}")
+    hours, minutes = value.strip().split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def _hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _stretches(pieces: list[tuple[int, str, str]]) -> list[tuple[int, int]]:
+    """The pieces as stretches of the week: (start, length) in minutes from Monday 00:00, touching ones joined (Sunday
+    into Monday too), in order of start."""
+    spans = sorted(((day - 1) * 1440 + _clock(a), (day - 1) * 1440 + _clock(b)) for day, a, b in pieces)
+    joined: list[list[int]] = []
+    for a, b in spans:
+        if joined and a <= joined[-1][1]:
+            joined[-1][1] = max(joined[-1][1], b)
+        else:
+            joined.append([a, b])
+    if len(joined) > 1 and joined[0][0] == 0 and joined[-1][1] == WEEK:  # Sunday night into Monday morning
+        first = joined.pop(0)
+        joined[-1][1] = WEEK + first[1]
+    return [(a, b - a) for a, b in joined]
+
+
+def check_windows(windows) -> list[tuple[int, str, str]]:
+    """Windows as sent ([{"day", "start", "end"}] or [[day, start, end]]), checked and tidied: overlapping or
+    touching pieces on a day joined, in order. Each stretch lasts at least 15 minutes, and not the whole week."""
+    if not isinstance(windows, list) or not windows:
+        raise ValueError("a schedule needs at least one window: a day, a start and an end")
+    spans: dict[int, list[list[int]]] = {}
+    for w in windows:
+        day, start, end = (w.get("day"), w.get("start"), w.get("end")) if isinstance(w, dict) else (tuple(w) + (None,) * 3)[:3]
+        if not isinstance(day, int) or isinstance(day, bool) or not 1 <= day <= 7:
+            raise ValueError("a window's day is an ISO weekday, 1 = Monday … 7 = Sunday")
+        a, b = _clock(start), _clock(end)
+        if a == 24 * 60 or b <= a:
+            raise ValueError(f"a window ends after it starts, on the same day ({start}–{end}); for a night, give "
+                             "the evening and the morning as two")
+        spans.setdefault(day, []).append([a, b])
+    pieces: list[tuple[int, str, str]] = []
+    for day in sorted(spans):
+        joined: list[list[int]] = []
+        for a, b in sorted(spans[day]):
+            if joined and a <= joined[-1][1]:
+                joined[-1][1] = max(joined[-1][1], b)
+            else:
+                joined.append([a, b])
+        pieces += [(day, _hhmm(a), _hhmm(b)) for a, b in joined]
+    if len(pieces) > WINDOWS_MOST:
+        raise ValueError(f"at most {WINDOWS_MOST} windows in a schedule")
+    stretches = _stretches(pieces)
+    if sum(length for _, length in stretches) >= WEEK:
+        raise ValueError("a lock can't hold the whole week")
+    if any(length < SHORTEST.total_seconds() / 60 for _, length in stretches):
+        raise ValueError("a lock lasts at least 15 minutes (Screen Time won't watch a shorter one)")
+    return pieces
+
+
+def _legacy(start: str, end: str, days: list[int]) -> list[tuple[int, str, str]]:
+    """A start, an end and the days it starts on ([] every day) as pieces; overnight runs into the next day."""
+    a, b = _clock(start), _clock(end)
+    pieces = []
+    for day in days or range(1, 8):
+        if b > a:
+            pieces.append((day, start, end))
+        else:
+            pieces.append((day, start, "24:00"))
+            if b:
+                pieces.append((day % 7 + 1, "00:00", end))
+    return pieces
+
+
+def _as_old(stretches: list[tuple[int, int]]) -> tuple[str, str, list[int]]:
+    """The nearest start, end and days for apps that know only those: the commonest start and length under a day."""
+    groups: dict[tuple[int, int], list[int]] = {}
+    for start, length in stretches:
+        groups.setdefault((start % 1440, min(length, 1439)), []).append(start // 1440 + 1)
+    (start, length), days = max(groups.items(), key=lambda g: (len(g[1]), -g[0][0]))
+    days = sorted(set(days))
+    return _hhmm(start), _hhmm((start + length) % 1440), [] if len(days) == 7 else days
+
+
 class LockStore:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo):
         self.conn, self.tz = conn, tz
@@ -135,6 +232,9 @@ class LockStore:
             self.conn.execute("ALTER TABLE screen_unlocks ADD COLUMN limit_id INTEGER")  # lock_id 0 then
         if "focus" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
             self.conn.execute("ALTER TABLE screen_locks ADD COLUMN focus TEXT")  # a focus session's round (focus.py)
+        if "windows" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)")}:
+            # A schedule painted on the week: JSON [[day, "HH:MM", "HH:MM"], …]; NULL: start_time to end_time on days
+            self.conn.execute("ALTER TABLE screen_locks ADD COLUMN windows TEXT")
         for table in ("screen_locks", "screen_limits"):
             if "list_id" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN list_id INTEGER")  # a list's apps
@@ -152,6 +252,7 @@ class LockStore:
     def _row(self, row) -> dict:
         lock = dict(row)
         lock["days"] = json.loads(lock["days"]) if lock["days"] is not None else None
+        lock["windows"] = [tuple(w) for w in json.loads(lock["windows"])] if lock.get("windows") else None
         lock["enabled"] = bool(lock["enabled"])
         lock["strict"] = bool(lock["strict"])
         return lock
@@ -197,21 +298,32 @@ class LockStore:
             self._changed()
         return self.get(cur.lastrowid)
 
-    def schedule(self, title: str, start: str, end: str, days: list[int] | None = None, agent: str | None = None,
-                 strict: bool = False, now: datetime | None = None, list_id: int | None = None) -> dict:
-        """Every week: from `start` to `end` (the next morning when it's earlier) on `days` ([] every day)."""
-        start, end, days = check_time(start), check_time(end), check_days(days or [])
-        _check_length(start, end)
+    def schedule(self, title: str, start: str | None = None, end: str | None = None, days: list[int] | None = None,
+                 agent: str | None = None, strict: bool = False, now: datetime | None = None,
+                 list_id: int | None = None, windows: list | None = None) -> dict:
+        """Every week: from `start` to `end` (the next morning when it's earlier) on `days` ([] every day), or in
+        `windows` painted on the week (see check_windows)."""
+        if windows is not None:
+            pieces = check_windows(windows)
+            start, end, days = _as_old(_stretches(pieces))
+            stored = json.dumps(pieces)
+        else:
+            if start is None or end is None:
+                raise ValueError("a schedule needs a start and an end, or windows")
+            start, end, days = check_time(start), check_time(end), check_days(days or [])
+            _check_length(start, end)
+            stored = None
         cur = self.conn.execute(
-            "INSERT INTO screen_locks (title, start_time, end_time, days, agent, strict, list_id, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (_title(title), start, end, json.dumps(days), agent, int(strict), self._list_id(list_id),
+            "INSERT INTO screen_locks (title, start_time, end_time, days, windows, agent, strict, list_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (_title(title), start, end, json.dumps(days), stored, agent, int(strict), self._list_id(list_id),
              (now or utcnow()).isoformat()))
         self._changed()
         return self.get(cur.lastrowid)
 
     def update(self, lock_id: int, now: datetime | None = None, **changes) -> dict:
-        """A schedule's title, start, end, days, enabled, strict or list; a one-off's title or strict. Turning off,
+        """A schedule's title, start, end, days, windows, enabled, strict or list (new windows replace the start, end
+        and days, and a new start, end or days the windows); a one-off's title or strict. Turning off,
         moving or loosening a lock that's on now is refused: that's unlocking early (`unlock`), which takes a reason.
         Making it strict is fine any time. `list_id` 0 takes the list off (the usual apps again)."""
         now = now or utcnow()
@@ -223,6 +335,14 @@ class LockStore:
                 del changes["list_id"]
         if changes.get("strict") == lock["strict"]:
             del changes["strict"]
+        if "windows" in changes:
+            changes["windows"] = check_windows(changes["windows"]) if lock["days"] is not None else changes["windows"]
+            if changes["windows"] == lock["windows"]:
+                del changes["windows"]
+        elif lock["windows"] and {"start_time", "end_time", "days"} & set(changes):
+            changes["windows"] = None  # a plain start and end again
+            for key in ("start_time", "end_time", "days"):  # what's missing from the painted week's nearest
+                changes.setdefault(key, lock[key])
         free = {"title"} | ({"strict"} if changes.get("strict") else set())  # a stricter lock is never a way out
         if lock["days"] is None and set(changes) - free:
             raise ValueError("only a one-off's title can change, or it can be made strict; end it and set a new one "
@@ -233,13 +353,16 @@ class LockStore:
         lock.update(changes)
         title = _title(lock["title"])
         if lock["days"] is not None:
-            start, end = check_time(lock["start_time"]), check_time(lock["end_time"])
-            _check_length(start, end)
+            if lock["windows"]:
+                start, end, days = _as_old(_stretches(lock["windows"]))
+            else:
+                start, end, days = check_time(lock["start_time"]), check_time(lock["end_time"]), check_days(lock["days"])
+                _check_length(start, end)
             self.conn.execute(
-                "UPDATE screen_locks SET title = ?, start_time = ?, end_time = ?, days = ?, enabled = ?, strict = ?, "
-                "list_id = ? WHERE id = ?",
-                (title, start, end, json.dumps(check_days(lock["days"])), int(bool(lock["enabled"])),
-                 int(bool(lock["strict"])), lock["list_id"], lock_id))
+                "UPDATE screen_locks SET title = ?, start_time = ?, end_time = ?, days = ?, windows = ?, enabled = ?, "
+                "strict = ?, list_id = ? WHERE id = ?",
+                (title, start, end, json.dumps(days), json.dumps(lock["windows"]) if lock["windows"] else None,
+                 int(bool(lock["enabled"])), int(bool(lock["strict"])), lock["list_id"], lock_id))
         else:
             self.conn.execute("UPDATE screen_locks SET title = ?, strict = ? WHERE id = ?",
                               (title, int(bool(lock["strict"])), lock_id))
@@ -300,20 +423,32 @@ class LockStore:
 
     # -- when ----------------------------------------------------------------
 
-    def _times(self, lock: dict, day: date) -> tuple[datetime, datetime]:
-        start = datetime.combine(day, time.fromisoformat(lock["start_time"]), self.tz)
-        return start, start + timedelta(minutes=_minutes(lock["start_time"], lock["end_time"]))
+    @staticmethod
+    def pieces(lock: dict) -> list[tuple[int, str, str]]:
+        """A schedule's windows: painted, or worked out from its start, end and days."""
+        if lock["days"] is None:
+            return []
+        return list(lock["windows"] or _legacy(lock["start_time"], lock["end_time"], lock["days"]))
+
+    def _times(self, lock: dict, now: datetime, weeks: range) -> list[tuple[datetime, datetime]]:
+        """The schedule's stretches in the weeks `weeks` away from now's (local wall-clock times, so a DST change
+        keeps them where they are), in order."""
+        today = now.astimezone(self.tz).date()
+        monday = today - timedelta(days=today.weekday())
+
+        def wall(week: int, minute: int) -> datetime:
+            day = monday + timedelta(days=7 * week + minute // 1440)
+            return datetime.combine(day, time(minute % 1440 // 60, minute % 60), self.tz)
+
+        stretches = _stretches(self.pieces(lock))
+        return sorted((wall(w, a), wall(w, a + length)) for w in weeks for a, length in stretches)
 
     def window(self, lock: dict, now: datetime) -> tuple[datetime, datetime] | None:
         """The time the lock covers now (UTC), whether or not it's on or was unlocked early; None outside it."""
         if lock["days"] is None:
             start, end = datetime.fromisoformat(lock["starts_at"]), datetime.fromisoformat(lock["ends_at"])
             return (start, end) if start <= now < end else None
-        today = now.astimezone(self.tz).date()
-        for day in (today - timedelta(days=1), today):
-            if lock["days"] and day.isoweekday() not in lock["days"]:
-                continue
-            start, end = self._times(lock, day)
+        for start, end in self._times(lock, now, range(-1, 1)):
             if start <= now < end:
                 return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
         return None
@@ -333,15 +468,8 @@ class LockStore:
             return start if start > now else None
         if not lock["enabled"]:
             return None
-        today = now.astimezone(self.tz).date()
-        for n in range(8):
-            day = today + timedelta(days=n)
-            if lock["days"] and day.isoweekday() not in lock["days"]:
-                continue
-            start, _ = self._times(lock, day)
-            if start > now:
-                return start.astimezone(timezone.utc)
-        return None
+        return next((start.astimezone(timezone.utc) for start, _ in self._times(lock, now, range(0, 2))
+                     if start > now), None)
 
     # -- limits ----------------------------------------------------------------
 
@@ -743,11 +871,32 @@ class LockStore:
 
     def summary(self, lock: dict, now: datetime) -> str:
         """'Every day 22:30–07:00', or 'From 15:10 to 16:10'."""
+        if lock["days"] is not None and lock["windows"]:
+            return self._windows_text(lock)
         if lock["days"] is not None:
             days = days_text(lock["days"])
             return f"{days[:1].upper()}{days[1:]} {lock['start_time']}–{lock['end_time']}"
         start, end = datetime.fromisoformat(lock["starts_at"]), datetime.fromisoformat(lock["ends_at"])
         return f"From {self._when(start, now)} to {self._when(end, now)}"
+
+    @staticmethod
+    def _windows_text(lock: dict) -> str:
+        """'Mon–Fri 09:00–12:00, Tue 14:00–18:00': the painted stretches, same times together."""
+        groups: dict[tuple[int, int], list[int]] = {}
+        for start, length in _stretches(lock["windows"]):
+            groups.setdefault((start % 1440, length), []).append(start // 1440 + 1)
+        parts = []
+        for (start, length), days in sorted(groups.items(), key=lambda g: (min(g[1]), g[0][0])):
+            if length < 1440:
+                days = days_text(sorted(set(days)) if len(set(days)) < 7 else [])
+                parts.append(f"{days} {_hhmm(start)}–{_hhmm((start + length) % 1440)}")
+            else:
+                for day in days:
+                    end = (day - 1) * 1440 + start + length
+                    parts.append(f"{DAY_NAMES[day - 1]} {_hhmm(start)} – {DAY_NAMES[end // 1440 % 7]} "
+                                 f"{_hhmm(end % 1440)}")
+        text = ", ".join(parts)
+        return text[:1].upper() + text[1:]
 
     def as_json(self, lock: dict, now: datetime | None = None) -> dict:
         now = now or utcnow()
@@ -756,6 +905,8 @@ class LockStore:
         opened = window is not None and until is None and lock["enabled"]
         return {"id": lock["id"], "title": lock["title"], "once": lock["days"] is None,
                 "start": lock["start_time"], "end": lock["end_time"], "days": lock["days"],
+                "windows": [{"day": d, "start": a, "end": b} for d, a, b in self.pieces(lock)]
+                if lock["days"] is not None else None,
                 "starts_at": self._local(datetime.fromisoformat(lock["starts_at"])) if lock["starts_at"] else None,
                 "ends_at": self._local(datetime.fromisoformat(lock["ends_at"])) if lock["ends_at"] else None,
                 "enabled": lock["enabled"], "strict": lock["strict"], "agent": lock["agent"],

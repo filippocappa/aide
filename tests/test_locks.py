@@ -384,3 +384,64 @@ def test_api_lists_and_rations(client):
     assert client.get("/v1/locks", headers=AUTH).json()["rations"][0]["title"] == "Telegram"
     assert client.delete(f"/v1/rations/{ration['id']}", headers=AUTH).json() == {"ok": True}
     assert client.post(f"/v1/rations/{ration['id']}/open", json=body, headers=AUTH).status_code == 404
+
+
+def test_windows_painted_on_the_week(store):
+    # 2026-10-26 is a Monday. Mornings Mon–Fri, an afternoon on Tuesday, and Sunday night into Monday.
+    windows = [{"day": d, "start": "09:00", "end": "12:00"} for d in range(1, 6)]
+    windows += [{"day": 2, "start": "14:00", "end": "18:00"}, {"day": 2, "start": "17:00", "end": "18:30"},
+                {"day": 7, "start": "23:00", "end": "24:00"}, {"day": 1, "start": "00:00", "end": "07:00"}]
+    lock = store.schedule("Work", windows=windows, now=at("2026-10-26T08:00"))
+    assert store.locked_until(lock, at("2026-10-26T08:59")) is None
+    assert store.locked_until(lock, at("2026-10-26T09:00")) == at("2026-10-26T12:00")
+    assert store.locked_until(lock, at("2026-10-27T15:00")) == at("2026-10-27T18:30")  # overlapping pieces joined
+    assert store.locked_until(lock, at("2026-10-26T15:00")) is None  # only Tuesday afternoons
+    # Sunday 23:00 runs into Monday 07:00 as one, across the week's end.
+    assert store.locked_until(lock, at("2026-11-01T23:30")) == at("2026-11-02T07:00")
+    assert store.locked_until(lock, at("2026-10-26T06:00")) == at("2026-10-26T07:00")
+    assert store.next_start(lock, at("2026-10-27T12:30")) == at("2026-10-27T14:00")
+    assert store.next_start(lock, at("2026-10-30T13:00")) == at("2026-11-01T23:00")
+    data = store.as_json(lock, at("2026-10-26T10:00"))
+    assert data["locked"] and data["until"] == "2026-10-26T12:00:00+01:00"
+    assert {"day": 2, "start": "14:00", "end": "18:30"} in data["windows"] and len(data["windows"]) == 8
+    assert data["summary"] == "Mon–Fri 09:00–12:00, Tue 14:00–18:30, Sun 23:00–07:00"
+    # Older apps get the commonest stretch.
+    assert (data["start"], data["end"], data["days"]) == ("09:00", "12:00", [1, 2, 3, 4, 5])
+
+
+def test_windows_checks_and_switching_back(store):
+    with pytest.raises(ValueError, match="15 minutes"):
+        store.schedule("Short", windows=[{"day": 1, "start": "09:00", "end": "09:10"}])
+    with pytest.raises(ValueError, match="after it starts"):
+        store.schedule("Night", windows=[{"day": 1, "start": "23:00", "end": "07:00"}])
+    with pytest.raises(ValueError, match="whole week"):
+        store.schedule("Always", windows=[{"day": d, "start": "00:00", "end": "24:00"} for d in range(1, 8)])
+    # 10 minutes on Sunday night is fine when it runs on into Monday.
+    lock = store.schedule("Late", windows=[[7, "23:50", "24:00"], [1, "00:00", "01:00"]])
+    assert store.locked_until(lock, at("2026-11-01T23:55")) == at("2026-11-02T01:00")
+    # A plain start and end again drops the windows.
+    lock = store.update(lock["id"], now=at("2026-10-28T12:00"), start_time="22:00", end_time="06:00", days=[])
+    assert lock["windows"] is None and store.summary(lock, at("2026-10-28T12:00")) == "Every day 22:00–06:00"
+    assert len(store.as_json(lock)["windows"]) == 14  # every evening and every morning
+
+
+def test_painted_lock_on_now_cant_move(store):
+    lock = store.schedule("Work", windows=[{"day": 1, "start": "09:00", "end": "12:00"}])
+    with pytest.raises(ValueError, match="on now"):
+        store.update(lock["id"], now=at("2026-10-26T10:00"), windows=[{"day": 1, "start": "10:30", "end": "12:00"}])
+    lock = store.update(lock["id"], now=at("2026-10-26T13:00"), windows=[{"day": 3, "start": "10:00", "end": "11:00"}])
+    assert store.summary(lock, at("2026-10-26T13:00")) == "Wed 10:00–11:00"
+
+
+def test_windows_through_the_api(client):
+    body = {"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"},
+                                         {"day": 3, "start": "14:00", "end": "16:00"}]}
+    lock = client.post("/v1/locks", json=body, headers=AUTH).json()
+    assert lock["once"] is False and lock["summary"] == "Mon 09:00–12:00, Wed 14:00–16:00"
+    assert lock["windows"] == body["windows"]
+    windows = [{"day": 2, "start": "08:00", "end": "10:00"}]
+    lock = client.patch(f"/v1/locks/{lock['id']}", json={"windows": windows}, headers=AUTH).json()
+    assert lock["windows"] == windows and lock["summary"] == "Tue 08:00–10:00"
+    bad = client.patch(f"/v1/locks/{lock['id']}", json={"windows": [{"day": 9, "start": "08:00", "end": "10:00"}]},
+                       headers=AUTH)
+    assert bad.status_code == 400
