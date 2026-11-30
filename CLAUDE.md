@@ -319,7 +319,7 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   for it. A lock's way out (`unlock`) beside the reason: typing a random text (`Mac/MacWayOut.swift`'s `WayOutStep`,
   no pasting), a restart first (the request kept on the device, sent after the boot time passes it), a friend's
   password or set hours (the server's `guard`: those two also stand before turning it off, changing or deleting it).
-  An allowance of minutes per time on, taken as breaks (the shield dropped until `break_until`; a break still counts
+  An allowance of minutes per time on, taken as breaks (or with `break_minutes` only as breaks of that length, each asking why: Pebble's "5-min break · 2 left") (the shield dropped until `break_until`; a break still counts
   as on for what may change), and `warn`: a heads-up before it starts and a minute before a break ends (`MacHeadsUp`,
   Pebble's card; local notifications on the phone, `Support/ScreenTimeExtras.swift`).
 - Course folders (#73, `Mac/MacCourseFolders.swift`, Settings → This Mac → Course folders): each subfolder of the
