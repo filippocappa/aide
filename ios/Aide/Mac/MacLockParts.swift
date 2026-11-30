@@ -477,7 +477,7 @@ struct MacLockNowPanel: View {
                 Button("End early…") { done(); endEarly(lock) }
             } else if let (strictLock, _) = screenTime.strictOn {
                 Text(strictLock.isSealed ? "Sealed: nothing ends it early."
-                     : "Strict: only an emergency pass ends it, on the Locks page.")
+                     : "Strict: it doesn't end early.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -525,9 +525,9 @@ struct MacLockNowPanel: View {
             }
             .onAppear { until = min(max(until, range.lowerBound), range.upperBound) }
         }
-        switchRow("Strict", "No Open anyway: only an emergency pass ends it.", isOn: $strict)
+        switchRow("Strict", "No Open anyway: it doesn't end early.", isOn: $strict)
         if strict {
-            switchRow("Sealed", "No emergency pass either: nothing ends it early.", isOn: $sealed)
+            switchRow("Sealed", "Not even in an emergency.", isOn: $sealed)
         }
         if chosen.apps.isEmpty {
             Text("\(chosen.name) has nothing in it yet: add apps on the Locks page, under Lists.")

@@ -243,7 +243,7 @@ struct MacQuickLock: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Strict")
-                    Text("No Open anyway: only an emergency pass ends it.").font(.caption).foregroundStyle(.secondary)
+                    Text("No Open anyway: it doesn't end early.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Toggle("Strict", isOn: $strict).labelsHidden().toggleStyle(.switch).controlSize(.small)

@@ -8,8 +8,8 @@ import SwiftUI
 /// - Lists: what a lock closes. Distractions (Lock now's and Coach's, kept on this Mac), the app lists (named on the
 ///   server, shared with the phone), and what stays open in a focus round.
 /// - Browsers: the extension in each browser (`MacExtensionSection`).
-/// A lock made here holds on the phone too, over the phone's own apps. While a strict lock is on, the page is locked:
-/// only an emergency pass is left, as on the phone.
+/// A lock made here holds on the phone too, over the phone's own apps. While a strict lock is on, the page is locked
+/// until it's over, as on the phone.
 struct MacScreenTimeView: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @AppStorage("locksTab") private var tab = Tab.schedule
@@ -288,42 +288,12 @@ struct MacScreenTimeView: View {
             VStack(spacing: 10) {
                 LivePebble(mood: "sleeping", size: 72).foregroundStyle(Theme.accent)
                 Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
-                if lock.isSealed {
-                    Text("\(lock.title) is sealed: no pass ends it, and nothing here changes until it's over.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                } else {
-                    Text("\(lock.title) is strict: nothing here changes until it's over.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    let left = screenTime.passes?.left
-                    Button("Use an emergency pass…") { unlocking = Unlocking(lock: lock, pass: true) }
-                        .disabled(left == 0)
-                        .padding(.top, 6)
-                    Text(passesText(left)).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
+                Text("\(lock.title) is \(lock.isSealed ? "sealed" : "strict"): nothing here changes until it's over.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         }
-        if let used = screenTime.passes?.used, !used.isEmpty {
-            MacCardsHeading(title: "Passes used this month")
-            MacCard {
-                ForEach(used, id: \.self) { pass in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pass.reason)
-                        Text("\(pass.title) · \(LockClock.date(pass.at).map { $0.formatted(.dateTime.day().month().hour().minute()) } ?? "")")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    private func passesText(_ left: Int?) -> String {
-        guard let passes = screenTime.passes, let left else { return "An emergency pass ends it early." }
-        let renews = (try? Date(passes.renews, strategy: .iso8601.year().month().day()))
-            .map { $0.formatted(.dateTime.day().month(.abbreviated)) } ?? passes.renews
-        if left == 0 { return "No passes left this month: they come back on \(renews)." }
-        return "\(left) of \(passes.month) left this month (they come back on \(renews)). Coach sees why."
     }
 
     static func length(_ minutes: Int) -> String {
@@ -551,7 +521,7 @@ private struct MacLockEditor: View {
                             Text("Strict").font(.headline)
                             Text(on && lock?.isStrict == false
                                  ? "It's on now: making it strict locks this page until it's over."
-                                 : "No Open anyway: once it's on, only an emergency pass ends it early (3 a month).")
+                                 : "No Open anyway: once it's on, it doesn't end early.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -694,7 +664,7 @@ private struct MacLockEditor: View {
         }
         if let shut = MacWayOut.shut(lock) { return "\(shut) can it end early, be switched off or deleted." }
         if lock.isSealed { return "Sealed: nothing ends it early. Switching it off or deleting it waits till it's over." }
-        if lock.isStrict { return "To switch it off or delete it, end it early first: strict takes an emergency pass." }
+        if lock.isStrict { return "Strict: it doesn't end early. Switching it off or deleting it waits till it's over." }
         return "To switch it off or delete it, end it early first."
     }
 
@@ -725,9 +695,9 @@ private struct MacLockEditor: View {
                         }
                         .fixedSize()
                     }
-                    if !lock.isSealed, MacWayOut.shut(lock) == nil {
-                        Button(lock.isStrict ? "Use a pass…" : "End early…") {
-                            endingEarly = MacScreenTimeView.Unlocking(lock: lock, pass: lock.isStrict)
+                    if !lock.isSealed, !lock.isStrict, MacWayOut.shut(lock) == nil {
+                        Button("End early…") {
+                            endingEarly = MacScreenTimeView.Unlocking(lock: lock, pass: false)
                         }
                     }
                 }
@@ -746,7 +716,7 @@ private struct MacLockEditor: View {
         }
     }
 
-    /// How it can end early, besides Strict's pass: a reason (with a 10 s wait), a long text, a restart, a friend's
+    /// How it can end early (not at all when strict): a reason (with a 10 s wait), a long text, a restart, a friend's
     /// password, or only in set hours. A friend's password and the hours guard switching it off, changing and
     /// deleting it too.
     private var wayOutCard: some View {
@@ -755,7 +725,8 @@ private struct MacLockEditor: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Way out").font(.headline)
-                    Text("What ending it early takes" + (strict ? ", besides an emergency pass." : "."))
+                    Text(strict ? "Strict: it doesn't end early, but this still guards switching it off and changing it."
+                         : "What ending it early takes.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -968,9 +939,11 @@ private struct MacLimitRow: View {
                 Text(limit.title).font(.headline).lineLimit(1)
                 Spacer(minLength: 6)
                 if screenTime.holds(limit) {
-                    Button(limit.strict ? "Use a pass…" : "End early…", action: endEarly)
-                        .controlSize(.small)
-                        .disabled(limit.strict && screenTime.passes?.left == 0)
+                    if limit.strict {
+                        Image(systemName: "lock.fill").foregroundStyle(.secondary).help("Held until midnight")
+                    } else {
+                        Button("End early…", action: endEarly).controlSize(.small)
+                    }
                 } else {
                     Toggle(limit.title, isOn: Binding(get: { limit.enabled },
                                                       set: { on in Task { await screenTime.setEnabled(limit, on) } }))
@@ -1080,8 +1053,7 @@ private struct MacLimitEditor: View {
             Section {
                 Toggle("Strict", isOn: $strict)
             } footer: {
-                Text("Once it's used up, it ends early only with an emergency pass (3 a month), and it can't be "
-                     + "loosened or deleted until tomorrow.")
+                Text("Once it's used up, it doesn't end early, and it can't be loosened or deleted until tomorrow.")
             }
             if let limit {
                 Section {

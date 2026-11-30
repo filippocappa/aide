@@ -369,6 +369,7 @@ private struct ConnectionSettingsView: View {
     @ObservedObject var connection: ConnectionCheck
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var env: AppEnvironment
+    @State private var exit = false
 
     var body: some View {
         Form {
@@ -381,6 +382,9 @@ private struct ConnectionSettingsView: View {
                     case .failed: Text("Not connected").foregroundStyle(.red)
                     }
                 }
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 3) { exit = true }
+                .sheet(isPresented: $exit) { EmergencyExit() }
                 if case .failed(let text) = connection.state { ErrorRow(text: text) }
                 BusyButton(title: "Check again", busy: connection.state == .checking) {
                     await connection.check(env.api, configured: settings.isConfigured)
@@ -838,5 +842,171 @@ private struct LocationSettingsView: View {
         case .notDetermined: "Not shared"
         default: "Off"
         }
+    }
+}
+
+/// The emergency pass, kept out of the way (2026-11-30: a button on the Locks page made it too easy; the user knows it
+/// exists, not where, and asks Claude when they need it). It ends a strict lock, limit or focus round early, on every
+/// device: what the emergency is, 300 random characters typed out key by key (no pasting), a minute's wait, and one of
+/// the month's passes (docs/API.md, "Screen Time"). A sealed lock has none.
+private struct EmergencyExit: View {
+    @EnvironmentObject private var screenTime: ScreenTimeService
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+
+    private enum Held: Hashable {
+        case lock(ScreenLock), limit(ScreenLimit)
+
+        var title: String {
+            switch self {
+            case .lock(let lock): lock.focus != nil ? "Focus round" : lock.title
+            case .limit(let limit): limit.title
+            }
+        }
+    }
+
+    static let length = 300
+    static let wait = 60
+
+    @State private var picked: Held?
+    @State private var reason = ""
+    @State private var password = ""
+    @State private var typedDone = false
+    @State private var left = EmergencyExit.wait
+    @State private var isBusy = false
+    @State private var error: String?
+    #if os(iOS)
+    @State private var code = UnlockText.make(EmergencyExit.length)
+    @State private var typed = ""
+    #endif
+
+    /// What a pass could end now: strict, not sealed, holding (a break going doesn't count as open).
+    private var held: [Held] {
+        let locks = screenTime.locks.filter { $0.isStrict && !$0.isSealed }.filter { lock in
+            var holding = lock
+            holding.breakUntil = nil
+            return LockClock.until(holding) != nil
+        }
+        let limits = screenTime.limits.filter { $0.strict && screenTime.holds($0) }
+        return locks.map(Held.lock) + limits.map(Held.limit)
+    }
+
+    private var passesLeft: Int { screenTime.passes?.left ?? 0 }
+    private var trimmed: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var needsPassword: Bool {
+        if case .lock(let lock) = picked { return lock.unlock?.how == UnlockRule.password }
+        return false
+    }
+    private var typedOut: Bool {
+        #if os(iOS)
+        UnlockText.matches(typed, code)
+        #else
+        typedDone
+        #endif
+    }
+    private var ready: Bool {
+        picked != nil && passesLeft > 0 && trimmed.count >= 10 && typedOut && left == 0 && !isBusy
+            && (!needsPassword || !password.isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if held.isEmpty {
+                    Section { Text("Nothing strict is holding now.").foregroundStyle(.secondary) }
+                } else {
+                    Section {
+                        Picker("End", selection: $picked) {
+                            Text("Choose").tag(Held?.none)
+                            ForEach(held, id: \.self) { item in Text(item.title).tag(Held?.some(item)) }
+                        }
+                    } footer: {
+                        Text(passesLine)
+                    }
+                    Section {
+                        TextField("What's the emergency?", text: $reason, axis: .vertical).lineLimit(2...4)
+                    } footer: {
+                        Text("Coach sees it.")
+                    }
+                    Section {
+                        typing
+                    } header: {
+                        Text("Type this out")
+                    }
+                    if needsPassword {
+                        Section { SecureField("Your friend types the password", text: $password) }
+                    }
+                    if let error = error ?? screenTime.lastError {
+                        Section { Text(error).foregroundStyle(.red) }
+                    }
+                }
+            }
+            .navigationTitle("Emergency")
+            .navigationBarTitleDisplayMode(.inline)
+            .macSheetTitle("Emergency")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Keep it") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isBusy { ProgressView() } else {
+                        Button(left > 0 ? "End it (\(left))" : "End it") { Task { await end() } }.disabled(!ready)
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 480, height: 620)
+        #endif
+        .task {
+            if picked == nil, held.count == 1 { picked = held[0] }
+            while left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                left -= 1
+            }
+        }
+    }
+
+    @ViewBuilder private var typing: some View {
+        #if os(iOS)
+        Text(UnlockText.grouped(code)).font(.system(.footnote, design: .monospaced)).textSelection(.disabled)
+        TypedOnlyField(text: $typed).frame(height: 24)
+        #else
+        WayOutStep(rule: UnlockRule(how: UnlockRule.text, length: Self.length), password: .constant(""), done: $typedDone)
+        #endif
+    }
+
+    private var passesLine: String {
+        guard let passes = screenTime.passes else { return "Uses one of the month's passes." }
+        let used = passes.used.map { "\($0.title): \($0.reason)" }
+        return "\(passes.left) of \(passes.month) passes left this month." + (used.isEmpty ? "" : " Used: " + used.joined(separator: "; "))
+    }
+
+    private func end() async {
+        guard let picked else { return }
+        isBusy = true
+        defer { isBusy = false }
+        error = nil
+        var done = false
+        switch picked {
+        case .lock(let lock):
+            if let focus = lock.focus {
+                do {
+                    _ = try await env.api.endFocus(focus, reason: trimmed, pass: true)
+                    done = true
+                } catch {
+                    self.error = error.localizedDescription
+                }
+                await env.refreshFocus()
+                await screenTime.sync()
+            } else {
+                done = await screenTime.unlock(lock, reason: trimmed, pass: true, password: needsPassword ? password : nil)
+            }
+        case .limit(let limit):
+            #if os(iOS)
+            done = await screenTime.unlock(limit, reason: trimmed, pass: true)
+            #else
+            done = await screenTime.unlock(MacHold(limit: limit, until: Date()), reason: trimmed, pass: true)
+            #endif
+        }
+        if done { dismiss() }
     }
 }

@@ -387,7 +387,8 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 - **Health:** Apple Health uploads and the scores, a page per metric, weight, bedtime (#53), habits (limit habits,
   some counted from Health); the phone's tabs are Team · Study · Health (Body · Food) · Screen · Settings (2026-11-29).
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
-- **Screen Time:** locks (strict ones end early only with a pass), daily limits, the usage report; the Mac holds the
+- **Screen Time:** locks (strict ones don't end early in the app: the emergency pass is hidden on purpose, 2026-11-30, and
+  where isn't written here; the user asks Claude), daily limits, the usage report (Screen tab: Usage | Rules); the Mac holds the
   same locks and limits itself, apps and websites (#30). Nudges while still at a device (#84): firmer ones toward
   bedtime, and off the Work list during a study or `#focus` event; Pebble on the Mac, notifications on the phone.
   Not tried for real on the phone yet.

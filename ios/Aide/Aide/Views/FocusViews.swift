@@ -56,8 +56,7 @@ struct FocusStartSheet: View {
                 Section {
                     Toggle("Strict", isOn: $strict)
                 } footer: {
-                    Text(strict ? "A round ends early only with an emergency pass (\(passes?.left ?? 3) left this month). "
-                                    + "Breaks end freely."
+                    Text(strict ? "A round doesn't end early. Breaks end freely."
                                 : "A round ends early with a reason, which Professor and Coach see. Breaks end freely.")
                 }
                 Section {
@@ -214,11 +213,14 @@ struct FocusCard: View {
             HStack {
                 Text(session.rhythm + (session.strict ? " · strict" : "")).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
-                Button(phase.isFocus ? "End early…" : "End the session") {
-                    if phase.isFocus { ending = Ending(pass: session.strict) } else { confirmBreak = true }
+                // A strict round holds to its end.
+                if !(phase.isFocus && session.strict) {
+                    Button(phase.isFocus ? "End early…" : "End the session") {
+                        if phase.isFocus { ending = Ending(pass: false) } else { confirmBreak = true }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(phase.isFocus ? Color.secondary : Theme.study)
                 }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(phase.isFocus ? Color.secondary : Theme.study)
             }
         }
         .card()

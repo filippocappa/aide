@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Screen Time on the Mac (#30): while a lock holds, the apps it covers can't be used. Aide quits one whenever it
 /// opens or comes forward (Dock, Finder, Raycast, ⌘-Tab) and when the lock starts, and Pebble pops up asleep above
-/// that app's Dock icon to say so, with Open anyway (a reason and a 10 s wait, or an emergency pass on a strict lock).
+/// that app's Dock icon to say so, with Open anyway (a reason and a 10 s wait; a strict lock has none).
 /// An app that won't quit (an unsaved document asking) is hidden instead and comes back when the lock ends. A website
 /// on the list is closed as a tab (the browser stays open) when it's in front or playing, seen at each of `MacUsage`'s
 /// ticks, and opened again after Open anyway. It's a commitment device, not a real lock.
@@ -595,7 +595,7 @@ final class NudgePanel: NSPanel {
 /// the words readable on any window, white ones too. Pebble is asleep; startled awake by each try (a shake of the
 /// head), awake and leaning toward the pointer when it comes near, thinking while you type a reason, happy when it
 /// lets you in. Open anyway (or a click on Pebble) grows the pill into the reason and Unlock after a 10 s wait (a
-/// strict lock: an emergency pass, as on the phone). The ×, Esc or a click on Pebble folds it again. Nothing to keep it
+/// strict or sealed lock has no Open anyway: only its breaks, if it gives any). The ×, Esc or a click on Pebble folds it again. Nothing to keep it
 /// closed: Pebble goes by itself.
 private struct LockNudgeView: View {
     @ObservedObject var model: LockNudgeModel
@@ -632,9 +632,8 @@ private struct LockNudgeView: View {
     private var isStrict: Bool { hold?.isStrict == true }
     /// A ration's opens left today, when a ration holds it.
     private var opensLeft: Int? { hold?.ration.map { screenTime.opensLeft($0) } }
-    private var noPasses: Bool { isStrict && screenTime.passes?.left == 0 }
-    /// No pass ends it: nothing to offer.
-    private var sealed: Bool { hold?.isSealed == true }
+    /// Strict or sealed: nothing ends it early here, so nothing to offer but its breaks.
+    private var sealed: Bool { hold?.isSealed == true || isStrict }
     /// The content moves with the icon only as far as the panel lets it; Pebble goes the rest of the way.
     private var slide: CGFloat { max(-20, min(20, model.shift)) }
     private var pebbleX: CGFloat { model.shift - slide }
@@ -671,15 +670,15 @@ private struct LockNudgeView: View {
 
     private var detail: String? {
         guard let hold, !model.happy else { return nil }
-        if sealed { return "Sealed: nothing ends it early" }
-        if noPasses { return "No emergency passes left this month" }
-        if let shut { return "\(shut) can it end early" }
+        if hold.isSealed { return "Sealed: nothing ends it early" }
+        if let shut, !isStrict { return "\(shut) can it end early" }
         if freeUsed, !model.expanded { return "\(hold.title) · its \(hold.lock?.allowance ?? 0) min of free time used" }
         if let breaks, !model.expanded, model.title == nil {
             return breaks.left == 0 ? "\(hold.title) · its \(breaks.total) breaks used"
                 : "\(hold.title) · \(breaks.left) of \(breaks.total) breaks of \(breaks.minutes) min left"
         }
         if let note = model.note { return note }
+        if isStrict { return "\(hold.title) is strict: it holds to the end" }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
         if let ration = hold.ration, let left = opensLeft {
             return left == 0 ? "\(ration.summary): they come back at midnight"
@@ -718,8 +717,8 @@ private struct LockNudgeView: View {
                     NudgeButton("\(breaks.minutes)-min break · \(breaks.left) left", prominent: true, action: startBreak)
                         .transition(.opacity)
                 } else if !model.expanded && !model.happy && hold != nil {
-                    if !noPasses && !sealed && shut == nil {
-                        NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
+                    if !sealed && shut == nil {
+                        NudgeButton("Open anyway", prominent: true, action: start)
                             .transition(.opacity)
                     }
                 }
@@ -749,7 +748,7 @@ private struct LockNudgeView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, 18)
         .padding(.trailing, model.expanded || model.happy
-                 || noPasses || sealed || shut != nil || hold?.list != nil || opensLeft == 0
+                 || sealed || shut != nil || hold?.list != nil || opensLeft == 0
                  || model.title != nil ? 18 : 6)
         .padding(.vertical, 6)
         .frame(minHeight: 46)
@@ -805,7 +804,7 @@ private struct LockNudgeView: View {
     }
 
     private func start() {
-        guard !noPasses, shut == nil, let hold, hold.ration == nil, hold.list == nil else { return }
+        guard !sealed, shut == nil, let hold, hold.ration == nil, hold.list == nil else { return }
         breaking = false
         reason = ""
         password = ""

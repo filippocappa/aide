@@ -4,7 +4,7 @@ import SwiftUI
 /// Settings → Screen Time (docs/API.md, "Screen Time"): allow it, the apps a lock usually leaves open, lock now, and
 /// the weekly locks, each with its own apps if it wants (everything but a few at bedtime, only social apps while
 /// studying). Coach sets locks in chat too. Ending one early takes a reason and a short wait. While a strict lock is
-/// on, the page is locked: only an emergency pass (3 a month) is left.
+/// on, the page is locked until it's over.
 struct ScreenTimeView: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     @State private var picking = false
@@ -71,7 +71,7 @@ struct ScreenTimeView: View {
         .task { await screenTime.sync() }
     }
 
-    /// A strict lock is on: nothing changes here until it's over, but for an emergency pass.
+    /// A strict lock is on: nothing changes here until it's over.
     @ViewBuilder
     private func strictPage(_ lock: ScreenLock, until: Date) -> some View {
         Section {
@@ -82,7 +82,7 @@ struct ScreenTimeView: View {
                 } else {
                     Text("Locked until \(Self.time(until))").font(.title3.weight(.semibold))
                 }
-                Text(lock.isSealed ? "\(lock.title) is sealed: no pass ends it, nothing here changes until it's over."
+                Text(lock.isSealed ? "\(lock.title) is sealed: nothing here changes until it's over."
                      : "\(lock.title) is strict: nothing here changes until it's over.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
@@ -100,7 +100,7 @@ struct ScreenTimeView: View {
             Section {
                 Menu { BreakButtons(lock: lock, host: "locks") } label: { Label("Take a break", systemImage: "pause.circle") }
             } footer: {
-                Text("\(lock.allowanceLeft ?? 0) min of breaks left this time.")
+                Text(Self.breaksLeft(lock) + " this time.")
             }
         }
         Section {
@@ -108,41 +108,15 @@ struct ScreenTimeView: View {
         } header: {
             Text("This week")
         }
-        let left = screenTime.passes?.left
-        if !lock.isSealed {
-        Section {
-            Button {
-                unlocking = Unlocking(lock: lock, pass: true)
-            } label: {
-                Label("Use an emergency pass", systemImage: "cross.case")
-            }
-            .disabled(left == 0)
-        } header: {
-            Text("Emergency")
-        } footer: {
-            Text(passesText(left))
-        }
-        }
-        if let used = screenTime.passes?.used, !used.isEmpty {
-            Section("Used this month") {
-                ForEach(used, id: \.self) { pass in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pass.reason)
-                        Text("\(pass.title) · \(LockClock.date(pass.at).map { $0.formatted(.dateTime.day().month().hour().minute()) } ?? "")")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
     }
 
-    private func passesText(_ left: Int?) -> String {
-        guard let passes = screenTime.passes, let left else { return "An emergency pass ends it early." }
-        let renews = (try? Date(passes.renews, strategy: .iso8601.year().month().day()))
-            .map { $0.formatted(.dateTime.day().month(.abbreviated)) } ?? passes.renews
-        if left == 0 { return "No passes left this month: they come back on \(renews)." }
-        return "\(left) of \(passes.month) left this month (they come back on \(renews)). A pass ends this lock now; "
-            + "Coach sees why."
+    /// "2 breaks of 5 min left" for a lock whose breaks ask why, else "15 min of breaks left".
+    static func breaksLeft(_ lock: ScreenLock) -> String {
+        if let size = lock.breakMinutes {
+            let left = lock.breaksLeft ?? 0
+            return "\(left) break\(left == 1 ? "" : "s") of \(size) min left, each with a reason"
+        }
+        return "\(lock.allowanceLeft ?? 0) min of breaks left"
     }
 
     @ViewBuilder
@@ -174,7 +148,7 @@ struct ScreenTimeView: View {
                     LabeledContent {
                         Menu("Take a break") { BreakButtons(lock: lock, host: "locks") }
                     } label: {
-                        Text("\(lock.allowanceLeft ?? 0) min of breaks left").font(.subheadline).foregroundStyle(.secondary)
+                        Text(Self.breaksLeft(lock)).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             } else if let (lock, until) = screenTime.onBreak {
@@ -229,9 +203,8 @@ struct ScreenTimeView: View {
             Text("Locks")
         } footer: {
             Text(macOnlyLine + "The week shows what locks this phone: tap it for the full size. Coach sets locks in chat too: "
-                 + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one ends "
-                 + "early only with an emergency pass (\(screenTime.passes?.month ?? 3) a month), and locks this page "
-                 + "while it's on.")
+                 + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one doesn't "
+                 + "end early, and locks this page while it's on.")
         }
         Section {
             ForEach(screenTime.limits) { limit in
@@ -247,7 +220,7 @@ struct ScreenTimeView: View {
             Text("Daily limits")
         } footer: {
             Text("Some apps get so much time a day, then they lock until midnight: Social, 30 minutes. Ending one "
-                 + "early for the day takes a reason (a strict one, an emergency pass). Coach sees them.")
+                 + "early for the day takes a reason (a strict one doesn't end early). Coach sees them.")
         }
         Section {
             ForEach(screenTime.rations) { ration in
@@ -536,8 +509,8 @@ private struct LockEditor: View {
             } footer: {
                 Text(lock?.locked == true && lock?.isStrict == false
                      ? "It's on now: making it strict locks this page until it's over."
-                     : "Once it's on, it ends early only with an emergency pass (3 a month), not with a reason or "
-                        + "through Coach, and this page is locked until it's over.")
+                     : "Once it's on, it doesn't end early, not with a reason or through Coach, and this page is "
+                        + "locked until it's over.")
             }
             .listRowBackground(Theme.row)
             .disabled(lock?.locked == true && lock?.isStrict == true)
@@ -857,9 +830,11 @@ private struct LimitRow: View {
             }
             Spacer()
             if screenTime.holds(limit) {
-                Button(limit.strict ? "Pass…" : "End…", action: endEarly)
-                    .buttonStyle(.bordered)
-                    .disabled(limit.strict && screenTime.passes?.left == 0)
+                if limit.strict {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityLabel("Held until midnight")
+                } else {
+                    Button("End…", action: endEarly).buttonStyle(.bordered)
+                }
             } else {
                 Toggle(limit.title, isOn: Binding(get: { limit.enabled },
                                                   set: { on in Task { await screenTime.setEnabled(limit, on) } }))
@@ -963,8 +938,7 @@ private struct LimitEditor: View {
             Section {
                 Toggle("Strict", isOn: $strict).tint(Theme.toggle).disabled(held)
             } footer: {
-                Text("Once it's used up, it ends early only with an emergency pass (3 a month), and can't be "
-                     + "loosened until the next day.")
+                Text("Once it's used up, it doesn't end early, and can't be loosened until the next day.")
             }
             .listRowBackground(Theme.row)
             if let limit {
