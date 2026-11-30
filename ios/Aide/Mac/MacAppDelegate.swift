@@ -56,7 +56,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
             guard shield == nil else { return }
             MacUsage.shared.start()
             shield = MacShield(screenTime: env.screenTime)
-            nudges = MacNudges(api: env.api)
+            nudges = MacNudges(api: env.api, screenTime: env.screenTime)
             nudges?.onLock = { await AppEnvironment.shared.screenTime.sync() } // the lock the server just made, held now
         } else {
             shield?.stop()

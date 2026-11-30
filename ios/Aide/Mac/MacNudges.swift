@@ -16,6 +16,7 @@ import SwiftUI
 @MainActor
 final class MacNudges {
     private let api: APIClient
+    private let screenTime: ScreenTimeService
     private let card = NudgeCard()
     private var plan: NudgePlan?
     private var steps: [(step: BedtimeStep, at: Date, until: Date)] = []
@@ -51,8 +52,9 @@ final class MacNudges {
     private static let going: TimeInterval = 20 * 60
     private static let shownKey = "nudgesShown"
 
-    init(api: APIClient) {
+    init(api: APIClient, screenTime: ScreenTimeService) {
         self.api = api
+        self.screenTime = screenTime
         shown = (UserDefaults.standard.dictionary(forKey: Self.shownKey) as? [String: Date] ?? [:])
             .filter { Date().timeIntervalSince($0.value) < 2 * 86400 }
         card.answered = { [weak self] content, answer in self?.answered(content, answer) }
@@ -209,7 +211,8 @@ final class MacNudges {
         if lastStep != nil { offSinceStep += elapsed }
     }
 
-    /// What's off task in front, or playing beside it: the site, else the app's name.
+    /// What's off task in front, or playing beside it: the site, else the app's name. What a lock or limit already
+    /// holds isn't: the shield (or the extension's page) says so, and Pebble saying it twice was one too many.
     private func offTask(_ look: MacUsage.Look, _ list: ScreenList?) -> String? {
         guard let entries = list.map({ Set($0.mac) }), !entries.isEmpty else { return nil }
         var tries: [(entry: String, name: String)] = []
@@ -217,7 +220,7 @@ final class MacNudges {
         if let front = look.front { tries.append((front, look.frontName ?? front)) }
         tries += look.playingSites.map { (MacSites.entry($0), $0) }
         tries += look.playing.map { ($0.key, $0.value) }
-        return tries.first { MacSites.covers(entries, $0.entry) }?.name
+        return tries.first { MacSites.covers(entries, $0.entry) && screenTime.covering($0.entry) == nil }?.name
     }
 
     // MARK: Answers

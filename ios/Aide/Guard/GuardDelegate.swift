@@ -21,7 +21,7 @@ final class GuardDelegate: NSObject, NSApplicationDelegate {
         self.screenTime = screenTime
         MacUsage.shared.start()
         shield = MacShield(screenTime: screenTime)
-        nudges = MacNudges(api: api)
+        nudges = MacNudges(api: api, screenTime: screenTime)
         nudges?.onLock = { [weak screenTime] in
             await screenTime?.sync() // the lock the server just made, held now
             MacGuard.tell()
