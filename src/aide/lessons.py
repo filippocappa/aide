@@ -95,8 +95,8 @@ and analogies, which must be right. Bold a key term the first time it comes.
 idea, put that figure's line in the step exactly as the notes have it (one per step at most). No headings in a step.
 - Again: the same idea for a student who didn't get it, another way: simpler words, a different angle, a worked \
 number or an analogy; 40–120 words.
-- Say: only for a step with formulas or symbols: the step as it should be read aloud, the maths in words ("Y \
-equals C plus I plus G"). Leave it out otherwise.
+- Say: only for a step with a formula on its own line: that formula as it should be read aloud, in words ("Y \
+equals C plus I plus G"); it's read in its place, the rest of the step as written. Leave it out otherwise.
 - Key idea: the step in one line.
 - Two checks on the step's idea, testing understanding, not the wording: a multiple choice with 3–4 options, one \
 right ([x]) and the others the mistakes students really make, each with why after " :: " (one sentence: why it's \

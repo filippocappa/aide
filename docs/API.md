@@ -1878,7 +1878,7 @@ false}`.
 Lesson: a brief plus `{"topic": {"id": "t_…", "title": "…"}, "course": 2, "error": "…" or null (failed), "waiting":
 "2026-10-31T18:00:00Z" or null (building, held at the plan's limit until about then), "hook": "markdown", "goals":
 ["You'll be able to …"], "steps": [{"n": 1, "title": "…", "body": "markdown (formulas, figures as in a topic)",
-"again": "markdown", "say": "the step to read aloud, maths in words" or null (read `body` then), "key_idea": "…",
+"again": "markdown", "say": "its formula read aloud, in words" or null (read in place of `body`'s first formula on its own line, the rest of `body` as written; since 2026-11-30, before: instead of `body`), "key_idea": "…",
 "checks": [{"n": 1, "type": "choice", "question": "…", "options": [{"letter": "A", "text": "…"}]}, {"n": 2, "type":
 "write", "question": "…"}], "answers": {"1": {"answer": "B", "correct": false}}}], "explained": null or {"text": "…",
 "verdict": "partly", "got": ["…"], "missing": ["…"], "review": [2, 4] (step numbers), "feedback": "…"},

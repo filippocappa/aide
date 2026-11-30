@@ -38,6 +38,10 @@ def test_a_step_is_read_without_markdown_or_formulas():
                   "- one *idea*\n- [[Topic|another]] with $c_1$\n\n![a figure](figure:f_ab/2)")
     assert text == "Demand makes output. When you spend, someone earns: one idea. another with c₁."
     assert spoken("", "Just this.") == "Just this."
+    # The formula in words where the formula is, the rest of the step around it.
+    assert spoken("Rules", "Pay a quarter.\n\n$$P \\ge 0.25 C$$\n\nThen the rest.\n$$X$$", "P is at least a quarter of C") \
+        == "Rules. Pay a quarter. P is at least a quarter of C. Then the rest."
+    assert spoken("", "With $c_1$ only.", "c one") == "With c₁ only."
     assert len(spoken("T", "A sentence here. " * 600)) <= 5_000
 
 
@@ -85,7 +89,8 @@ def test_a_step_read_aloud(api):
     url = f"/v1/lessons/{api.lesson}/speech"
     r = api.client.get(url, params={"step": 1}, headers=AUTH)
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
-    assert api.eleven.calls[0]["text"] == "Demand makes output. Y equals C plus I plus G."  # its `say`
+    assert api.eleven.calls[0]["text"] == ("Demand makes output. When you spend, someone earns: demand sets output "
+                                           "in the short run. Y equals C plus I plus G.")  # its `say` for the formula
     again = api.client.get(url, params={"step": 1, "part": "again"}, headers=AUTH)
     assert again.status_code == 200 and api.eleven.calls[1]["text"] == "Think of a café: more customers, more coffee made."
     api.client.get(url, params={"step": 1}, headers=AUTH)

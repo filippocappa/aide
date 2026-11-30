@@ -2578,7 +2578,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if not 1 <= step <= len(steps):
             raise HTTPException(404, f"no step {step}")
         s = steps[step - 1]
-        text = spoken(s["title"], s.get("say") or s["body"]) if part == "body" else spoken("", s["again"])
+        text = spoken(s["title"], s["body"], s.get("say")) if part == "body" else spoken("", s["again"])
         said = "it" if lessons.translated(lesson, lang) else language(text)  # as written: the notes' language
         try:
             path = await speech.audio(text, said)

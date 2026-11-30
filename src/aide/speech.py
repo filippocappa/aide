@@ -123,11 +123,22 @@ class Speech:
         return r.json().get("voices") or []
 
 
-def spoken(title: str, markdown: str) -> str:
-    """A step as it's read: its title, then the text without markdown, figures or formulas on their own lines
-    (the maths in a sentence as Unicode), at most MAX_CHARS."""
+def spoken(title: str, markdown: str, say: str | None = None) -> str:
+    """A step as it's read: its title, then the text without markdown or figures (the maths in a sentence as
+    Unicode), at most MAX_CHARS. A formula on its own line is read as `say` (the step's maths in words, which the
+    lessons' model writes as the formula alone: read instead of the step, it was all you heard, 2026-11-30): the
+    first such formula becomes it, the others go; with none, `say` isn't read (the text has the maths)."""
     s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", markdown)
-    s = re.sub(r"\$\$[\s\S]*?\$\$", "", s)
+    said = False
+
+    def formula(_: re.Match) -> str:
+        nonlocal said
+        if said or not (say or "").strip():
+            return ""
+        said = True
+        return "\n" + say.strip() + "\n"
+
+    s = re.sub(r"\$\$[\s\S]*?\$\$", formula, s)
     s = plain_math(s)
     s = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", s)  # [[link|text]]
     s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)  # [text](url)
