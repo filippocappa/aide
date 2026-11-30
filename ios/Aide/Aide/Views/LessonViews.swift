@@ -20,9 +20,13 @@ struct LessonView: View {
     /// "it" to read lessons in Italian (translated once, kept); "en": as written. One choice for every lesson.
     @AppStorage("lessonLang") private var lessonLang = "en"
 
-    init(topic: LessonTopicRef, course: Int, courseName: String? = nil) {
+    /// Straight to the step it was left at, when it's half done (Study now), instead of the start.
+    var resume = false
+
+    init(topic: LessonTopicRef, course: Int, courseName: String? = nil, resume: Bool = false) {
         self.course = course
         self.courseName = courseName
+        self.resume = resume
         _topic = State(initialValue: topic)
     }
 
@@ -35,7 +39,7 @@ struct LessonView: View {
         NavigationStack {
             Group {
                 if let lesson, lesson.ready {
-                    LessonRun(lesson: lesson, courseName: courseName,
+                    LessonRun(lesson: lesson, courseName: courseName, resume: resume,
                               next: { ref in withAnimation { self.lesson = nil; topic = ref } },
                               rewrite: { Task { await open(again: true) } },
                               restart: { Task { await open(restart: true) } },
@@ -127,6 +131,7 @@ extension LessonTopicRef: Identifiable {}
 private struct LessonRun: View {
     @State var lesson: Lesson
     var courseName: String?
+    var resume = false
     let next: (LessonTopicRef) -> Void
     let rewrite: () -> Void
     let restart: () -> Void
@@ -277,6 +282,10 @@ private struct LessonRun: View {
         .sensoryFeedback(trigger: result) { _, new in
             guard let correct = new?.correct else { return nil }
             return correct ? .success : .error
+        }
+        .onAppear {
+            // Opened to go on (Study now): the step it was left at, not the start.
+            if resume, phase == .intro, !lesson.finished, lesson.at > 0, lesson.at < steps.count { phase = .step(lesson.at) }
         }
         .onDisappear { voice.stop() }
         .lessonKeys($keys) { press in key(press) }
@@ -445,7 +454,7 @@ private struct LessonRun: View {
         let key = LessonVoice.key(s.n, part, lesson.lang)
         let on = voice.playing == key
         return Button {
-            let text = part == "again" ? s.again : s.say ?? s.body
+            let text = part == "again" ? s.again : LessonVoice.readable(s)
             voice.toggle(text, from: source(s.n, part),
                          next: part == "body" && s.n < steps.count ? source(s.n + 1, "body") : nil)
         } label: {
@@ -1382,6 +1391,14 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     }
 
     /// The text without figures, formulas on their own lines or LaTeX commands.
+    /// A step as it's read: its text, with its first formula on its own line read as `say` (the formula in words)
+    /// and the others left out, as the server reads it (speech.py).
+    static func readable(_ s: LessonStep) -> String {
+        guard let say = s.say?.trimmingCharacters(in: .whitespacesAndNewlines), !say.isEmpty,
+              let formula = s.body.range(of: #"\$\$[\s\S]*?\$\$"#, options: .regularExpression) else { return s.body }
+        return s.body.replacingCharacters(in: formula, with: "\n" + say + "\n")
+    }
+
     static func spoken(_ text: String) -> String {
         var s = text.replacingOccurrences(of: #"!\[[^\]]*\]\([^)]*\)"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\$\$[\s\S]*?\$\$"#, with: "", options: .regularExpression)

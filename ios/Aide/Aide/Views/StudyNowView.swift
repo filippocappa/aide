@@ -166,7 +166,7 @@ struct StudyNowView: View {
         switch step.kind {
         case "lesson":
             if let topic = step.topic {
-                LessonView(topic: topic, course: id, courseName: name)
+                LessonView(topic: topic, course: id, courseName: name, resume: true)
             }
         case "review":
             StudySessionView(course: id, courseName: name, due: true, preset: StudyPreset(limit: step.count),
@@ -218,6 +218,12 @@ struct StudyNowView: View {
                 answered = []
             }
             error = nil
+            // A lesson left halfway comes first, before any warm-up: it opens at once, at its step (closing it shows the
+            // round).
+            if !again, let first = fresh.steps.first(where: { $0.kind == "lesson" }), first.topic != nil,
+               let brief = first.lesson, brief.at > 0, brief.at < (brief.count ?? .max) {
+                opened = first
+            }
         } catch {
             self.error = error.localizedDescription
         }
