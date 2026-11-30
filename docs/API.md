@@ -1846,7 +1846,9 @@ Since 2026-10-31 (`lessons.py`): a topic taught a step at a time, Brilliant's wa
 practising it. Professor writes a lesson once per topic from its notes (the smart model, through the notes engine: the
 Claude plan when it's on, where a lesson waits at the plan's limit like notes do; ~$0.10 a topic on OpenRouter): a
 hook and goals, then 4–18 steps (about one per 280 words of the topic's notes, since 2026-11-29), each one idea in a short read, the same idea told another way ("Not quite"), and two
-checks, a multiple choice and a question answered in words (asked when the first is missed). A lesson is kept; it's
+checks, both multiple choice since 2026-12-01 (the second uses the idea from another angle), each with the right answer
+explained for when it's missed. Before, the second was a question answered in words; the lessons written then were
+given a second choice and the explanations when the server started (`upgrade`), but a `write` check is still marked. A lesson is kept; it's
 written again when the notes changed and it isn't started (a started one is `stale` until asked `again`). While the
 user goes through it, Ask, a written check's mark and the explanation back call the fast model while they wait: the
 plan first, OpenRouter at its limit, never a wait. Finishing a lesson writes the next two topics' lessons in the
@@ -1882,11 +1884,13 @@ Lesson: a brief plus `{"topic": {"id": "t_…", "title": "…"}, "course": 2, "e
 "checks": [{"n": 1, "type": "choice", "question": "…", "options": [{"letter": "A", "text": "…"}]}, {"n": 2, "type":
 "write", "question": "…"}], "answers": {"1": {"answer": "B", "correct": false}}}], "explained": null or {"text": "…",
 "verdict": "partly", "got": ["…"], "missing": ["…"], "review": [2, 4] (step numbers), "feedback": "…"},
-"lang": "it" or null, "updated_at"}`. No keys or reasons until a check is answered. A step has at least the choice; the `write` one can be
-missing.
+"lang": "it" or null, "updated_at"}`. No keys or reasons until a check is answered. A step has at least one choice; the
+second check can be missing, and is a `choice` (since 2026-12-01) or, in an older lesson, `write`.
 
 Check result: `{"step": 1, "check": 1, "type": "choice", "answer": "B", "correct": false, "key": "C", "feedback": "why
-B is wrong", "key_why": "why C is right", "awarded": null, "expected": null}`. A `write` check: `key` and `key_why`
+B is wrong", "key_why": "why C is right", "key_text": "C's text", "explanation": "the right answer explained, 2–4
+sentences, for when it's missed" or null, "awarded": null, "expected": null}` (`key_text` and `explanation` since
+2026-12-01). A `write` check: `key`, `key_why`, `key_text` and `explanation`
 null, `awarded` 0, 0.5 or 1, `correct` (at least 0.5), `feedback` from the fast model, `expected` what a right answer
 has. When the marking failed, `correct`, `awarded` and `feedback` are null: show `expected` and let the user judge.
 A wrong answer may carry `weak_prerequisite` (since 2026-11-11, #66), as in a quiz check: a topic it builds on that

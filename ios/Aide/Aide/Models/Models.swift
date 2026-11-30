@@ -2693,6 +2693,9 @@ struct LessonCheckResult: Decodable, Hashable {
     var key: String?
     var feedback: String?
     var keyWhy: String?
+    /// A choice: the right option's text, and the right answer explained (lessons since 2026-12-01).
+    var keyText: String? = nil
+    var explanation: String? = nil
     var awarded: Double?
     var expected: String?
     /// Wrong: a topic it builds on that isn't known yet (#66).

@@ -585,14 +585,25 @@ private struct LessonRun: View {
                   : partly ? "circle.lefthalf.filled" : "xmark.circle.fill")
                 .font(.headline).foregroundStyle(color)
             if let feedback = r.feedback, !feedback.isEmpty {
-                MathText.text(feedback).font(.subheadline).lineSpacing(2)
-            }
-            if !right, let why = r.keyWhy, !why.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("THE ANSWER IS \(r.key ?? "")").font(.caption2.weight(.semibold)).tracking(0.5)
-                        .foregroundStyle(.secondary)
-                    MathText.text(why).font(.subheadline).lineSpacing(2)
+                    if !right, r.type == "choice" {
+                        Text("WHY NOT \(r.answer)").font(.caption2.weight(.semibold)).tracking(0.5)
+                            .foregroundStyle(.secondary)
+                    }
+                    MathText.text(feedback).font(.subheadline).lineSpacing(2)
                 }
+            }
+            if !right, r.type == "choice", let key = r.key {
+                let explained = [r.explanation, r.keyWhy].compactMap { $0 }.first { !$0.isEmpty }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("THE ANSWER IS \(key)").font(.caption2.weight(.semibold)).tracking(0.5)
+                        .foregroundStyle(.secondary)
+                    if let text = r.keyText, !text.isEmpty {
+                        MathText.text(text).font(.subheadline.weight(.semibold)).lineSpacing(2)
+                    }
+                    if let explained { MathText.text(explained).font(.subheadline).lineSpacing(3) }
+                }
+                .padding(.top, 2)
             }
             if let expected = r.expected, !expected.isEmpty, !right {
                 VStack(alignment: .leading, spacing: 4) {

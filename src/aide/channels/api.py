@@ -2560,9 +2560,9 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                 c = t["steps"][body.step - 1]["checks"][body.check - 1]
             out = {"step": body.step, "check": body.check, "type": c["type"], "answer": body.answer.strip(),
                    "correct": None, "awarded": None, "key": None, "feedback": None, "key_why": None,
-                   "expected": c.get("answer")}
+                   "key_text": None, "explanation": None, "expected": c.get("answer")}
         if plain:
-            for k in ("feedback", "key_why", "expected"):
+            for k in ("feedback", "key_why", "key_text", "explanation", "expected"):
                 if out.get(k):
                     out[k] = readable(out[k], latex, inline)
         return out

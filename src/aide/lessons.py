@@ -4,9 +4,10 @@
 A lesson is written once per topic from its notes (the smart model, through the engine: the Claude plan when the
 user chose it for notes): a hook and the goals, then 4–18 steps (about one per `WORDS_PER_STEP` words of notes, so a
 long topic's lesson covers it as fully as a short one's), each one idea in a short read, the same idea told
-another way for "Not quite", and two checks: multiple choice with why each option is right or wrong (no model call
-to answer it), then a question answered in words for when the first was missed. It's kept, and written again when
-the notes change and the lesson hasn't been started. The model writes it as tagged text, not JSON: LaTeX's
+another way for "Not quite", and two multiple-choice checks (since 2026-12-01: a question answered in words right
+after reading was too hard), each with why each option is right or wrong and the right answer explained for when it's
+missed (no model call to answer them). Older lessons were given those by `upgrade`; a `write` check is still marked
+if one is left. It's kept, and written again when the notes change and the lesson hasn't been started. The model writes it as tagged text, not JSON: LaTeX's
 backslashes (\\frac, \\theta) turn into JSON escapes without a word.
 
 While the user goes through it, three things call the model, each while they wait, so never paused at the plan's
@@ -98,10 +99,13 @@ number or an analogy; 40–120 words.
 - Say: only for a step with a formula on its own line: that formula as it should be read aloud, in words ("Y \
 equals C plus I plus G"); it's read in its place, the rest of the step as written. Leave it out otherwise.
 - Key idea: the step in one line.
-- Two checks on the step's idea, testing understanding, not the wording: a multiple choice with 3–4 options, one \
-right ([x]) and the others the mistakes students really make, each with why after " :: " (one sentence: why it's \
-right, or the mistake behind it); then a different question, asked when they miss the first, answered in a \
-sentence or a number, with what a right answer must have.
+- Two multiple-choice checks on the step's idea, testing understanding, not the wording. The first asks the idea \
+itself; the second makes them use it from another angle (a short case, an example, a number to work out), never \
+the first one reworded. Each has 3–4 options, one right ([x]) and the others the mistakes students really make, \
+each with why after " :: " (one or two sentences: why it's right; for a wrong one, the mistake behind it and what's \
+actually so). Then "Explain:" and 2–4 sentences teaching the right answer to a student who picked a wrong one: the \
+reasoning from the step, in order, with the notes' terms (the rule or article, the number worked through), not the \
+option repeated.
 - Write in the language of the notes.
 
 Answer in exactly this form, nothing before or after:
@@ -119,14 +123,43 @@ Answer in exactly this form, nothing before or after:
 ## Key idea
 …
 ## Choice
+<the first question>
+- [ ] <an option> :: <why it's wrong>
+- [x] <the right option> :: <why it's right>
+- [ ] <an option> :: <why it's wrong>
+Explain: <the right answer explained>
+## Choice
+<the second question>
+- [x] <the right option> :: <why it's right>
+- [ ] <an option> :: <why it's wrong>
+- [ ] <an option> :: <why it's wrong>
+Explain: <the right answer explained>
+# Step: …"""
+
+UPGRADE_PROMPT = """You are Professor, a university tutor. A lesson's steps each have a multiple-choice check, and \
+some a question answered in words. You get each step's text and its checks. For every step, give back:
+- "Explain:" for its multiple choice: 2–4 sentences teaching the right answer to a student who picked a wrong one: \
+the reasoning from the step, in order, with its terms (the rule or article, the number worked through), not the \
+option repeated.
+- In place of its question in words (when it has one; else a new one on the step's idea): a second multiple choice \
+that makes them use the idea from another angle than the first (a short case, an example, a number to work out), \
+never the first one reworded. 3–4 options, one right ([x]) and the others the mistakes students really make, each \
+with why after " :: " (one or two sentences: why it's right; for a wrong one, the mistake behind it and what's \
+actually so), then "Explain:" as above.
+Only what the step supports. Formulas in $…$. In the language of the lesson. Answer in exactly this form, a block \
+per step in order, nothing before or after:
+
+# Step 1
+Explain: …
+## Choice
 <the question>
 - [ ] <an option> :: <why it's wrong>
 - [x] <the right option> :: <why it's right>
 - [ ] <an option> :: <why it's wrong>
-## Write
-<the question>
-Answer: <what a right answer must have>
-# Step: …"""
+Explain: …
+# Step 2
+…"""
+UPGRADE_TOKENS = 16_000
 
 ASK_PROMPT = """You are Professor, tutoring a university student through a lesson, one step at a time, on their \
 phone. They're on a step and ask about it ("I don't get it" too). Answer that, directly, in 40–150 words, talking to \
@@ -244,7 +277,9 @@ class LessonStore:
     # -- writing it --------------------------------------------------------------------
 
     async def run(self) -> None:
-        """Writes the queued lessons, one at a time; the ones a restart cut off first."""
+        """Writes the queued lessons, one at a time; the ones a restart cut off first. Older lessons get today's
+        checks beside it (`upgrade`)."""
+        self._upgrading = asyncio.ensure_future(self.upgrade_all())
         for row in self.conn.execute("SELECT public_id FROM lessons WHERE status = 'building'").fetchall():
             self.queue.put_nowait(row[0])
         while True:
@@ -328,10 +363,12 @@ class LessonStore:
                 raise ValueError(f"answer is one of {', '.join(o['letter'] for o in c['options'])}")
             right = next(o for o in c["options"] if o["letter"] == c["key"])
             out |= {"answer": chosen["letter"], "correct": chosen is right, "awarded": None, "key": c["key"],
-                    "feedback": chosen["why"], "key_why": right["why"], "expected": None}
+                    "feedback": chosen["why"], "key_why": right["why"], "key_text": right["text"],
+                    "explanation": c.get("explain") or None, "expected": None}
         else:
             answer = answer[:EXPLAIN_CHARS]
-            out |= {"answer": answer, "key": None, "key_why": None, "expected": c["answer"]}
+            out |= {"answer": answer, "key": None, "key_why": None, "key_text": None, "explanation": None,
+                    "expected": c["answer"]}
             self._record(lesson, step, check, {"answer": answer, "correct": None})
             q = {"text": c["question"], "model_answer": c["answer"], "points": 1.0}
             with usage.labels(purpose="lesson mark"):
@@ -429,6 +466,74 @@ class LessonStore:
                 self.want(t)
             out.append(t)
         return out
+
+    # -- older lessons ---------------------------------------------------------------
+
+    @staticmethod
+    def outdated(content: dict) -> list[int]:
+        """The steps (numbers) still on the old checks: a choice without its explanation, or no second choice."""
+        return [n for n, s in enumerate(content["steps"], 1)
+                if sum(c["type"] == "choice" for c in s["checks"]) < 2
+                or any(c["type"] == "choice" and not c.get("explain") for c in s["checks"])]
+
+    async def upgrade_all(self) -> None:
+        """Every ready lesson still on the old checks upgraded, the latest started first."""
+        rows = self.conn.execute("SELECT public_id, content FROM lessons WHERE status = 'ready' "
+                                 "ORDER BY started_at IS NULL, updated_at DESC").fetchall()
+        for public_id, content in rows:
+            if not content or not self.outdated(json.loads(content)):
+                continue
+            try:
+                log.info("lesson %s: %d steps given today's checks", public_id, await self.upgrade(public_id))
+            except Exception:
+                log.exception("couldn't upgrade lesson %s", public_id)
+
+    async def upgrade(self, public_id: str) -> int:
+        """A lesson written before 2026-12-01 given today's checks: each choice its explanation, the written check
+        turned into a second multiple choice (the smart model, once a lesson). Its answers to a replaced check are
+        dropped; a translation is made again. The steps changed."""
+        lesson = self._get(public_id, ready=True)
+        todo = self.outdated(lesson["content"])
+        if not todo:
+            return 0
+        topic = self.notebook._row(lesson["topic_id"])
+        course_var.set(topic["course_id"])
+        parts = []
+        for n in todo:
+            s = lesson["content"]["steps"][n - 1]
+            text = f"# Step {n}: {s['title']}\n{s['body']}\n"
+            for c in s["checks"]:
+                if c["type"] == "choice":
+                    text += f"\nMultiple choice: {c['question']}\n" + "".join(
+                        f"- [{'x' if o['letter'] == c['key'] else ' '}] {o['text']} :: {o['why']}\n" for o in c["options"])
+                else:
+                    text += f"\nIn words: {c['question']}\nAnswer: {c['answer']}\n"
+            parts.append(text)
+        with usage.labels(purpose="lesson"):
+            text = await self.ask(UPGRADE_PROMPT, [{"type": "text", "text": f"Topic: {topic['title']}\n\n"
+                                                   + "\n".join(parts)}], UPGRADE_TOKENS, False, False)
+        got = _upgrades(text, self.rng)
+        current = self._get(public_id, ready=True)
+        if current["content"] != lesson["content"]:  # written again meanwhile
+            return 0
+        content, answers, changed = copy.deepcopy(lesson["content"]), dict(lesson["answers"]), 0
+        for n in todo:
+            if n not in got:
+                continue
+            explain, second = got[n]
+            checks = content["steps"][n - 1]["checks"]
+            first = checks[0]
+            if first["type"] == "choice" and not first.get("explain") and explain:
+                first["explain"] = explain
+            if second and sum(c["type"] == "choice" for c in checks) < 2:
+                checks[1:] = [second]
+                answers.pop(f"{n}.2", None)
+            changed += 1
+        if changed:
+            self._save(lesson["id"], content=content, answers=answers)
+            for lang in lesson.get("translations") or {}:
+                await self.translate(public_id, lang)
+        return changed
 
     # -- in another language ---------------------------------------------------------
 
@@ -585,6 +690,8 @@ def _blocks(content: dict) -> list[list[tuple[str, str]]]:
             b.append((f"s{n}.c{i}.q", c["question"]))
             for o in c.get("options") or []:
                 b += [(f"s{n}.c{i}.{o['letter']}", o["text"]), (f"s{n}.c{i}.{o['letter']}.why", o["why"])]
+            if c.get("explain"):
+                b.append((f"s{n}.c{i}.explain", c["explain"]))
             if c["type"] == "write":
                 b.append((f"s{n}.c{i}.answer", c["answer"]))
         steps.append(b)
@@ -626,6 +733,8 @@ def _apply(content: dict, got: dict[str, str]) -> dict:
             for o in c.get("options") or []:
                 o["text"] = got.get(f"s{n}.c{i}.{o['letter']}") or o["text"]
                 o["why"] = got.get(f"s{n}.c{i}.{o['letter']}.why") or o["why"]
+            if c.get("explain"):
+                c["explain"] = got.get(f"s{n}.c{i}.explain") or c["explain"]
             if c["type"] == "write":
                 c["answer"] = got.get(f"s{n}.c{i}.answer") or c["answer"]
     return out
@@ -654,8 +763,8 @@ LETTERS = "ABCDE"
 
 def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
     """The lesson from the model's tagged text: {"hook", "goals", "steps": [{"title", "body", "again", "say",
-    "key_idea", "checks"}]}. A step missing its text or a sound multiple choice is left out; a broken written
-    check is dropped from its step. The options are shuffled (models like putting the answer second). ValueError
+    "key_idea", "checks"}]}. A step missing its text or a sound multiple choice is left out; a broken second
+    check is dropped from its step (a written one is read only where there's no second choice). The options are shuffled (models like putting the answer second). ValueError
     when fewer than 2 steps are left."""
     rng = rng or random.Random()
     text = re.sub(r"^```\w*\s*|```\s*$", "", text.strip())
@@ -670,6 +779,8 @@ def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
             continue
         if top == "step" and (m := _SUB.match(line)):
             sub = m.group(1).lower()
+            if sub == "choice" and (n := sum(k.startswith("choice") for k in step["parts"])):
+                sub = f"choice{n + 1}"  # a step has two: choice, choice2
             step["parts"].setdefault(sub, [])
             continue
         if top == "hook":
@@ -682,10 +793,10 @@ def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
     out = []
     for s in steps[:MAX_STEPS + 2]:
         p = {k: "\n".join(v).strip() for k, v in s["parts"].items()}
-        choice = _choice(p.get("choice", ""), rng)
-        if not p.get("body") or choice is None:
+        choices = [c for k in p if k.startswith("choice") and (c := _choice(p[k], rng))][:2]
+        if not p.get("body") or not choices:
             continue
-        checks = [choice] + ([w] if (w := _write(p.get("write", ""))) else [])
+        checks = choices + ([w] if len(choices) < 2 and (w := _write(p.get("write", ""))) else [])
         out.append({"title": s["title"] or f"Step {len(out) + 1}", "body": p["body"],
                     "again": p.get("again") or "", "say": p.get("say") or None,
                     "key_idea": " ".join((p.get("key idea") or s["title"]).split())[:300], "checks": checks})
@@ -694,10 +805,17 @@ def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
     return {"hook": "\n".join(hook).strip(), "goals": goals[:4], "steps": out[:MAX_STEPS]}
 
 
+_EXPLAIN = re.compile(r"^\s*\**explain\**\s*:\s*", re.I)
+
+
 def _choice(block: str, rng: random.Random) -> dict | None:
-    question, options = [], []
+    question, options, explain = [], [], None
     for line in block.splitlines():
-        if m := _OPTION.match(line):
+        if explain is not None:
+            explain.append(line)
+        elif options and _EXPLAIN.match(line):
+            explain = [_EXPLAIN.sub("", line)]
+        elif m := _OPTION.match(line):
             option, _, why = m.group(2).partition("::")
             options.append({"text": option.strip(), "why": why.strip(), "right": m.group(1) != " "})
         elif not options and line.strip():
@@ -708,9 +826,23 @@ def _choice(block: str, rng: random.Random) -> dict | None:
     rng.shuffle(options)
     for letter, o in zip(LETTERS, options):
         o["letter"] = letter
-    return {"type": "choice", "question": "\n".join(question).strip(),
-            "options": [{"letter": o["letter"], "text": o["text"], "why": o["why"]} for o in options],
-            "key": next(o["letter"] for o in options if o["right"])}
+    out = {"type": "choice", "question": "\n".join(question).strip(),
+           "options": [{"letter": o["letter"], "text": o["text"], "why": o["why"]} for o in options],
+           "key": next(o["letter"] for o in options if o["right"])}
+    if explain and (text := "\n".join(explain).strip()):
+        out["explain"] = text
+    return out
+
+
+def _upgrades(text: str, rng: random.Random) -> dict[int, tuple[str | None, dict | None]]:
+    """`upgrade`'s answer: {step: (the first choice's explanation, the second choice)}."""
+    out = {}
+    for m in re.finditer(r"(?ms)^#\s*Step\s+(\d+)[^\n]*\n(.*?)(?=^#\s*Step\s+\d+|\Z)", text):
+        head, *rest = re.split(r"(?im)^##\s*Choice\s*:?\s*$", m.group(2), maxsplit=1)
+        head = head.strip()
+        explain = _EXPLAIN.sub("", head).strip() if _EXPLAIN.match(head) else None
+        out[int(m.group(1))] = (explain or None, _choice(rest[0], rng) if rest else None)
+    return out
 
 
 def _write(block: str) -> dict | None:

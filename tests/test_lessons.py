@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aide.channels.api import create_app
-from aide.lessons import ASK_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, TRANSLATE_PROMPT, LessonStore, parse_lesson
+from aide.lessons import (ASK_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, TRANSLATE_PROMPT, UPGRADE_PROMPT, LessonStore,
+                          parse_lesson)
 from aide.quiz import MARK_PROMPT
 from aide.reminders import ReminderStore
 from test_api import AUTH, TOKEN
@@ -33,9 +34,13 @@ What sets output in the short run?
 - [x] Demand :: Firms make what's bought.
 - [ ] The money supply alone :: Money works through interest rates, not directly.
 - [ ] Prices :: Prices are fixed in the short run here.
-## Write
-If G rises by 10, what happens to Y at first?
-Answer: Y rises by 10 times the multiplier $\frac{1}{1-c_1}$.
+Explain: In the short run prices don't move, so firms make
+what's bought: output follows demand.
+## Choice
+G rises by 10. What happens to Y at first?
+- [ ] Nothing :: Spending is someone's income.
+- [x] It rises by more than 10 :: The multiplier.
+Explain: Y rises by 10 times $\frac{1}{1-c_1}$.
 # Step: The multiplier
 Each euro spent is spent again, in part: with $c_1 = 0.6$ the multiplier is $\frac{1}{1-c_1} = 2.5$.
 ## Again
@@ -101,12 +106,17 @@ def test_parse_lesson_reads_the_tagged_text_and_keeps_latex():
     one, two = lesson["steps"]
     assert "$$Y = C + I + G$$" in one["body"] and one["say"] == "Y equals C plus I plus G." and two["say"] is None
     assert one["again"].startswith("Think of a café")
-    choice, write = one["checks"]
+    choice, second = one["checks"]  # two multiple choices, each explained
     assert choice["type"] == "choice" and len(choice["options"]) == 3
     right = next(o for o in choice["options"] if o["letter"] == choice["key"])
     assert right["text"] == "Demand" and right["why"] == "Firms make what's bought."
-    assert write == {"type": "write", "question": "If G rises by 10, what happens to Y at first?",
-                     "answer": r"Y rises by 10 times the multiplier $\frac{1}{1-c_1}$."}
+    assert choice["explain"] == "In the short run prices don't move, so firms make\nwhat's bought: output follows demand."
+    assert second["type"] == "choice" and second["question"] == "G rises by 10. What happens to Y at first?"
+    assert len(second["options"]) == 2 and second["explain"] == r"Y rises by 10 times $\frac{1}{1-c_1}$."
+    # an older lesson's step: a choice and a written check
+    assert "explain" not in two["checks"][0] and two["checks"][1] == {
+        "type": "write", "question": "Why is the multiplier above 1?",
+        "answer": "spending becomes income that is partly spent again."}
     assert r"\frac{1}{1-0.5}" in next(o["why"] for o in two["checks"][0]["options"] if o["text"] == "2")
     with pytest.raises(ValueError):
         parse_lesson("# Hook\nNothing else.")
@@ -132,28 +142,30 @@ def test_a_lesson_written_from_the_notes_then_gone_through(ls):
     assert step["say"] == "Y equals C plus I plus G." and step["answers"] == {}
     choice = step["checks"][0]
     assert "key" not in choice and all("why" not in o for o in choice["options"])  # nothing given away
-    assert step["checks"][1] == {"n": 2, "type": "write",
-                                 "question": "If G rises by 10, what happens to Y at first?"}
+    assert step["checks"][1]["type"] == "choice" and "explain" not in step["checks"][1]
+    assert lesson["steps"][1]["checks"][1] == {"n": 2, "type": "write", "question": "Why is the multiplier above 1?"}
 
     raw = ls.store.lesson(lesson["id"])["content"]["steps"][0]["checks"][0]
     wrong = next(o["letter"] for o in raw["options"] if o["letter"] != raw["key"])
     got = ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 1, "check": 1, "answer": wrong},
                       headers=AUTH).json()
     assert got["correct"] is False and got["key"] == raw["key"] and got["key_why"] == "Firms make what's bought."
-    assert got["feedback"] in {o["why"] for o in raw["options"]}
+    assert got["feedback"] in {o["why"] for o in raw["options"]} and got["key_text"] == "Demand"
+    assert got["explanation"].startswith("In the short run prices don't move")
     assert len(ls.ask.calls) == 1  # a choice needs no model
 
     ls.ask.answers[MARK_PROMPT].append(json.dumps({"points": 1, "feedback": "Right: times the multiplier."}))
     got = ls.api.post(f"/v1/lessons/{lesson['id']}/check",
-                      json={"step": 1, "check": 2, "answer": "it goes up by more than 10"}, headers=AUTH).json()
+                      json={"step": 2, "check": 2, "answer": "it goes up by more than 10"}, headers=AUTH).json()
     assert got["correct"] is True and got["awarded"] == 1 and got["feedback"] == "Right: times the multiplier."
+    assert got["explanation"] is None and got["key_text"] is None
     assert ls.ask.calls[-1]["fast"] and ls.ask.calls[-1]["live"]  # the fast model, never waiting
     assert "it goes up by more than 10" in ls.ask.calls[-1]["text"]
 
     ls.ask.answers[MARK_PROMPT].append(RuntimeError("down"))  # a mark that fails: what was expected, no verdict
-    got = ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 1, "check": 2, "answer": "more"},
+    got = ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 2, "check": 2, "answer": "more"},
                       headers=AUTH).json()
-    assert got["correct"] is None and got["expected"].startswith("Y rises by 10")
+    assert got["correct"] is None and got["expected"].startswith("spending becomes income")
 
     ls.ask.answers[ASK_PROMPT].append("Because each euro is spent again.")
     r = ls.api.post(f"/v1/lessons/{lesson['id']}/ask",
@@ -168,6 +180,7 @@ def test_a_lesson_written_from_the_notes_then_gone_through(ls):
     assert ls.api.post(f"/v1/lessons/{lesson['id']}/progress", json={"at": 9}, headers=AUTH).status_code == 400
     again = ls.api.get(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
     assert again["at"] == 1 and again["started_at"] and again["steps"][0]["answers"]["1"]["correct"] is False
+    assert again["steps"][1]["answers"]["2"]["correct"] is None
 
     ls.ask.answers[EXPLAIN_PROMPT].append(json.dumps({
         "verdict": "partly", "got": ["demand sets output"], "missing": ["the multiplier's formula"],
@@ -307,3 +320,35 @@ def test_a_lesson_read_in_italian(ls):
     ls.api.post(f"/v1/topics/{demand['public_id']}/lesson", json={"again": True}, headers=AUTH)
     build(ls)
     assert ls.api.get(f"/v1/topics/{demand['public_id']}/lesson?lang=it", headers=AUTH).json()["lang"] is None
+
+
+UPGRADED = r"""# Step 2
+Explain: Each euro spent is income
+that is spent again, in part.
+## Choice
+With $c_1 = 0.8$, G up by 1 raises Y by:
+- [ ] 0.8 :: That's only the first round.
+- [x] 5 :: $\frac{1}{1-0.8} = 5$.
+- [ ] 1 :: Spending is spent again.
+Explain: $\frac{1}{0.2} = 5$.
+"""
+
+
+def test_an_older_lesson_given_two_choices_and_explanations(ls):
+    demand = ls.topics[0]
+    lesson = ls.api.post(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
+    build(ls)
+    ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 2, "check": 2, "answer": "x"}, headers=AUTH)
+    assert ls.store.outdated(ls.store.lesson(lesson["id"])["content"]) == [2]
+    ls.ask.answers[UPGRADE_PROMPT] = [UPGRADED]
+    assert asyncio.run(ls.store.upgrade(lesson["id"])) == 1
+    call = ls.ask.calls[-1]
+    assert call["system"] == UPGRADE_PROMPT and not call["fast"] and "# Step 1" not in call["text"]
+    assert "In words: Why is the multiplier above 1?" in call["text"] and "- [x] 2 :: " in call["text"]
+    after = ls.store.lesson(lesson["id"])
+    one, two = after["content"]["steps"][1]["checks"]
+    assert one["explain"] == "Each euro spent is income\nthat is spent again, in part." and one["question"].startswith("With $c_1 = 0.5$")
+    assert two["type"] == "choice" and two["question"].startswith("With $c_1 = 0.8$") and two["explain"]
+    assert "2.2" not in after["answers"] and ls.store.outdated(after["content"]) == []
+    assert asyncio.run(ls.store.upgrade(lesson["id"])) == 0  # nothing left: no call
+    assert ls.ask.calls[-1] is call
