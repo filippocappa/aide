@@ -1290,6 +1290,9 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         synthesizer.delegate = self
     }
 
+    /// How fast a step is read: a little quicker than the voice's own pace.
+    static let rate: Float = 1.25
+
     static func key(_ step: Int, _ part: String, _ lang: String?) -> String { "\(step)|\(part)|\(lang ?? "")" }
 
     func toggle(_ text: String, from source: Source, next: Source? = nil) {
@@ -1355,6 +1358,8 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         sessionForSpeech()
         let player = try AVAudioPlayer(data: data)
         player.delegate = self
+        player.enableRate = true
+        player.rate = Self.rate
         self.player = player
         loading = false
         if !player.play() { playing = nil }
@@ -1366,6 +1371,7 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         sessionForSpeech()
         let utterance = AVSpeechUtterance(string: spoken)
         utterance.voice = VoiceController.bestVoice(for: Self.language(of: spoken))
+        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.12)
         synthesizer.speak(utterance)
     }
 

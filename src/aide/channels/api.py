@@ -2584,7 +2584,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             path = await speech.audio(text, said)
         except SpeechError as e:
             raise HTTPException(e.status, str(e))
-        return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=31536000"})
+        return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})  # a step's text can change under the same address
 
     @app.post("/v1/lessons/{lesson_id}/ask", dependencies=[Depends(auth)])
     async def lesson_question(lesson_id: str, body: LessonAsk, plain: bool = False, latex: bool = False,

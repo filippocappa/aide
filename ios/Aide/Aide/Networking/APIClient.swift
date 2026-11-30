@@ -1531,8 +1531,10 @@ final class APIClient {
     func lessonSpeech(_ id: String, step: Int, part: String = "body", lang: String? = nil) async throws -> Data {
         var query = [URLQueryItem(name: "step", value: String(step)), URLQueryItem(name: "part", value: part)]
         if let lang { query.append(URLQueryItem(name: "lang", value: lang)) }
-        let (data, http) = try await fetch(try request("GET", "/v1/lessons/\(id)/speech", query: query, auth: true,
-                                                       timeout: 60, body: nil))
+        var req = try request("GET", "/v1/lessons/\(id)/speech", query: query, auth: true, timeout: 60, body: nil)
+        // Never the phone's URL cache: a step's text can change under the same address (the server keeps the MP3s).
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, http) = try await fetch(req)
         try check(data, http)
         return data
     }
