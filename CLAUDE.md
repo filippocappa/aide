@@ -310,7 +310,9 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   opened). A page it stopped makes Pebble say why on the Mac. No way around it: while any hold has websites, a
   browser without the extension beating (or kept out of private windows) and Firefox and the like are quit, with
   Pebble saying why (not in the first hour after the folder first appears: time to set it up). The Locks page's Browsers tab
-  shows each browser and how to turn it on. The extension's test:
+  shows each browser and how to turn it on. yt-dlp (or youtube-dl, `python -m yt_dlp`) run from a Terminal for a held site
+  (a bare video id counts as YouTube) is stopped too, with ffmpeg under it (`Mac/MacDownloads.swift`, every 2 s while
+  websites are held), and Pebble says so. The extension's test:
   `node ios/Aide/ExtensionTests/background.test.js`.
   Allow lists, channels, ways out, breaks (2026-11-30): a list with `only` keeps open only what's on it (the
   "mode:only" marker in `MacSites`; the Dock, Spotlight and the like always open, `MacLockApps.alwaysOpen`; on the

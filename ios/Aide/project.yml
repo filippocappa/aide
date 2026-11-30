@@ -334,6 +334,7 @@ targets:
       - Mac/MacBrowser.swift
       - Mac/MacUsage.swift
       - Mac/MacNudges.swift
+      - Mac/MacDownloads.swift
       - Mac/MacExtension.swift
       - Mac/ExtensionFiles.swift
       - Mac/iOSCompat.swift

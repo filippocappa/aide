@@ -42,6 +42,8 @@ final class MacShield {
     /// minute to reach Aide).
     private var browserWarned: [pid_t: Date] = [:]
     private static let browserGrace: TimeInterval = 75
+    /// Downloads stopped (`MacDownloads`), so Pebble says so once each.
+    private var stoppedDownloads: Set<pid_t> = []
 
     init(screenTime: ScreenTimeService) {
         self.screenTime = screenTime
@@ -110,6 +112,7 @@ final class MacShield {
     private func followExtension() {
         headsUp.look()
         let holds = screenTime.siteHolds()
+        stopDownloads(held: !holds.isEmpty)
         ExtensionFiles.write(ExtensionFiles.Rules(holds: holds.map { Self.rule($0.hold, $0.entries) }))
         let beats = ExtensionFiles.readBeats()
         safariGuards = NSRunningApplication.runningApplications(withBundleIdentifier: MacExtension.safari).first.map {
@@ -178,6 +181,31 @@ final class MacShield {
                        note: MacExtension.note(state, browser: name))
         }
         browserWarned = stillWarned
+    }
+
+    /// yt-dlp from a Terminal for a site that's held: stopped, and Pebble says why above the app in front.
+    private func stopDownloads(held: Bool) {
+        guard held else {
+            stoppedDownloads = []
+            return
+        }
+        let running = MacDownloads.running()
+        stoppedDownloads.formIntersection(running.map(\.pid))
+        for download in running {
+            let entries = download.urls.isEmpty ? [MacSites.entry("youtube.com/watch")] : download.urls.compactMap { url in
+                url.host() == "youtu.be" ? MacSites.entry("youtube.com/watch") : MacSites.entry(for: url)
+            }
+            guard let (entry, hold) = entries.lazy.compactMap({ e in self.screenTime.covering(e).map { (e, $0) } }).first
+            else { continue }
+            NSLog("Aide: stopping yt-dlp (\(download.pid)) for \(entry) while \(hold.title) holds it")
+            MacDownloads.stop(download.pid)
+            guard stoppedDownloads.insert(download.pid).inserted else { continue }
+            let site = MacSites.site(of: entry).map { $0.split(separator: "/").first.map(String.init) ?? $0 } ?? "That site"
+            nudge.show(app: "yt-dlp", bundleID: entry, hold: hold,
+                       above: NSWorkspace.shared.frontmostApplication.flatMap(DockIcon.top(of:)),
+                       title: "yt-dlp stopped",
+                       note: "\(site) is held by \(hold.title) till \(MacHold.time(hold.until))")
+        }
     }
 
     /// A hold as the extension reads it.
@@ -647,7 +675,7 @@ private struct LockNudgeView: View {
         if noPasses { return "No emergency passes left this month" }
         if let shut { return "\(shut) can it end early" }
         if freeUsed, !model.expanded { return "\(hold.title) · its \(hold.lock?.allowance ?? 0) min of free time used" }
-        if let breaks, !model.expanded {
+        if let breaks, !model.expanded, model.title == nil {
             return breaks.left == 0 ? "\(hold.title) · its \(breaks.total) breaks used"
                 : "\(hold.title) · \(breaks.left) of \(breaks.total) breaks of \(breaks.minutes) min left"
         }
