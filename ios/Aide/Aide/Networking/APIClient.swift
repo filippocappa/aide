@@ -1539,6 +1539,20 @@ final class APIClient {
         return data
     }
 
+    /// The whole lesson to listen to: made on the server the first time (~10-30 s), then kept.
+    func lessonAudio(_ id: String, lang: String? = nil) async throws -> LessonAudio {
+        try await send("GET", "/v1/lessons/\(id)/audio", query: lang.map { [URLQueryItem(name: "lang", value: $0)] } ?? [],
+                       timeout: 180)
+    }
+
+    /// The whole lesson's MP3, at the `url` `lessonAudio` gave.
+    func lessonAudioFile(_ path: String) async throws -> Data {
+        let req = try request("GET", path, query: [], auth: true, timeout: 180, body: nil)
+        let (data, http) = try await fetch(req)
+        try check(data, http)
+        return data
+    }
+
     func lessonProgress(_ id: String, at: Int) async throws -> LessonBrief {
         try await send("POST", "/v1/lessons/\(id)/progress", body: LessonProgressBody(at: at))
     }

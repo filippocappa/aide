@@ -3,16 +3,22 @@ maths in words) or its text, in the language it's shown in, made once and kept a
 step is paid for once per language and voice. Off without `ELEVENLABS_API_KEY`: the app reads with the device's
 voice then, and also when this fails (out of credits, say).
 
+The whole lesson to listen to (`lesson_script`, `Speech.lesson`): the hook and goals, each step, and each check as its
+question and options, a pause to think, then the answer and why; one MP3 joined by ffmpeg from the pieces (a step's
+piece is the speaker button's own, so a step already heard isn't paid for again), kept beside them.
+
 Flash v2.5 (the default, `ELEVENLABS_MODEL`) costs half a credit a character, Multilingual v2 a whole one; a step is
 ~900 characters, a lesson ~11k. `python -m aide.speech voices it` lists the library's Italian voices to choose from
 (`ELEVENLABS_VOICE_IT`, `ELEVENLABS_VOICE_EN`); `python -m aide.speech credits` what's left this month."""
 
 import asyncio
 import hashlib
+import json
 import logging
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -29,6 +35,10 @@ LANGUAGE_MODELS = ("eleven_flash_v2_5", "eleven_turbo_v2_5")  # the ones told th
 CREDITS = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5}  # a character; 1 for the rest
 USD_PER_CREDIT = 22 / 100_000  # the Creator plan's, for usage.py: an estimate
 MAX_CHARS = 5_000  # a step is far shorter; more is cut at a sentence
+PAUSE_S = 4  # after a check's question, to think before the answer
+AT_ONCE = 4  # pieces made at once for a whole lesson (the Creator plan takes 5)
+WORDS = {"en": {"question": "Question", "option": "Option", "answer": "The answer is", "model": "A good answer"},
+         "it": {"question": "Domanda", "option": "Opzione", "answer": "La risposta è", "model": "Una buona risposta"}}
 
 
 class SpeechError(Exception):
@@ -106,6 +116,72 @@ class Speech:
         log.info("speech made: %d characters (%g credits), %d ms", chars, credits, ms)
         return out
 
+    async def lesson(self, chapters: list[dict]) -> dict:
+        """The whole lesson as one MP3 (`lesson_script`'s chapters): {"id", "duration_s", "chapters": [{"title",
+        "step", "start_s"}]}, the file `lesson_file(id)`. Made the first time (the pieces not made yet, then ffmpeg),
+        then kept; two asks share the making. SpeechError when a piece can't be made (the ones made are kept)."""
+        if not self.enabled:
+            raise SpeechError("ElevenLabs isn't set up (ELEVENLABS_API_KEY)", 503)
+        key = hashlib.sha1(json.dumps([self.model, self.voices, PAUSE_S, chapters]).encode()).hexdigest()[:20]
+        meta = self.folder / f"lesson-{key}.json"
+        if meta.exists() and self.lesson_file(key).exists():
+            return json.loads(meta.read_text())
+        if meta.name not in self._making:
+            task = asyncio.ensure_future(self._lesson(key, chapters))
+            task.add_done_callback(lambda _: self._making.pop(meta.name, None))
+            self._making[meta.name] = task
+        return await asyncio.shield(self._making[meta.name])
+
+    def lesson_file(self, key: str) -> Path:
+        return self.folder / f"lesson-{key}.mp3"
+
+    async def _lesson(self, key: str, chapters: list[dict]) -> dict:
+        at_once = asyncio.Semaphore(AT_ONCE)
+        pauses = {p for c in chapters for p in c["pieces"] if isinstance(p, (int, float))}
+        silences = {p: await self._silence(p) for p in sorted(pauses)}
+
+        async def piece(p) -> Path:
+            if isinstance(p, (int, float)):
+                return silences[p]
+            async with at_once:
+                return await self.audio(*p)
+
+        files = await asyncio.gather(*(asyncio.gather(*(piece(p) for p in c["pieces"])) for c in chapters))
+        flat = [f for fs in files for f in fs]
+        out = self.lesson_file(key)
+        lengths = await self._join(flat, out)
+        starts, at, i = [], 0.0, 0
+        for c, fs in zip(chapters, files):
+            starts.append({"title": c["title"], "step": c["step"], "start_s": round(at, 2)})
+            at += sum(lengths[i:i + len(fs)])
+            i += len(fs)
+        info = {"id": key, "duration_s": round(at, 2), "chapters": starts}
+        (self.folder / f"lesson-{key}.json").write_text(json.dumps(info))
+        log.info("lesson audio made: %d pieces, %.0f s", len(flat), at)
+        return info
+
+    async def _silence(self, seconds: float) -> Path:
+        out = self.folder / f"silence-{seconds:g}.mp3"
+        if not out.exists():
+            self.folder.mkdir(parents=True, exist_ok=True)
+            await _ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{seconds:g}",
+                          "-c:a", "libmp3lame", "-b:a", "128k", str(out))
+        return out
+
+    async def _join(self, files: list[Path], out: Path) -> list[float]:
+        """`files` one after the other into `out` (MP3, mono, 64k: speech); each file's length in seconds."""
+        lengths = await asyncio.gather(*(_length(f) for f in files))
+        listing = out.with_suffix(".txt")
+        listing.write_text("".join(f"file '{f.resolve()}'\n" for f in files))
+        tmp = out.with_suffix(".part.mp3")
+        try:
+            await _ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), "-ac", "1", "-c:a", "libmp3lame",
+                          "-b:a", "64k", str(tmp))
+        finally:
+            listing.unlink(missing_ok=True)
+        tmp.replace(out)
+        return list(lengths)
+
     async def credits(self) -> dict:
         r = await self.http.get(f"{API}/v1/user/subscription", headers={"xi-api-key": self.api_key})
         r.raise_for_status()
@@ -157,6 +233,63 @@ def spoken(title: str, markdown: str, say: str | None = None) -> str:
         cut = out[:MAX_CHARS]
         out = cut[:cut.rfind(". ") + 1] or cut
     return out
+
+
+def lesson_script(content: dict, title: str, lang_of: Callable[[str], str]) -> list[dict]:
+    """The lesson as it's listened to, in chapters {"title", "step", "pieces"} (step 0: the hook and goals), each
+    piece (text, lang) or a pause in seconds: each step as its speaker button reads it, then each check: the question
+    with its options, a pause, the right answer and why (a written one: the model answer). `lang_of(text)` is the
+    language a text is read in ("en" or "it")."""
+    steps = content.get("steps") or []
+    lang = lang_of(" ".join(s["body"] for s in steps))
+    w = WORDS.get(lang, WORDS["en"])
+    out = []
+    intro = "\n\n".join([content.get("hook") or ""] + list(content.get("goals") or [])).strip()
+    if intro:
+        out.append({"title": title, "step": 0, "pieces": [(spoken(title, intro), lang)]})
+    for n, s in enumerate(steps, 1):
+        body = spoken(s["title"], s["body"], s.get("say"))
+        pieces: list = [(body, lang_of(body))]
+        for c in s.get("checks") or []:
+            if c["type"] == "choice":
+                ask = "\n".join([c["question"]] + [f"{w['option']} {o['letter']}: {o['text']}" for o in c["options"]])
+                right = next((o for o in c["options"] if o["letter"] == c["key"]), None)
+                if right is None:
+                    continue
+                # The right option's own why, not the longer `explain` (for a wrong pick): a third of the cost.
+                answer = f"{w['answer']} {right['letter']}: {right['text']}\n\n{right['why']}"
+                pieces += [(spoken(w["question"], ask), lang), PAUSE_S, (spoken("", answer), lang)]
+            elif c.get("answer"):
+                pieces += [(spoken(w["question"], c["question"]), lang), PAUSE_S,
+                           (spoken(w["model"], c["answer"]), lang)]
+        out.append({"title": s["title"], "step": n, "pieces": pieces})
+    return out
+
+
+async def _ffmpeg(*args: str) -> bytes:
+    try:
+        p = await asyncio.create_subprocess_exec("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except FileNotFoundError as e:
+        raise SpeechError("ffmpeg isn't installed", 503) from e
+    out, err = await p.communicate()
+    if p.returncode:
+        raise SpeechError(f"ffmpeg: {err.decode(errors='replace')[-300:]}")
+    return out
+
+
+async def _length(path: Path) -> float:
+    try:
+        p = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except FileNotFoundError as e:
+        raise SpeechError("ffprobe isn't installed", 503) from e
+    out, _ = await p.communicate()
+    try:
+        return float(out.decode().strip())
+    except ValueError:
+        raise SpeechError(f"ffprobe couldn't read {path.name}")
 
 
 def _detail(r: httpx.Response) -> str:

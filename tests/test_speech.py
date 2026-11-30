@@ -100,3 +100,61 @@ def test_a_step_read_aloud(api):
     assert api.client.get(url, params={"step": 2}, headers=AUTH).status_code == 402
     api.speech.api_key = None
     assert api.client.get(url, params={"step": 1}, headers=AUTH).status_code == 503
+
+
+def test_the_whole_lesson_as_its_listened_to():
+    from aide.lessons import parse_lesson
+    from aide.speech import PAUSE_S, lesson_script
+    content = parse_lesson(LESSON, random.Random(1))
+    chapters = lesson_script(content, "Demand", lambda text: "en")
+    assert [(c["title"], c["step"]) for c in chapters] == [("Demand", 0), ("Demand makes output", 1),
+                                                          ("The multiplier", 2)]
+    intro = chapters[0]["pieces"][0][0]
+    assert intro.startswith("Demand. Why do prices rise") and "You'll be able to find the multiplier." in intro
+    first = chapters[1]["pieces"]
+    # The step as its speaker button reads it, then each check: the question, a pause, the answer explained.
+    assert first[0] == (spoken("Demand makes output", content["steps"][0]["body"], content["steps"][0]["say"]), "en")
+    assert len(first) == 7 and first[2] == PAUSE_S and first[5] == PAUSE_S
+    assert first[1][0].startswith("Question. What sets output in the short run? Option A:")
+    assert first[3][0].startswith("The answer is ") and first[3][0].endswith(": Demand. Firms make what's bought.")
+    written = chapters[2]["pieces"][-3:]
+    assert written[0][0] == "Question. Why is the multiplier above 1?"
+    assert written[2][0] == "A good answer. spending becomes income that is partly spent again."
+    italian = lesson_script(content, "Domanda", lambda text: "it")
+    assert italian[1]["pieces"][1][0].startswith("Domanda.") and italian[1]["pieces"][1][1] == "it"
+
+
+def test_the_whole_lesson_read_aloud(api, monkeypatch):
+    joined: list[list[str]] = []
+
+    async def join(files, out):
+        joined.append([f.name for f in files])
+        out.write_bytes(b"ID3 the lesson")
+        return [10.0 if f.name.startswith("silence") else 20.0 for f in files]
+
+    async def silence(seconds):
+        path = api.speech.folder / f"silence-{seconds:g}.mp3"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"ID3 silence")
+        return path
+
+    monkeypatch.setattr(api.speech, "_join", join)
+    monkeypatch.setattr(api.speech, "_silence", silence)
+    api.client.get(f"/v1/lessons/{api.lesson}/speech", params={"step": 1}, headers=AUTH)
+    assert len(api.eleven.calls) == 1
+    r = api.client.get(f"/v1/lessons/{api.lesson}/audio", headers=AUTH)
+    assert r.status_code == 200, r.text
+    info = r.json()
+    assert [c["step"] for c in info["chapters"]] == [0, 1, 2]
+    assert info["chapters"][1]["start_s"] == 20.0 and info["chapters"][2]["start_s"] == 20.0 + 5 * 20 + 2 * 10
+    texts = [c["text"] for c in api.eleven.calls]
+    assert texts.count(texts[0]) == 1  # step 1 was heard already: not made again
+    made = len(api.eleven.calls)
+    again = api.client.get(f"/v1/lessons/{api.lesson}/audio", headers=AUTH).json()
+    assert again == info and len(api.eleven.calls) == made and len(joined) == 1  # kept
+    f = api.client.get(info["url"], headers=AUTH)
+    assert f.status_code == 200 and f.headers["content-type"] == "audio/mpeg" and f.content == b"ID3 the lesson"
+    assert api.client.get(f"/v1/lessons/{api.lesson}/audio/../../x", headers=AUTH).status_code == 404
+    assert api.client.get(f"/v1/lessons/{api.lesson}/audio/{'0' * 20}", headers=AUTH).status_code == 404
+    api.speech.api_key = None
+    assert api.client.get(f"/v1/lessons/{api.lesson}/audio", headers=AUTH).status_code == 503

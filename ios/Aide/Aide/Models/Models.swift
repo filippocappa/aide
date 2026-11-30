@@ -2655,6 +2655,21 @@ struct Lesson: Decodable, Hashable {
     var finished: Bool { finishedAt != nil }
 }
 
+/// The whole lesson as one recording (`GET /v1/lessons/{id}/audio`): chapter 0 the hook and goals, then a chapter a
+/// step (its text, then its checks: the question, a pause, the answer). Kept on the device beside the MP3.
+struct LessonAudio: Codable, Hashable {
+    let id: String
+    let durationS: Double
+    let url: String
+    let chapters: [Chapter]
+
+    struct Chapter: Codable, Hashable {
+        let title: String
+        let step: Int
+        let startS: Double
+    }
+}
+
 struct LessonStep: Decodable, Hashable, Identifiable {
     let n: Int
     let title: String

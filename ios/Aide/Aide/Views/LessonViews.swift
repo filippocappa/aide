@@ -140,6 +140,7 @@ private struct LessonRun: View {
     @Environment(\.coverClose) private var coverClose
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var voice = LessonVoice()
+    @ObservedObject private var listener = LessonListener.shared
 
     /// `checkpoint(p)`: the two questions at the end of chapter `p` (`chapters`).
     enum Phase: Hashable { case intro, step(Int), checkpoint(Int), explain, result }
@@ -225,6 +226,7 @@ private struct LessonRun: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if listener.active { listening }
             if case .step(let i) = phase { bar(i) }
             if case .checkpoint(let p) = phase { bar(chapters[p].upperBound) }
             ScrollViewReader { scroll in
@@ -355,6 +357,93 @@ private struct LessonRun: View {
         .animation(.snappy, value: i)
     }
 
+    // MARK: Listening
+
+    /// The whole lesson read aloud, from the step on screen (the start from the intro).
+    private func listen() {
+        voice.stop()
+        var step: Int?
+        if case .step(let i) = phase { step = i + 1 }
+        listener.listen(lesson.id, lang: lesson.lang, title: lesson.topic.title, from: step, api: env.api)
+    }
+
+    /// While the whole lesson plays (this one or another): where it is, a chapter back or on, the speed, stop.
+    private var listening: some View {
+        let chapters = listener.audio?.chapters ?? []
+        let here = chapters.indices.contains(listener.chapter) ? chapters[listener.chapter] : nil
+        let other = !listener.isOn(lesson.id, lang: lesson.lang)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "headphones").font(.body.weight(.semibold)).foregroundStyle(Theme.study)
+                Menu {
+                    ForEach(chapters.indices, id: \.self) { i in
+                        Button(chapters[i].step == 0 ? "Introduction" : "\(chapters[i].step). \(chapters[i].title)") {
+                            listener.go(to: i)
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(other ? listener.title.uppercased()
+                             : here.map { $0.step == 0 ? "INTRODUCTION" : "STEP \($0.step) OF \(steps.count)" } ?? "LISTENING")
+                            .font(.caption2.weight(.semibold)).tracking(0.5).foregroundStyle(Theme.study).lineLimit(1)
+                        Text(listener.loading ? "Making the audio: the first time takes up to half a minute"
+                             : listener.error ?? here?.title ?? "")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain)
+                .disabled(chapters.isEmpty)
+                if listener.loading {
+                    ProgressView().controlSize(.small)
+                } else if listener.audio != nil {
+                    Menu {
+                        ForEach(LessonListener.rates, id: \.self) { r in
+                            Button { listener.rate = r } label: {
+                                if r == listener.rate { Label(Self.rateText(r), systemImage: "checkmark") } else { Text(Self.rateText(r)) }
+                            }
+                        }
+                    } label: {
+                        Text(Self.rateText(listener.rate)).font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Theme.study)
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    .accessibilityLabel("Speed")
+                    listenButton("backward.end.fill", "Back a step") { listener.back() }
+                    listenButton(listener.playing ? "pause.fill" : "play.fill", listener.playing ? "Pause" : "Play") {
+                        voice.stop()
+                        listener.toggle()
+                    }
+                    listenButton("forward.end.fill", "Next step") { listener.forward() }
+                }
+                listenButton("xmark", "Stop listening") { listener.stop() }
+            }
+            if listener.duration > 0 {
+                ProgressView(value: min(listener.position, listener.duration), total: listener.duration)
+                    .tint(Theme.study)
+            }
+        }
+        .padding(12)
+        .background(Theme.study.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16).padding(.bottom, 8)
+        .pageColumn(Self.column)
+    }
+
+    private func listenButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Theme.study)
+                .frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private static func rateText(_ r: Float) -> String {
+        r == r.rounded() ? "\(Int(r))×" : "\(String(format: "%g", r))×"
+    }
+
     // MARK: Intro
 
     private var intro: some View {
@@ -376,6 +465,13 @@ private struct LessonRun: View {
                             }
                         }
                     }
+                }
+            }
+            if !listener.isOn(lesson.id, lang: lesson.lang) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Chip(title: "Listen to the whole lesson", systemImage: "headphones", tint: Theme.study) { listen() }
+                    Text("Every step read aloud, and its questions: a pause to think, then the answer. It goes on with the screen locked, and is kept for offline.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if lesson.stale == true {
@@ -447,6 +543,7 @@ private struct LessonRun: View {
         let on = voice.playing == key
         return Button {
             let text = part == "again" ? s.again : LessonVoice.readable(s)
+            listener.pause()
             voice.toggle(text, from: source(s.n, part),
                          next: part == "body" && s.n < steps.count ? source(s.n + 1, "body") : nil)
         } label: {

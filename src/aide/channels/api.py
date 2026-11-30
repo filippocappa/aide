@@ -55,7 +55,7 @@ from ..moodle import MoodleError, MoodleSync
 from ..passwords import MAX_NAME, MAX_PASSWORD, MAX_SITES, MAX_USERNAME, Locked, PasswordError, PasswordStore, TooMany
 from ..lessons import LessonStore
 from ..lang import language
-from ..speech import Speech, SpeechError, spoken
+from ..speech import Speech, SpeechError, lesson_script, spoken
 from ..notebook import NotebookStore
 from ..objectives import ObjectivePlanner, ObjectiveStore
 from ..quiz import MOST as MOST_QUESTIONS, QuizStore, mark as mark_answer, plain_math
@@ -2588,6 +2588,33 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         except SpeechError as e:
             raise HTTPException(e.status, str(e))
         return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})  # a step's text can change under the same address
+
+    @app.get("/v1/lessons/{lesson_id}/audio", dependencies=[Depends(auth)])
+    async def lesson_audio(lesson_id: str, lang: str | None = None):
+        """The whole lesson to listen to, one MP3 (speech.py): its chapters and where to fetch it. Made the first
+        time (the steps not heard yet, ~10-30 s), then kept."""
+        lesson = lesson_or_404(lesson_id)
+        if speech is None or not speech.enabled:
+            raise HTTPException(503, "ElevenLabs isn't set up")
+        translated = lessons.translated(lesson, lang)
+        content = translated or lesson["content"]
+        if not content:
+            raise HTTPException(409, "the lesson isn't written yet")
+        title = lessons.notebook._row(lesson["topic_id"])["title"]
+        chapters = lesson_script(content, title, lambda text: "it" if translated else language(text))
+        try:
+            info = await speech.lesson(chapters)
+        except SpeechError as e:
+            raise HTTPException(e.status, str(e))
+        return info | {"url": f"/v1/lessons/{lesson_id}/audio/{info['id']}"}
+
+    @app.get("/v1/lessons/{lesson_id}/audio/{key}", dependencies=[Depends(auth)])
+    async def lesson_audio_file(lesson_id: str, key: str):
+        lesson_or_404(lesson_id)
+        path = speech.lesson_file(key) if speech and re.fullmatch(r"[0-9a-f]{20}", key) else None
+        if path is None or not path.exists():
+            raise HTTPException(404, "no such audio: ask GET /v1/lessons/{id}/audio first")
+        return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=31536000"})
 
     @app.post("/v1/lessons/{lesson_id}/ask", dependencies=[Depends(auth)])
     async def lesson_question(lesson_id: str, body: LessonAsk, plain: bool = False, latex: bool = False,
