@@ -563,7 +563,7 @@ def test_free_time_spent_on_a_device(store):
 def test_breaks_of_a_set_length_with_a_reason(store):
     now = at("2026-11-30T15:00")
     lock = store.lock_for("Exams", minutes=360, strict=True, now=at("2026-11-30T12:00"))
-    store.update(lock["id"], now=at("2026-11-30T12:00"), allowance=60)
+    store.set_extras(lock["id"], allowance=60)
     store.spend(lock["id"], 20, now=now)  # free time so far
     # While it's on: less allowance and breaks with a reason are stricter, so they're fine.
     lock = store.update(lock["id"], now=now, allowance=15, break_minutes=5)
