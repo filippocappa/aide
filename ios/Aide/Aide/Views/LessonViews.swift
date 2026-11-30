@@ -4,8 +4,8 @@ import SwiftUI
 
 /// A lesson (docs/API.md, "Lessons"): a topic taught a step at a time, Brilliant's way. The hook and goals, then each
 /// step: read it (or listen: ElevenLabs on the server, else the device's voice), Got it (→) or Not quite (another
-/// way to see it), ← back; Ask Professor about any step. Steps come in chapters of 4–5, each ending with two
-/// questions from two of its steps. At the end you explain the topic back in your own words and Professor says what stuck.
+/// way to see it), ← back; Ask Professor about any step. Each step ends with its two questions (the multiple
+/// choice, then the written one). At the end you explain the topic back in your own words and Professor says what stuck.
 /// Professor writes the lesson the first time it's opened (a minute or so), on the Claude plan when it's on.
 struct LessonView: View {
     let course: Int
@@ -100,7 +100,7 @@ struct LessonView: View {
                 ProgressView()
                 Text("Professor is turning the notes into a lesson").font(.headline)
             }
-            Text("Short steps to read, with two questions every few steps to check you've got it. It takes a minute or so the first time, then it's kept.")
+            Text("Short steps to read, each with two questions to check you've got it. It takes a minute or so the first time, then it's kept.")
                 .font(.subheadline).foregroundStyle(.secondary)
             if let until = lesson?.waiting.flatMap(Wire.parse) {
                 Label("The Claude plan is at its limit: it goes on around \(until.formatted(date: .omitted, time: .shortened)), or in the course chat you can finish it on OpenRouter.",
@@ -188,18 +188,10 @@ private struct LessonRun: View {
         checkIndex < picked.count ? question(picked[checkIndex]) : nil
     }
 
-    /// The steps in chapters of about five (4–5, the longer first): 4–5 steps are one, 12 three of four, 18 four.
+    /// The steps in chapters, each ending with its questions: a chapter a step, so every step stops for its two
+    /// questions (chapters of 4–5 asked too seldom: nothing between steps 6 and 10, 2026-11-30).
     static func chapters(_ count: Int) -> [Range<Int>] {
-        guard count > 0 else { return [] }
-        let n = (count + 4) / 5
-        var out: [Range<Int>] = []
-        var start = 0
-        for k in 0..<n {
-            let size = count / n + (k < count % n ? 1 : 0)
-            out.append(start..<start + size)
-            start += size
-        }
-        return out
+        (0..<max(count, 0)).map { $0..<$0 + 1 }
     }
 
     /// A chapter's two questions: one from each half of it, the first step not yet answered right in that half
@@ -486,7 +478,7 @@ private struct LessonRun: View {
                 Text(picked.count > 1 ? "QUESTION \(checkIndex + 1) OF \(picked.count)" : "QUESTION")
                     .font(.caption.weight(.semibold)).tracking(0.5).foregroundStyle(Theme.study)
                 Text(chapters.count == 1 ? "What you've just read"
-                     : chapter.count == 1 ? "Step \(chapter.lowerBound + 1)"
+                     : chapter.count == 1 ? "Step \(chapter.lowerBound + 1): \(steps[chapter.lowerBound].title)"
                      : "Steps \(chapter.lowerBound + 1)–\(chapter.upperBound)")
                     .font(Self.stepTitle)
             }
