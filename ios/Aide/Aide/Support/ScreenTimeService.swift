@@ -192,6 +192,8 @@ final class ScreenTimeService: ObservableObject {
             let list = try await api.locks()
             locks = list.locks
             LockBook.locks = list.locks
+            // What the server says is left of each free time, with what it had from here by then.
+            for lock in list.locks { LockBook.freeHeard(lock) }
             passes = list.passes
             line = list.line
             if let got = list.lists {
@@ -306,6 +308,7 @@ final class ScreenTimeService: ObservableObject {
             .map { UsageUpload.Hit(id: $0.key, date: $0.value.date, at: $0.value.at) }
         if !days.isEmpty || !hits.isEmpty { try? await api.uploadUsage(UsageUpload(days: days, limits: hits)) }
         await sendNudges()
+        await sendFree()
         // Opens LockAction couldn't send.
         for open in LockBook.rationOpens where !open.sent {
             do {
@@ -318,6 +321,25 @@ final class ScreenTimeService: ObservableObject {
             var opens = LockBook.rationOpens
             if let i = opens.firstIndex(where: { $0.key == open.key }) { opens[i].sent = true }
             LockBook.rationOpens = opens
+        }
+    }
+
+    /// The free time used here since the last send, in whole minutes, so the Locks page, the Mac and Coach see
+    /// what's left; the server's answer is the new word on it.
+    private func sendFree() async {
+        for (id, use) in LockBook.freeUse where use.minutes > use.sent {
+            guard let lock = LockBook.locks.first(where: { $0.id == id }), LockBook.freeTime(lock) == use.until else { continue }
+            do {
+                let heard = try await api.spentLock(id, minutes: use.minutes - use.sent)
+                LockBook.freeHeard(heard, sent: use.minutes)
+            } catch APIError.server {
+                // Over, or gone: nothing to count.
+                var all = LockBook.freeUse
+                all[id]?.sent = use.minutes
+                LockBook.freeUse = all
+            } catch {
+                continue
+            }
         }
     }
 
@@ -412,11 +434,16 @@ final class ScreenTimeService: ObservableObject {
         var wanted = Set<DeviceActivityName>()
         applyLimits(&scheduled, &wanted)
         for lock in locks {
+            // Free time counted here: its events go with the lock's activity (watched again when they change).
+            let picked = LockBook.apps(for: lock.id).selection
+            let free = LockBook.countsFree(lock)
+                ? "-free\(lock.allowance ?? 0)-\(picked.applicationTokens.count).\(picked.categoryTokens.count).\(picked.webDomainTokens.count)" : ""
             for (name, schedule, key) in LockBook.schedules(for: lock) {
                 wanted.insert(name)
+                let key = key + free
                 guard scheduled[name.rawValue] != key || !center.activities.contains(name) else { continue }
                 do {
-                    try center.startMonitoring(name, during: schedule)
+                    try center.startMonitoring(name, during: schedule, events: LockBook.freeEvents(lock))
                     scheduled[name.rawValue] = key
                 } catch {
                     lastError = "Couldn't set '\(lock.title)': \(error.localizedDescription)"

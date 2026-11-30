@@ -369,7 +369,9 @@ struct ScreenLockMenu: View {
                 Section("\(lock.title): locked until \(ScreenTimeView.time(until))") {
                     Button("Locks", action: openLocks)
                 }
-                if (lock.allowanceLeft ?? 0) > 0 {
+                if let left = LockBook.freeLeft(lock) {
+                    Section(left > 0 ? "\(left) min of free time left" : "Free time used up") {}
+                } else if (lock.allowanceLeft ?? 0) > 0 {
                     Section("Take a break") { BreakButtons(lock: lock) }
                 }
             } else if let (lock, until) = screenTime.onBreak {

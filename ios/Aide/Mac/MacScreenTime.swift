@@ -205,10 +205,24 @@ final class ScreenTimeService: ObservableObject {
 
     // MARK: Free time (a lock's allowance, docs/API.md "Screen Time")
 
-    /// Free time used here that the server hasn't had yet, in seconds, by lock id.
-    private var unsentFree: [Int: TimeInterval] = [:]
+    /// Free time used here that the server hasn't had yet, in seconds, by lock id. Kept on disk, so seconds under
+    /// a minute aren't lost when Aide Guard restarts (a new Aide installed, a login).
+    private var unsentFree: [Int: TimeInterval] = ScreenTimeService.stored("macUnsentFree") {
+        didSet { Self.store(unsentFree, "macUnsentFree") }
+    }
     /// The end of the time each lock's free time is counted for: a new time starts afresh.
-    private var freeTime: [Int: Date] = [:]
+    private var freeTime: [Int: Date] = ScreenTimeService.stored("macFreeTime").mapValues { Date(timeIntervalSince1970: $0) } {
+        didSet { Self.store(freeTime.mapValues(\.timeIntervalSince1970), "macFreeTime") }
+    }
+
+    private static func stored(_ key: String) -> [Int: Double] {
+        let raw = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in Int(k).map { ($0, v) } })
+    }
+
+    private static func store(_ value: [Int: Double], _ key: String) {
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: value.map { (String($0.key), $0.value) }), forKey: key)
+    }
     /// Each lock's free time in use here: since when (after half a minute without: each time they come back) and when last, for Pebble's heads-ups.
     private(set) var freeUse: [Int: (since: Date, last: Date)] = [:]
     private var sendingFree = false

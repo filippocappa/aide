@@ -102,6 +102,128 @@ enum LockBook {
         return apps[id] ?? LockApps(only: false, selection: allowed)
     }
 
+    // MARK: Free time (an allowance counted from use: the lock's apps open until its minutes are used)
+
+    /// The minutes of a lock's free time this phone has seen used, for one time it's on (`until`, its end), and
+    /// how many of them went to the server (`sent`) and were in its `allowance_left` at the last look (`counted`,
+    /// with `server` the minutes it said were left then).
+    struct FreeUse: Codable, Equatable {
+        var until: Int
+        var minutes = 0
+        var sent = 0
+        var counted = 0
+        var server: Int?
+    }
+
+    static var freeUse: [Int: FreeUse] {
+        get { intKeyed("screenFreeUse") }
+        set { setIntKeyed(newValue, "screenFreeUse") }
+    }
+
+    /// This phone counts the lock's free time itself: it has an allowance and locks apps picked here (a block list;
+    /// an allow list's "everything else" can't be counted by Screen Time). Else its allowance is breaks.
+    static func countsFree(_ lock: ScreenLock) -> Bool {
+        guard (lock.allowance ?? 0) > 0, lock.focus == nil else { return false }
+        let apps = apps(for: lock.id)
+        return apps.only && apps.selection != FamilyActivitySelection()
+    }
+
+    /// The end of the time the lock is on now (breaks aside), as the key of its free time; nil when it's off.
+    static func freeTime(_ lock: ScreenLock, at now: Date = Date()) -> Int? {
+        var held = lock
+        held.breakUntil = nil
+        return LockClock.until(held, at: now).map { Int($0.timeIntervalSince1970) }
+    }
+
+    /// Minutes of free time left now: what the server said less what's been used here since; the whole allowance
+    /// for a time not seen yet. nil when the phone doesn't count it.
+    static func freeLeft(_ lock: ScreenLock, at now: Date = Date()) -> Int? {
+        guard countsFree(lock), let allowance = lock.allowance else { return nil }
+        guard let time = freeTime(lock, at: now) else { return allowance }
+        guard let use = freeUse[lock.id], use.until == time else { return allowance }
+        return max((use.server ?? allowance) - (use.minutes - use.counted), 0)
+    }
+
+    /// `minutes` of use since the watch started (the monitor's events): the record kept, the apps shielded once none is left.
+    static func usedFree(_ id: Int, minutes: Int, at now: Date = Date()) {
+        guard let lock = locks.first(where: { $0.id == id }), let time = freeTime(lock, at: now) else { return }
+        var all = freeUse
+        var use = all[id].flatMap { $0.until == time ? $0 : nil } ?? FreeUse(until: time)
+        use.minutes = max(use.minutes, freeTotal(id, minutes: minutes, time: time))
+        all[id] = use
+        freeUse = all
+        if freeLeft(lock, at: now) == 0 { shield(id) }
+    }
+
+    /// The server's word on what's left (a sync, or the answer to a spend), with how many minutes it had then.
+    static func freeHeard(_ lock: ScreenLock, sent: Int? = nil, at now: Date = Date()) {
+        guard countsFree(lock), let time = freeTime(lock, at: now) else { return }
+        var all = freeUse
+        var use = all[lock.id].flatMap { $0.until == time ? $0 : nil } ?? FreeUse(until: time)
+        if let sent { use.sent = sent }
+        use.counted = use.sent
+        use.server = lock.allowanceLeft
+        all[lock.id] = use
+        freeUse = all
+    }
+
+    static func freeEventName(_ id: Int, minutes: Int) -> DeviceActivityEvent.Name { .init("free-\(id)-\(minutes)") }
+
+    /// A free-time event: the lock and the minutes of use since it was watched.
+    static func freeEvent(of event: DeviceActivityEvent.Name) -> (id: Int, minutes: Int)? {
+        let parts = event.rawValue.split(separator: "-")
+        guard parts.count == 3, parts[0] == "free", let id = Int(parts[1]), let minutes = Int(parts[2]) else { return nil }
+        return (id, minutes)
+    }
+
+    /// When each lock's events were started in the middle of a time it's on: that time, and what it had used
+    /// already (Screen Time counts from when it's watched, and from each start of the lock's interval after).
+    struct FreeWatch: Codable, Equatable {
+        let until: Int
+        let base: Int
+    }
+
+    static var freeWatch: [Int: FreeWatch] {
+        get { intKeyed("screenFreeWatch") }
+        set { setIntKeyed(newValue, "screenFreeWatch") }
+    }
+
+    /// The minutes used this time when an event fires `minutes` in: what was used before the watch started, when
+    /// it started in this time.
+    static func freeTotal(_ id: Int, minutes: Int, time: Int) -> Int {
+        (freeWatch[id].flatMap { $0.until == time ? $0.base : nil } ?? 0) + minutes
+    }
+
+    /// The events that count a lock's free time, added to its activity: one a minute of use up to its allowance
+    /// (a step of two or more past an hour). Empty when the phone doesn't count it. Notes where the count starts.
+    static func freeEvents(_ lock: ScreenLock, at now: Date = Date()) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
+        guard countsFree(lock), let allowance = lock.allowance else { return [:] }
+        var watch = freeWatch
+        if let time = freeTime(lock, at: now) {
+            watch[lock.id] = FreeWatch(until: time, base: freeUse[lock.id].flatMap { $0.until == time ? $0.minutes : nil } ?? 0)
+        } else {
+            watch[lock.id] = nil
+        }
+        freeWatch = watch
+        let step = (allowance + 59) / 60
+        let picked = apps(for: lock.id).selection
+        var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+        for minutes in Array(stride(from: step, through: allowance, by: step)) + (allowance % step == 0 ? [] : [allowance]) {
+            let threshold = DateComponents(minute: minutes)
+            let event: DeviceActivityEvent
+            if #available(iOS 17.4, *) {
+                event = DeviceActivityEvent(applications: picked.applicationTokens, categories: picked.categoryTokens,
+                                            webDomains: picked.webDomainTokens, threshold: threshold,
+                                            includesPastActivity: false)
+            } else {
+                event = DeviceActivityEvent(applications: picked.applicationTokens, categories: picked.categoryTokens,
+                                            webDomains: picked.webDomainTokens, threshold: threshold)
+            }
+            events[freeEventName(lock.id, minutes: minutes)] = event
+        }
+        return events
+    }
+
     // MARK: Breaks (an allowance: the lock opens for a while, then holds again)
 
     static func breakActivity(_ id: Int) -> DeviceActivityName { DeviceActivityName("break-\(id)") }
@@ -479,6 +601,11 @@ enum LockBook {
 
     /// Shield what the lock covers: only its apps, or everything but them.
     static func shield(_ id: Int) {
+        // Free time left: its apps stay open until it's used (the monitor's events shield them then).
+        if let lock = locks.first(where: { $0.id == id }), let left = freeLeft(lock), left > 0 {
+            open(id)
+            return
+        }
         let apps = apps(for: id)
         let picked = apps.selection
         let store = store(id)

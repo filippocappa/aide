@@ -2808,8 +2808,9 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 - `allowance` (since 2026-11-30): minutes (1–120) of free time each time it holds, else null; `allowance_left` this
   time (the next, while it isn't on). Since 2026-11-30 (later that day) it's free time first: while some is left a
   Mac lets the lock's apps and sites open, counts the time they're used, says what's left (at the start and near
-  the end) and sends each minute used (`POST …/spent`); once it's used up the lock holds there. The phone still
-  offers it as breaks. A break (`POST
+  the end) and sends each minute used (`POST …/spent`); once it's used up the lock holds there. The phone does the
+  same (2026-11-30) for a lock of apps it picked (a block list): Screen Time tells it each whole minute of use, it
+  sends them at its next sync and shields at the last; an allow-list lock there still offers breaks. A break (`POST
   …/break`) still opens it until `break_until` (also `open_until`, so an older app sees it open); then it holds
   again. Raising it is refused while it's on.
 - `locked` and `until`: on right now, until then. `open_until`: unlocked early, open until then. `next`: the next

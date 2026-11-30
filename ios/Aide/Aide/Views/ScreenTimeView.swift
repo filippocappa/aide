@@ -85,7 +85,14 @@ struct ScreenTimeView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         }
-        if (lock.allowanceLeft ?? 0) > 0 {
+        if let left = LockBook.freeLeft(lock) {
+            Section {
+                Label(left > 0 ? "\(left) min of free time left" : "Free time used up", systemImage: "hourglass")
+            } footer: {
+                Text(left > 0 ? "Its apps stay open until you've used them for \(left) min, then they lock until it's over."
+                     : "Its apps are locked until it's over.")
+            }
+        } else if (lock.allowanceLeft ?? 0) > 0 {
             Section {
                 Menu { BreakButtons(lock: lock) } label: { Label("Take a break", systemImage: "pause.circle") }
             } footer: {
@@ -156,7 +163,10 @@ struct ScreenTimeView: View {
                         Text(lock.title).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                if (lock.allowanceLeft ?? 0) > 0 {
+                if let left = LockBook.freeLeft(lock) {
+                    Text(left > 0 ? "\(left) min of free time left: its apps are open until it's used"
+                         : "Free time used up").font(.subheadline).foregroundStyle(.secondary)
+                } else if (lock.allowanceLeft ?? 0) > 0 {
                     LabeledContent {
                         Menu("Take a break") { BreakButtons(lock: lock) }
                     } label: {
@@ -410,7 +420,7 @@ private struct LockRow: View {
             parts.append("Ended early, back after \(ScreenTimeView.time(open))")
         }
         if let allowance = lock.allowance, allowance > 0 {
-            parts.append("\(allowance) min of breaks each time")
+            parts.append(LockBook.countsFree(lock) ? "\(allowance) min of free time each time" : "\(allowance) min of breaks each time")
         }
         if let unlock = lock.unlock { parts.append(unlock.summary) }
         if let agent = lock.agent { parts.append("Set by \(agent.prefix(1).uppercased() + agent.dropFirst())") }
@@ -541,8 +551,10 @@ private struct LockEditor: View {
                 }
                 .disabled(closedHours)
             } footer: {
-                Text("A heads-up is a notification before the lock starts. An allowance is time for breaks while it "
-                     + "holds: Aide offers \"Take a break\" until it's used, and the apps lock again by themselves. "
+                Text("A heads-up is a notification before the lock starts. An allowance is free time while it holds: "
+                     + "its apps stay open until you've used them that long (real use, not the clock), then they "
+                     + "lock until it's over. A lock that keeps only some "
+                     + "apps open takes it as breaks instead. "
                      + (lock?.locked == true ? "It's on now: the allowance can only get smaller until it's over." : ""))
             }
             .listRowBackground(Theme.row)

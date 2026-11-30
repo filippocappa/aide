@@ -5,7 +5,9 @@ import Foundation
 /// every day at each of its times of day, so this checks whether the lock holds (its windows, whether it was unlocked
 /// early) before shielding, and again before opening. Daily limits
 /// ("Daily app limits") lock their apps when their threshold fires and open them when the next day starts; the
-/// usage estimate ("Screen time estimates") keeps the day's highest step for the app to send. A ration's open
+/// usage estimate ("Screen time estimates") keeps the day's highest step for the app to send. A lock's free time
+/// (its allowance, counted from use) keeps its apps open: an event a minute of their use, shielded when it's used
+/// up. A ration's open
 /// ("Rations") is watched for a minute of use, which keeps it open `gap` minutes more; its interval's end, with no
 /// use meanwhile, locks the apps again. Nudges (#84) are `NudgeBook`'s.
 final class LockMonitor: DeviceActivityMonitor {
@@ -18,6 +20,7 @@ final class LockMonitor: DeviceActivityMonitor {
             return
         }
         guard let id = LockBook.id(of: activity), let lock = LockBook.locks.first(where: { $0.id == id }) else { return }
+        // A lock with free time left keeps its apps open (`shield`); a new time counts afresh (`LockBook.freeUse`).
         // A moment ahead: the call can come a little before the minute it's for.
         if LockClock.until(lock, at: Date().addingTimeInterval(60)) != nil { LockBook.shield(id) }
     }
@@ -48,6 +51,10 @@ final class LockMonitor: DeviceActivityMonitor {
             if LockBook.rationInUse(id, at: now), let ration = LockBook.rations.first(where: { $0.id == id }) {
                 LockBook.keepRationOpen(ration, at: now)
             }
+            return
+        }
+        if let (id, minutes) = LockBook.freeEvent(of: event) {
+            LockBook.usedFree(id, minutes: minutes, at: now) // shields the lock once its free time is used
             return
         }
         if let minutes = LockBook.usageMinutes(of: event) {
