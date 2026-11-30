@@ -38,6 +38,7 @@
 		0FCF8B6FDC9B0F339B8500A4 /* VoicePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */; };
 		0FD578608F4E24391F5B46AC /* AideSafari.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 51A5562EBFF5AE4BCA0B9EEF /* AideSafari.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0FF67AD67E275550C423000E /* ExamPlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CE9963D6AB6412DCE47203D /* ExamPlanViews.swift */; };
+		10151E764985FBECEC77531D /* MacDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2AA2D3BE23D86E6986F374 /* MacDownloads.swift */; };
 		10275D194F779A427E756B09 /* LiveActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E832869DBA4E90B67C6D56 /* LiveActivities.swift */; };
 		1275B54C0A7633E05DEE0CE9 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B15B4A9C146D208E461D58 /* ActivityView.swift */; };
 		12CC711DF4F0CDD29CD42F29 /* ScanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC045FC4847C746FA98D8C55 /* ScanViews.swift */; };
@@ -359,6 +360,7 @@
 		FA49E57FDF31B7507D385EA8 /* DraftViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772E51ADF548B97CFFD4C44D /* DraftViews.swift */; };
 		FB1CD644516DF31D443DDF99 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5166C602CE23BCA8B2755EBA /* AppEnvironment.swift */; };
 		FE46F28F62F4190089B56275 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
+		FE7265356C3C6FEC432DC990 /* MacDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2AA2D3BE23D86E6986F374 /* MacDownloads.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -674,6 +676,7 @@
 		E89DCCE1ECE38E9C6D93676B /* PracticeExamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeExamView.swift; sourceTree = "<group>"; };
 		E8AF59CFC82A621514126B85 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		E8F4F63D7C636512F7DD2BAF /* DigestSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestSettingsView.swift; sourceTree = "<group>"; };
+		EA2AA2D3BE23D86E6986F374 /* MacDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDownloads.swift; sourceTree = "<group>"; };
 		EBA213D456FF8A690E35B36F /* ScreenTimeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeService.swift; sourceTree = "<group>"; };
 		ED75A40C75D31819393889F1 /* MacLoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLoginItem.swift; sourceTree = "<group>"; };
 		EE705887165B8FBB658B0D7C /* WeekGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGrid.swift; sourceTree = "<group>"; };
@@ -950,6 +953,7 @@
 				D12F846838B8D62626D2C798 /* MacCourseFolders.swift */,
 				47C8A75B9EBC8DF139482452 /* MacCourseFoldersView.swift */,
 				B902AB51C6C96B3ED29DD39F /* MacCoverLayer.swift */,
+				EA2AA2D3BE23D86E6986F374 /* MacDownloads.swift */,
 				D4080DE38A42D802DEB88FDB /* MacExtension.swift */,
 				049807119C3556FB126730CC /* MacExtensionView.swift */,
 				E18F516CEE4E57ACE6B7713F /* MacFonts.swift */,
@@ -1524,6 +1528,7 @@
 				F614DA3B13A442B67942E8F1 /* LivePebble.swift in Sources */,
 				A5645AF337ABD97A90CC9EEA /* LockClock.swift in Sources */,
 				BE804B0540BA5FEE99B634F0 /* MacBrowser.swift in Sources */,
+				10151E764985FBECEC77531D /* MacDownloads.swift in Sources */,
 				BAEA1A771A6B912C34A09B57 /* MacExtension.swift in Sources */,
 				5E876503280590E51A6F474B /* MacGuard.swift in Sources */,
 				64803E0FC28F6D76652D7137 /* MacNudges.swift in Sources */,
@@ -1696,6 +1701,7 @@
 				065F45861387E47E45E68900 /* MacCourseFolders.swift in Sources */,
 				2BCBEC53FE55A52BAC5FBCF8 /* MacCourseFoldersView.swift in Sources */,
 				081EDF5A922731382E6CB26B /* MacCoverLayer.swift in Sources */,
+				FE7265356C3C6FEC432DC990 /* MacDownloads.swift in Sources */,
 				A6311E7D83C97462D9E6C646 /* MacExtension.swift in Sources */,
 				3E5D47D88788D3CFEA592856 /* MacExtensionView.swift in Sources */,
 				029ECB5468639E54D5ADA3A2 /* MacFonts.swift in Sources */,
