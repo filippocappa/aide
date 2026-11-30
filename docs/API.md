@@ -2775,6 +2775,7 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 | `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict", "color", "unlock", "warn", "allowance"}` (a one-off: only `title`, `strict`, `color`, `warn` and less `allowance`), and `"password"` when its way out is a friend's | the lock; `400` for a lock that's on now (but the title, the colour, the heads-up, less allowance, or making it strict), or one its password or hours guard |
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true`; a friend's-password one `"password"` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, no passes are left, or its password or hours say no |
 | `POST /v1/locks/{id}/break` | `{"minutes": 5}` out of its allowance, while it's on; `{"minutes": 0}` ends the break going (the whole minutes it didn't use come back) | the lock; `400` with no allowance or not enough left, or while it isn't on |
+| `POST /v1/locks/{id}/spent` | `{"minutes": 1}`: free time a device let the lock's apps use, out of its allowance (since 2026-11-30; at most what's left) | the lock (nothing opens or closes on the server); `400` with no allowance, or while it isn't on |
 | `DELETE /v1/locks/{id}` | optional `{"password": "…"}` | `{"ok": true}`; `400` for a strict lock that's on, or one its password or hours guard |
 | `PUT /v1/locks/device` | `{"authorized": true, "allowed_apps": 3}` | what the server now knows |
 
@@ -2804,9 +2805,13 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   reason is still asked with each, and a strict lock still takes a pass. Coach can't end such a lock from chat.
 - `warn` (since 2026-11-30): minutes (1–60) before it starts that the devices give a heads-up (the Mac's Pebble, a
   local notification on the phone), else null. `0` in `PATCH` clears it.
-- `allowance` (since 2026-11-30): minutes (1–120) of breaks each time it holds, else null; `allowance_left` this
-  time (the next, while it isn't on). A break (`POST …/break`) opens it until `break_until` (also `open_until`, so an
-  older app sees it open); then it holds again. Raising it is refused while it's on.
+- `allowance` (since 2026-11-30): minutes (1–120) of free time each time it holds, else null; `allowance_left` this
+  time (the next, while it isn't on). Since 2026-11-30 (later that day) it's free time first: while some is left a
+  Mac lets the lock's apps and sites open, counts the time they're used, says what's left (at the start and near
+  the end) and sends each minute used (`POST …/spent`); once it's used up the lock holds there. The phone still
+  offers it as breaks. A break (`POST
+  …/break`) still opens it until `break_until` (also `open_until`, so an older app sees it open); then it holds
+  again. Raising it is refused while it's on.
 - `locked` and `until`: on right now, until then. `open_until`: unlocked early, open until then. `next`: the next
   start (null for a one-off already started, or a schedule that's off). `agent`: who set it, null for the user.
 - Every change (from chat or the app) sends a silent `sync` push; the app fetches the list and sets the device's
@@ -2860,7 +2865,8 @@ so it never touches the phone's estimate). `reached_today` is whichever reached 
 A list (since 2026-11-23) names a set of apps once, for any lock, limit or ration to use: "Work", "Sleep" (both made
 empty at the first start). The server keeps its `name` and the Mac's apps (`mac`: bundle IDs and `"site:youtube.com"`
 entries, which aren't secret, so an agent or another Mac can fill them); the phone keeps its own pick of each list
-(Apple's tokens, per list id) and says nothing back. A lock, limit or ration with a `list` covers that list's apps
+(Apple's tokens, per list id) and says back only whether it picked any (`phone`, since 2026-11-30: false is a Mac
+list, whose locks get no Live Activity on the phone; null: not said yet, treated as picked). A lock, limit or ration with a `list` covers that list's apps
 on each device: only the list's own apps there, so on a device that hasn't picked the list yet (or a Mac list with no
 `mac` entries) it locks and counts nothing.
 
@@ -2878,9 +2884,9 @@ list, or turning `only` off, is what loosens it, refused while a strict lock or 
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `GET /v1/locks` | | carries `"lists": [{"id": 1, "name": "Work", "mac": ["com.valvesoftware.steam", "site:youtube.com"], "only": false}]` |
+| `GET /v1/locks` | | carries `"lists": [{"id": 1, "name": "Work", "mac": ["com.valvesoftware.steam", "site:youtube.com"], "only": false, "phone": true}]` |
 | `POST /v1/lists` | `{"name": "Giochi", "mac": [], "only": false}` | the list |
-| `PATCH /v1/lists/{id}` | any of `{"name", "mac", "only"}` (`mac` replaces the whole list) | the list; `400` taking Mac apps out while a strict lock or limit using it holds (adding is fine; any other lock can be unlocked with a reason anyway, so since 2026-11-23 its list can lose apps while it's on) |
+| `PATCH /v1/lists/{id}` | any of `{"name", "mac", "only", "phone"}` (`mac` replaces the whole list; `phone` only from the phone) | the list; `400` taking Mac apps out while a strict lock or limit using it holds (adding is fine; any other lock can be unlocked with a reason anyway, so since 2026-11-23 its list can lose apps while it's on) |
 | `DELETE /v1/lists/{id}` | | `{"ok": true}`; what used it goes back to each device's own pick; `400` while a lock or limit using it holds |
 
 Locks' and limits' `list` (both in `POST` and `PATCH`, `0` for none; a limit reached today can't change it, as with

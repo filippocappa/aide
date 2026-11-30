@@ -883,6 +883,27 @@ async def test_lock_now_shows_at_once_and_unlocking_ends_it(env):
     assert end["dismissal-date"] <= int(time.time()) + 1  # unlocked early: gone at once
 
 
+async def test_no_countdown_on_the_phone_for_the_macs_lock(env):
+    from aide.lockwatch import LockWatcher
+    from aide.locks import LockStore
+    db, _, live, apns = env
+    locks = LockStore(db.conn, ROME)
+    watcher = LockWatcher(db.conn, ROME, locks, live)
+    live.set_start_token("lock", START, "sandbox")
+    mac = locks.add_list("Exams · Mac", ["site:youtube.com"])
+    now = datetime.now(timezone.utc)
+    lock = locks.lock_for("Exams · Mac", minutes=60, list_id=mac["id"], now=now)
+    await watcher.tick(now)
+    [start] = aps(apns)  # not said yet: shown
+    live.register(start["attributes"]["key"], ACTIVITY, "sandbox")
+    assert locks.update_list(mac["id"], phone=False)["phone"] is False
+    await watcher.tick(now + timedelta(minutes=1))
+    end = aps(apns)[-1]
+    assert end["event"] == "end" and len(apns.requests) == 2  # the phone has nothing picked: gone
+    await watcher.tick(now + timedelta(minutes=2))
+    assert len(apns.requests) == 2 and locks.on_phone(locks.get(lock["id"])) is False
+
+
 async def test_no_lock_countdown_when_turned_off_or_nearly_over(env):
     from aide.lockwatch import LockWatcher
     from aide.locks import LockStore

@@ -393,7 +393,7 @@ def test_rations_count_the_days_opens(store):
 def test_api_lists_and_rations(client):
     got = client.get("/v1/locks", headers=AUTH).json()
     lavoro = got["lists"][0]
-    assert lavoro == {"id": lavoro["id"], "name": "Work", "mac": [], "only": False} and got["rations"] == []
+    assert lavoro == {"id": lavoro["id"], "name": "Work", "mac": [], "only": False, "phone": None} and got["rations"] == []
     made = client.post("/v1/lists", json={"name": "Games", "mac": ["com.valvesoftware.steam"]}, headers=AUTH).json()
     assert made["mac"] == ["com.valvesoftware.steam"]
     assert client.patch(f"/v1/lists/{made['id']}", json={"name": "Giochi"}, headers=AUTH).json()["name"] == "Giochi"
@@ -544,6 +544,36 @@ def test_allowance_breaks(store):
     assert store.update(lock["id"], now=now, allowance=10)["allowance"] == 10  # less is fine any time
 
 
+def test_free_time_spent_on_a_device(store):
+    now = at("2026-11-30T15:00")
+    lock = store.schedule("Study", "14:00", "18:00", [], now=at("2026-11-30T12:00"))
+    with pytest.raises(ValueError, match="no allowance"):
+        store.spend(lock["id"], 1, now=now)
+    store.update(lock["id"], now=at("2026-11-30T12:00"), allowance=60)
+    store.spend(lock["id"], 10, now=now)
+    lock = store.spend(lock["id"], 1, now=now + timedelta(minutes=11))
+    j = store.as_json(lock, now + timedelta(minutes=12))
+    assert j["locked"] and j["allowance_left"] == 49 and j["break_until"] is None  # nothing opens on the server
+    assert store.allowance_left(store.spend(lock["id"], 90, now=now), now) == 0  # at most what's left
+    with pytest.raises(ValueError, match="on now"):
+        store.spend(lock["id"], 1, now=at("2026-11-30T19:00"))
+    assert store.allowance_left(lock, at("2026-12-01T15:00")) == 60
+
+
+def test_a_list_the_phone_has_nothing_for(store):
+    mac = store.add_list("Exams · Mac", ["site:youtube.com"])
+    assert mac["phone"] is None
+    lock = store.lock_for("Exams", minutes=30, list_id=mac["id"])
+    assert store.on_phone(lock) and store.on_phone(store.lock_for("Plain", minutes=30))
+    changed = []
+    store.on_change.append(lambda: changed.append(1))
+    assert store.update_list(mac["id"], phone=False)["phone"] is False and changed == [1]
+    assert not store.on_phone(lock)
+    store.update_list(mac["id"], phone=False)
+    assert changed == [1]  # the same again: nothing
+    assert store.update_list(mac["id"], phone=True)["phone"] is True and store.on_phone(lock)
+
+
 def test_a_break_is_no_way_round_the_rules(store):
     now = at("2026-11-30T15:00")
     lock = store.schedule("Study", "14:00", "18:00", [], strict=True, now=at("2026-11-30T12:00"))
@@ -579,9 +609,13 @@ def test_api_ways_out_and_breaks(client):
     assert client.post(f"/v1/locks/{lid}/unlock", json={"reason": "x"}, headers=AUTH).status_code == 400
     got = client.post(f"/v1/locks/{lid}/break", json={"minutes": 4}, headers=AUTH).json()
     assert got["break_until"] and got["allowance_left"] == 6 and not got["locked"]
-    assert client.post(f"/v1/locks/{lid}/break", json={"minutes": 0}, headers=AUTH).json()["locked"]
+    back = client.post(f"/v1/locks/{lid}/break", json={"minutes": 0}, headers=AUTH).json()
+    assert back["locked"]
+    spent = client.post(f"/v1/locks/{lid}/spent", json={"minutes": 3}, headers=AUTH).json()
+    assert spent["locked"] and spent["allowance_left"] == back["allowance_left"] - 3
     assert client.request("DELETE", f"/v1/locks/{lid}", headers=AUTH).status_code == 400
     assert client.request("DELETE", f"/v1/locks/{lid}", json={"password": "tulip"}, headers=AUTH).status_code == 200
     listed = client.post("/v1/lists", json={"name": "Only work", "only": True}, headers=AUTH).json()
     assert listed["only"] and client.patch(f"/v1/lists/{listed['id']}", json={"only": False},
                                            headers=AUTH).json()["only"] is False
+    assert client.patch(f"/v1/lists/{listed['id']}", json={"phone": False}, headers=AUTH).json()["phone"] is False

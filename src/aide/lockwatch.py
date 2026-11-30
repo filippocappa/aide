@@ -1,7 +1,7 @@
 """The Screen Time lock's Live Activity (docs/API.md, "Live Activities", `lock`): when a lock comes on (a schedule's
 start, Lock now, Coach's one-off), the server push-starts a countdown to when it opens ("Bedtime · locked until
 07:00"), with a bar filling up to the end; keeps it right when the lock's end moves, and ends it when the lock opens,
-is unlocked early, switched off or deleted.
+is unlocked early, switched off or deleted. A lock on a list the phone has nothing picked for (the Mac's) gets none.
 
 Locks start while the app is closed, so it's the server that starts them, like the event countdowns
 (upcoming.EventWatcher). A change to the locks (`LockStore.on_change`) is looked at at once, so Lock now shows in
@@ -75,7 +75,7 @@ class LockWatcher:
             until = self.locks.locked_until(lock, now) if lock else None
             starts = datetime.fromisoformat(row["starts"])
             window = self.locks.window(lock, now) if lock else None
-            if until is None or window is None or window[0] != starts:
+            if until is None or window is None or window[0] != starts or not self.locks.on_phone(lock):
                 # Over: it ran its course (shown a moment longer), or was unlocked, switched off or deleted.
                 done = datetime.fromisoformat(row["until"]) <= now
                 await self._end(row, lock, now, now + SHOWN if done else now)
@@ -87,6 +87,8 @@ class LockWatcher:
         for lock in locks.values():
             if lock.get("focus"):
                 continue  # a focus round: the focus activity shows it (focus.FocusWatcher)
+            if not self.locks.on_phone(lock):
+                continue  # the Mac's: the phone holds nothing of it
             until = self.locks.locked_until(lock, now)
             if until is None or until - now < LEAST:
                 continue

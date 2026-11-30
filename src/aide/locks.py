@@ -16,7 +16,8 @@ A list can be the other way round (`only`): what's on it stays open and everythi
 Harder ways out (`unlock_rule`), each lock's own: typing out a long random text or restarting the device first (both
 asked on the device), a friend's password or set hours (both checked here, and standing between the lock and every
 way out: ending it early, turning it off, changing or deleting it). An allowance gives a lock so many minutes each
-time it holds, taken as breaks; `warn` asks the devices for a heads-up so many minutes before it starts.
+time it holds: free time, its apps open on each device until that much of them has been used (the device counts and
+says so, `spend`), or taken as breaks; `warn` asks the devices for a heads-up so many minutes before it starts.
 """
 
 import hashlib
@@ -268,6 +269,9 @@ class LockStore:
         if "only" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_lists)")}:
             # Only what's listed stays open; everything else is locked.
             self.conn.execute("ALTER TABLE screen_lists ADD COLUMN only INTEGER NOT NULL DEFAULT 0")
+        if "phone" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_lists)")}:
+            # Whether the phone picked apps for it (the phone says): 0 is a Mac-only list. NULL: not said yet.
+            self.conn.execute("ALTER TABLE screen_lists ADD COLUMN phone INTEGER")
         for table in ("screen_locks", "screen_limits"):
             if "list_id" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN list_id INTEGER")  # a list's apps
@@ -694,6 +698,30 @@ class LockStore:
         self._changed()
         return self.get(lock_id)
 
+    def spend(self, lock_id: int, minutes: int, now: datetime | None = None) -> dict:
+        """Free time used: a device let the lock's apps and sites open while its allowance lasted, and this many
+        minutes of them were used (at most what's left). Nothing opens or closes here: each device counts its own
+        and holds the lock once it's used up; this keeps `allowance_left` right for the others and for Coach."""
+        now = (now or utcnow()).replace(microsecond=0)
+        lock = self.get(lock_id)
+        if not lock.get("allowance"):
+            raise ValueError(f"'{lock['title']}' has no allowance")
+        if self.locked_until(lock, now, breaks=False) is None:
+            raise ValueError(f"'{lock['title']}' isn't on now")
+        minutes = min(int(minutes), self.allowance_left(lock, now) or 0)
+        if minutes > 0:
+            self.conn.execute("INSERT INTO screen_breaks (lock_id, window_start, minutes, at) VALUES (?, ?, ?, ?)",
+                              (lock_id, self.window(lock, now)[0].isoformat(), minutes, now.isoformat()))
+        return self.get(lock_id)
+
+    def on_phone(self, lock: dict) -> bool:
+        """Whether the lock holds anything on the phone: not when its list is one the phone said it has nothing
+        picked for (the Mac's)."""
+        if not lock.get("list_id"):
+            return True
+        row = self.conn.execute("SELECT phone FROM screen_lists WHERE id = ?", (lock["list_id"],)).fetchone()
+        return row is None or row["phone"] is None or bool(row["phone"])
+
     # -- limits ----------------------------------------------------------------
 
     def _limit_row(self, row) -> dict:
@@ -841,7 +869,8 @@ class LockStore:
     # -- lists ---------------------------------------------------------------
 
     def _list_row(self, row) -> dict:
-        return {"id": row["id"], "name": row["name"], "mac": json.loads(row["mac"]), "only": bool(row["only"])}
+        return {"id": row["id"], "name": row["name"], "mac": json.loads(row["mac"]), "only": bool(row["only"]),
+                "phone": None if row["phone"] is None else bool(row["phone"])}
 
     def lists(self) -> list[dict]:
         return [self._list_row(r) for r in self.conn.execute("SELECT * FROM screen_lists ORDER BY id")]
@@ -889,13 +918,21 @@ class LockStore:
         return self.get_list(cur.lastrowid)
 
     def update_list(self, list_id: int, name: str | None = None, mac: list[str] | None = None,
-                    now: datetime | None = None, only: bool | None = None) -> dict:
+                    now: datetime | None = None, only: bool | None = None, phone: bool | None = None) -> dict:
         """Its name, or its Mac apps. Taking apps out while a strict lock or limit using it holds is refused: that
         would be unlocking it early, which takes a pass. Any other lock can be unlocked with a reason, so its list
         can change while it's on (2026-11-23). Adding is fine any time. An `only` list is the other way round: what's
-        on it stays open, so adding to it (or turning `only` off) is what loosens it."""
+        on it stays open, so adding to it (or turning `only` off) is what loosens it. `phone`: whether the phone
+        picked apps for it, which only the phone knows (a lock on a list without is the Mac's: no Live Activity)."""
         now = now or utcnow()
         current = self.get_list(list_id)
+        if phone is not None and bool(phone) != current["phone"]:
+            self.conn.execute("UPDATE screen_lists SET phone = ? WHERE id = ?", (int(phone), list_id))
+            if name is None and mac is None and only is None:
+                self._changed()  # the Live Activities look again
+                return self.get_list(list_id)
+        elif name is None and mac is None and only is None:
+            return current
         entries = current["mac"] if mac is None else self._mac(mac)
         only = current["only"] if only is None else bool(only)
         added, taken = set(entries) - set(current["mac"]), set(current["mac"]) - set(entries)
@@ -1158,7 +1195,7 @@ class LockStore:
                      "restart", "password": " · ends early only with a friend's password",
                      "hours": f" · ends early or changes only {rule.get('start')}–{rule.get('end')}"}[rule["how"]]
         if lock.get("allowance"):
-            text += f" · {lock['allowance']} min of breaks each time"
+            text += f" · {lock['allowance']} min of free time each time (its apps stay open until it's used)"
         if until := self.locked_until(lock, now):
             text += f" · on now, until {self._when(until, now)}"
         elif not lock["enabled"]:

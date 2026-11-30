@@ -603,6 +603,10 @@ class BreakIn(BaseModel):
     minutes: int  # out of the allowance; 0 ends the break going
 
 
+class SpentIn(BaseModel):
+    minutes: int  # free time a device let its apps use, out of the allowance
+
+
 class FocusIn(BaseModel):
     course_id: int
     focus_min: int = 25
@@ -651,6 +655,7 @@ class ScreenListPatch(BaseModel):
     name: str | None = None
     mac: list[str] | None = None
     only: bool | None = None
+    phone: bool | None = None  # the phone picked apps for it (false: the Mac's only)
 
 
 class RationIn(BaseModel):
@@ -3462,6 +3467,11 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         lock_or_404(lock_id)
         return locks.as_json(locks.take_break(lock_id, body.minutes))
 
+    @app.post("/v1/locks/{lock_id}/spent", dependencies=[Depends(auth)])
+    async def lock_spent(lock_id: int, body: SpentIn):
+        lock_or_404(lock_id)
+        return locks.as_json(locks.spend(lock_id, body.minutes))
+
     # -- focus sessions (#54) ---------------------------------------------------
 
     def focus_or_404(public_id: str) -> dict:
@@ -3562,7 +3572,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     @app.patch("/v1/lists/{list_id}", dependencies=[Depends(auth)])
     async def edit_screen_list(list_id: int, body: ScreenListPatch):
         list_or_404(list_id)
-        return locks.update_list(list_id, name=body.name, mac=body.mac, only=body.only)
+        return locks.update_list(list_id, name=body.name, mac=body.mac, only=body.only, phone=body.phone)
 
     @app.delete("/v1/lists/{list_id}", dependencies=[Depends(auth)])
     async def delete_screen_list(list_id: int):
