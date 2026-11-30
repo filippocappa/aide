@@ -66,6 +66,55 @@ enum LockClock {
     static let week = 7 * 1440
 
     /// A schedule's pieces: its windows, or worked out from its start, end and days (an older server).
+    /// A one-off's pieces on the week grid, for the seven days from today's midnight (so each weekday is one date):
+    /// what falls outside them isn't drawn. A schedule's are `pieces`.
+    static func coming(_ lock: ScreenLock, now: Date = Date(), calendar: Calendar = .current) -> [LockWindow] {
+        guard lock.once, let start = date(lock.startsAt), let end = date(lock.endsAt) else { return [] }
+        let today = calendar.startOfDay(for: now)
+        var day = max(calendar.startOfDay(for: start), today)
+        var pieces: [LockWindow] = []
+        while day < end, let next = calendar.date(byAdding: .day, value: 1, to: day),
+              day < calendar.date(byAdding: .day, value: 7, to: today)! {
+            let a = max(start, day), b = min(end, next)
+            if b > a {
+                let from = calendar.dateComponents([.hour, .minute], from: a)
+                let to = b == next ? 24 * 60 : calendar.component(.hour, from: b) * 60 + calendar.component(.minute, from: b)
+                let weekday = (calendar.component(.weekday, from: day) + 5) % 7 + 1
+                pieces.append(LockWindow(day: weekday, start: LockWeek.hhmm((from.hour ?? 0) * 60 + (from.minute ?? 0)),
+                                         end: LockWeek.hhmm(to)))
+            }
+            day = next
+        }
+        return pieces
+    }
+
+    /// One-offs of the same name said in a line: "Mon–Wed 09:00–12:00, 13:30–21:00 · Thu 09:00–11:00".
+    static func span(_ locks: [ScreenLock], calendar: Calendar = .current) -> String {
+        var days: [Date: [(Date, String)]] = [:]
+        for lock in locks {
+            guard let start = date(lock.startsAt), let end = date(lock.endsAt) else { continue }
+            let to = calendar.isDate(start, inSameDayAs: end) ? end.formatted(date: .omitted, time: .shortened)
+                : end.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            days[calendar.startOfDay(for: start), default: []]
+                .append((start, start.formatted(date: .omitted, time: .shortened) + "–" + to))
+        }
+        // Days in a row with the same times go together.
+        var runs: [(first: Date, last: Date, times: String)] = []
+        for day in days.keys.sorted() {
+            let times = days[day]!.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: ", ")
+            if let last = runs.last, last.times == times,
+               calendar.date(byAdding: .day, value: 1, to: last.last) == day {
+                runs[runs.count - 1].last = day
+            } else {
+                runs.append((day, day, times))
+            }
+        }
+        let name = { (day: Date) in day.formatted(.dateTime.weekday(.abbreviated)) }
+        return runs.map { run in
+            (run.first == run.last ? name(run.first) : name(run.first) + "–" + name(run.last)) + " " + run.times
+        }.joined(separator: " · ")
+    }
+
     static func pieces(_ lock: ScreenLock) -> [LockWindow] {
         guard !lock.once else { return [] }
         if let windows = lock.windows, !windows.isEmpty { return windows }

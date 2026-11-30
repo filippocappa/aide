@@ -92,6 +92,11 @@ struct ScreenTimeView: View {
                 Text("\(lock.allowanceLeft ?? 0) min of breaks left this time.")
             }
         }
+        Section {
+            WeekPreview()
+        } header: {
+            Text("This week")
+        }
         let left = screenTime.passes?.left
         if !lock.isSealed {
         Section {
@@ -140,39 +145,6 @@ struct ScreenTimeView: View {
                      : "Locks keep you off your phone when you've decided to be: \"no phone for an hour\", nothing "
                         + "after 23:00. iOS asks for Face ID or your passcode once.")
             }
-        }
-        Section {
-            PickRow(title: "Always open", value: screenTime.alwaysOpenCount == 0 ? "Nothing yet"
-                    : "\(screenTime.alwaysOpenCount) app\(screenTime.alwaysOpenCount == 1 ? "" : "s")") { alwaysPicking = true }
-                .disabled(!screenTime.isAuthorized || strictLimitHolds)
-        } footer: {
-            Text(strictLimitHolds ? "A strict limit is used up now: change these once it's over."
-                 : "Never locked by any lock, limit, list or focus round: Messages, Phone, Maps. Pick apps, not "
-                    + "categories: an app here stays open even inside a category a list blocks.")
-        }
-        Section {
-            PickRow(title: "Stays open", value: screenTime.allowedCount == 0 ? "Nothing yet"
-                    : "\(screenTime.allowedCount) app\(screenTime.allowedCount == 1 ? "" : "s")") { picking = true }
-                .disabled(!screenTime.isAuthorized || screenTime.usualInUse)
-        } header: {
-            Text("Usually")
-        } footer: {
-            Text(screenTime.usualInUse ? "A lock that uses these is on now: change them once it's over."
-                 : "For Lock now and the locks Coach sets: everything else is locked. Pick Aide too, so you can "
-                    + "still end a lock early, and what you need on the way (Maps, your bank). Calls always work. "
-                    + "Each lock can pick its own apps.")
-        }
-        Section {
-            PickRow(title: "Stays open", value: screenTime.focusAllowedCount == 0 ? "Nothing yet"
-                    : "\(screenTime.focusAllowedCount) app\(screenTime.focusAllowedCount == 1 ? "" : "s")") { focusPicking = true }
-                .disabled(!screenTime.isAuthorized || screenTime.focusInUse)
-        } header: {
-            Text("During focus")
-        } footer: {
-            Text(screenTime.focusInUse ? "A focus round is on now: change these once it's over."
-                 : "A focus session's rounds lock everything else, and its breaks open it again. Pick Aide, so the "
-                    + "Study page stays open, and what you study with (Notes, Files, a dictionary). Until you pick, "
-                    + "the usual ones above.")
         }
         Section {
             if let (lock, until) = screenTime.current {
@@ -230,25 +202,22 @@ struct ScreenTimeView: View {
             Text("Now")
         }
         Section {
-            NavigationLink { LocksWeekPage().macPageBack() } label: {
-                WeekGrid(layers: screenTime.locks.filter { !$0.once && $0.enabled }.map(WeekGrid.Layer.init),
-                         hourHeight: 5, interactive: false)
-                    .padding(.vertical, 4)
-            }
+            NavigationLink { LocksWeekPage().macPageBack() } label: { WeekPreview() }
             ForEach(screenTime.locks.filter { !$0.once }) { lock in
                 NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack() } label: { LockRow(lock: lock) }
             }
-            ForEach(screenTime.locks.filter { $0.once && !$0.locked }) { lock in
-                LockRow(lock: lock)
+            ForEach(screenTime.onceGroups, id: \.first!.id) { group in
+                LockRow(lock: group.first { $0.locked } ?? group[0], group: group)
             }
             Button { adding = true } label: { Label("Add a lock", systemImage: "plus") }
                 .disabled(!screenTime.isAuthorized)
         } header: {
             Text("Locks")
         } footer: {
-            Text("Coach sets these in chat too: \"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until "
-                 + "16:00\". They start and end on time with Aide closed. A strict one ends early only with an "
-                 + "emergency pass (\(screenTime.passes?.month ?? 3) a month), and locks this page while it's on.")
+            Text("The week shows what locks this phone: tap it for the full size. Coach sets locks in chat too: "
+                 + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one ends "
+                 + "early only with an emergency pass (\(screenTime.passes?.month ?? 3) a month), and locks this page "
+                 + "while it's on.")
         }
         Section {
             ForEach(screenTime.limits) { limit in
@@ -289,6 +258,39 @@ struct ScreenTimeView: View {
             Text("Pick a set of apps once and use it in any lock, limit or ration: Work, Sleep. Each device has its "
                  + "own pick (the Mac's are in its Settings). For Work Focus: iOS Settings → Focus → Work → Add "
                  + "Filter → Aide, and choose a list.")
+        }
+        Section {
+            PickRow(title: "Always open", value: screenTime.alwaysOpenCount == 0 ? "Nothing yet"
+                    : "\(screenTime.alwaysOpenCount) app\(screenTime.alwaysOpenCount == 1 ? "" : "s")") { alwaysPicking = true }
+                .disabled(!screenTime.isAuthorized || strictLimitHolds)
+        } footer: {
+            Text(strictLimitHolds ? "A strict limit is used up now: change these once it's over."
+                 : "Never locked by any lock, limit, list or focus round: Messages, Phone, Maps. Pick apps, not "
+                    + "categories: an app here stays open even inside a category a list blocks.")
+        }
+        Section {
+            PickRow(title: "Stays open", value: screenTime.allowedCount == 0 ? "Nothing yet"
+                    : "\(screenTime.allowedCount) app\(screenTime.allowedCount == 1 ? "" : "s")") { picking = true }
+                .disabled(!screenTime.isAuthorized || screenTime.usualInUse)
+        } header: {
+            Text("Usually")
+        } footer: {
+            Text(screenTime.usualInUse ? "A lock that uses these is on now: change them once it's over."
+                 : "For Lock now and the locks Coach sets: everything else is locked. Pick Aide too, so you can "
+                    + "still end a lock early, and what you need on the way (Maps, your bank). Calls always work. "
+                    + "Each lock can pick its own apps.")
+        }
+        Section {
+            PickRow(title: "Stays open", value: screenTime.focusAllowedCount == 0 ? "Nothing yet"
+                    : "\(screenTime.focusAllowedCount) app\(screenTime.focusAllowedCount == 1 ? "" : "s")") { focusPicking = true }
+                .disabled(!screenTime.isAuthorized || screenTime.focusInUse)
+        } header: {
+            Text("During focus")
+        } footer: {
+            Text(screenTime.focusInUse ? "A focus round is on now: change these once it's over."
+                 : "A focus session's rounds lock everything else, and its breaks open it again. Pick Aide, so the "
+                    + "Study page stays open, and what you study with (Notes, Files, a dictionary). Until you pick, "
+                    + "the usual ones above.")
         }
         Section {
             PickRow(title: "Counted", value: screenTime.countedCount == 0 ? "Nothing yet"
@@ -335,12 +337,17 @@ private struct PickRow: View {
 private struct LockRow: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let lock: ScreenLock
+    /// One-offs of the same name and list, said as one: `lock` is the one on now, else the first.
+    var group: [ScreenLock] = []
 
     var body: some View {
         HStack {
+            if group.count > 0 || lock.once {
+                RoundedRectangle(cornerRadius: 2).fill(Theme.lockTint(lock.color, title: lock.title)).frame(width: 4)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(lock.title)
-                Text(lock.summary).font(.subheadline).foregroundStyle(.secondary)
+                Text(group.isEmpty ? lock.summary : LockClock.span(group)).font(.subheadline).foregroundStyle(.secondary)
                 Text(appsLine).font(.caption).foregroundStyle(.secondary)
                 if let note {
                     Text(note).font(.caption).foregroundStyle(.secondary)
@@ -393,6 +400,9 @@ private struct LockRow: View {
             parts.append("On a break until \(ScreenTimeView.time(broke))")
         } else if let open = LockClock.date(lock.openUntil) {
             parts.append("Ended early, back after \(ScreenTimeView.time(open))")
+        }
+        if let allowance = lock.allowance, allowance > 0 {
+            parts.append("\(allowance) min of breaks each time")
         }
         if let unlock = lock.unlock { parts.append(unlock.summary) }
         if let agent = lock.agent { parts.append("Set by \(agent.prefix(1).uppercased() + agent.dropFirst())") }
@@ -1089,6 +1099,16 @@ private struct ListEditor: View {
             Section {
                 Toggle("Only these stay open", isOn: $only).tint(Theme.toggle)
                 PickRow(title: only ? "Apps that stay open" : "Apps it blocks", value: appsValue) { picking = true }
+                let others = screenTime.lists.filter { $0.id != list?.id && screenTime.listPick($0.id) != nil }
+                if !only && !others.isEmpty {
+                    Menu {
+                        ForEach(others) { other in
+                            Button(other.name) { add(screenTime.listPick(other.id)) }
+                        }
+                    } label: {
+                        Label("Add apps from another list", systemImage: "plus.square.on.square")
+                    }
+                }
             } header: {
                 if let users = list.map({ screenTime.listUsers($0.id) }), !users.isEmpty {
                     Text("Used by " + users.joined(separator: " · "))
@@ -1162,6 +1182,14 @@ private struct ListEditor: View {
     private var appsValue: String {
         let text = LockApps(only: true, selection: apps).text
         return text == "Nothing picked" ? "Pick" : text
+    }
+
+    /// Another list's apps added to this one's (Save keeps them).
+    private func add(_ other: FamilyActivitySelection?) {
+        guard let other else { return }
+        apps.applicationTokens.formUnion(other.applicationTokens)
+        apps.categoryTokens.formUnion(other.categoryTokens)
+        apps.webDomainTokens.formUnion(other.webDomainTokens)
     }
 }
 
@@ -1301,6 +1329,73 @@ private struct RationEditor: View {
     }
 }
 
+extension ScreenTimeService {
+    /// A lock whose list has apps on the Mac and none picked here: the Mac's, nothing on this phone.
+    func macOnly(_ lock: ScreenLock) -> Bool {
+        guard let id = lock.list, let list = list(id) else { return false }
+        return !list.mac.isEmpty && listPick(id) == nil
+    }
+
+    /// The week as this phone holds it: the schedules that are on, and the one-offs of the coming seven days.
+    var weekLayers: [WeekGrid.Layer] {
+        locks.filter { $0.id >= 0 && !macOnly($0) && ($0.once || $0.enabled) }
+            .map(WeekGrid.Layer.init).filter { !$0.pieces.isEmpty }
+    }
+
+    /// One-offs of the same name and list as one row each, the soonest first (the Exams locks: eleven pieces, two
+    /// rows); this phone's before the Mac's.
+    var onceGroups: [[ScreenLock]] {
+        let once = locks.filter { $0.once && $0.id >= 0 && $0.focus == nil }
+        let groups = Dictionary(grouping: once) { "\($0.title)|\($0.list ?? -1)" }.values
+            .map { $0.sorted { ($0.startsAt ?? "") < ($1.startsAt ?? "") } }
+        return groups.sorted { a, b in
+            macOnly(a[0]) != macOnly(b[0]) ? !macOnly(a[0]) : (a[0].startsAt ?? "") < (b[0].startsAt ?? "")
+        }
+    }
+}
+
+/// The week of locks in a row of the page: big enough to read, each lock's name on its blocks, a legend under it.
+private struct WeekPreview: View {
+    @EnvironmentObject private var screenTime: ScreenTimeService
+
+    var body: some View {
+        let layers = screenTime.weekLayers
+        VStack(alignment: .leading, spacing: 8) {
+            WeekGrid(layers: layers, hourHeight: 9, interactive: false)
+            let names = layers.reduce(into: [(String, Color)]()) { names, layer in
+                if !names.contains(where: { $0.0 == layer.title }) { names.append((layer.title, layer.color)) }
+            }
+            if !names.isEmpty {
+                FlowLegend(items: names)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// The locks' names with their colours, wrapping.
+private struct FlowLegend: View {
+    let items: [(String, Color)]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { entries }
+            VStack(alignment: .leading, spacing: 4) { entries }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var entries: some View {
+        ForEach(items, id: \.0) { item in
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 2).fill(item.1).frame(width: 10, height: 10)
+                Text(item.0)
+            }
+        }
+    }
+}
+
 /// One lock's week to paint, filling the screen (a drag in a scrolling form would fight the scrolling).
 private struct LockWeekPage: View {
     let title: String
@@ -1341,7 +1436,7 @@ private struct LocksWeekPage: View {
     var body: some View {
         let weekly = screenTime.locks.filter { !$0.once && $0.enabled }
         GeometryReader { geo in
-            WeekGrid(layers: weekly.map(WeekGrid.Layer.init), hourHeight: max((geo.size.height - 60) / 24, 12),
+            WeekGrid(layers: screenTime.weekLayers, hourHeight: max((geo.size.height - 60) / 24, 12),
                      onDraw: { drawn = Drawn(windows: $0) },
                      onSelect: { id in opened = weekly.first { $0.id == id } })
                 .padding(.horizontal)

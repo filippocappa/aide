@@ -176,7 +176,10 @@ struct MacScreenTimeView: View {
             }
         }
         MacCard {
-            WeekGrid(layers: weekly.filter(\.enabled).map(WeekGrid.Layer.init), hourHeight: 17,
+            // The schedules that are on, and the one-offs of the coming week (but the phone's: a list with nothing on the Mac).
+            WeekGrid(layers: (weekly.filter(\.enabled) + screenTime.locks.filter { lock in
+                        lock.once && lock.id >= 0 && screenTime.lists.first { $0.id == lock.list }?.mac.isEmpty != true
+                     }).map(WeekGrid.Layer.init).filter { !$0.pieces.isEmpty }, hourHeight: 17,
                      onDrawAt: { windows, rect in drawn = Drawn(windows: windows, rect: rect) },
                      onSelect: { id in editing = weekly.first { $0.id == id }.map { Editing(lock: $0) } },
                      draft: draft)

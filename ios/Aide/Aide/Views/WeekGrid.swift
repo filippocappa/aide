@@ -342,10 +342,11 @@ struct WeekGrid: View {
 }
 
 extension WeekGrid.Layer {
-    /// A lock as a layer, in its own colour (the one picked for it, else its name's).
+    /// A lock as a layer, in its own colour (the one picked for it, else its name's); a one-off where it falls in the
+    /// coming seven days.
     init(_ lock: ScreenLock) {
         self.init(id: lock.id, title: lock.title, color: Theme.lockTint(lock.color, title: lock.title),
-                  pieces: LockClock.pieces(lock))
+                  pieces: lock.once ? LockClock.coming(lock) : LockClock.pieces(lock))
     }
 }
 
