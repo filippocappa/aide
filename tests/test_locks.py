@@ -560,6 +560,36 @@ def test_free_time_spent_on_a_device(store):
     assert store.allowance_left(lock, at("2026-12-01T15:00")) == 60
 
 
+def test_breaks_of_a_set_length_with_a_reason(store):
+    now = at("2026-11-30T15:00")
+    lock = store.lock_for("Exams", minutes=360, strict=True, now=at("2026-11-30T12:00"))
+    store.update(lock["id"], now=at("2026-11-30T12:00"), allowance=60)
+    store.spend(lock["id"], 20, now=now)  # free time so far
+    # While it's on: less allowance and breaks with a reason are stricter, so they're fine.
+    lock = store.update(lock["id"], now=now, allowance=15, break_minutes=5)
+    store.conn.execute("DELETE FROM screen_breaks WHERE lock_id = ?", (lock["id"],))  # starting from now
+    j = store.as_json(lock, now)
+    assert j["break_minutes"] == 5 and j["breaks_left"] == 3 and "3 breaks of 5 min" in store.line(lock, now)
+    with pytest.raises(ValueError, match="not free time"):
+        store.spend(lock["id"], 1, now=now)
+    with pytest.raises(ValueError, match="breaks of 5 min"):
+        store.take_break(lock["id"], 10, reason="a video", now=now)
+    with pytest.raises(ValueError, match="needs a reason"):
+        store.take_break(lock["id"], 5, reason="  ", now=now)
+    lock = store.take_break(lock["id"], 5, reason="the lecture's recording", now=now)
+    assert store.as_json(lock, now + timedelta(minutes=1))["breaks_left"] == 2
+    assert store.conn.execute("SELECT reason FROM screen_breaks WHERE lock_id = ?",
+                              (lock["id"],)).fetchone()[0] == "the lecture's recording"
+    lock = store.take_break(lock["id"], 0, now=now + timedelta(minutes=1))  # ended early: still one of the three
+    assert store.breaks_left(lock, now) == 2
+    store.take_break(lock["id"], 5, reason="b", now=now + timedelta(minutes=10))
+    store.take_break(lock["id"], 5, reason="c", now=now + timedelta(minutes=20))
+    with pytest.raises(ValueError, match="no allowance left"):
+        store.take_break(lock["id"], 5, reason="d", now=now + timedelta(minutes=30))
+    with pytest.raises(ValueError, match="on now"):  # back to free time is looser
+        store.update(lock["id"], now=now + timedelta(minutes=30), break_minutes=0)
+
+
 def test_a_list_the_phone_has_nothing_for(store):
     mac = store.add_list("Exams · Mac", ["site:youtube.com"])
     assert mac["phone"] is None

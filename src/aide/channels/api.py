@@ -571,6 +571,7 @@ class LockIn(BaseModel):
     unlock: UnlockRuleIn | None = None  # a harder way out than a reason
     warn: int | None = None  # minutes of heads-up before it starts
     allowance: int | None = None  # minutes of breaks each time it holds
+    break_minutes: int | None = None  # the allowance only as breaks this long, each with a reason
 
 
 class LockPatch(BaseModel):
@@ -586,6 +587,7 @@ class LockPatch(BaseModel):
     unlock: UnlockRuleIn | None = None  # {"how": null} goes back to a reason
     warn: int | None = None  # 0: none
     allowance: int | None = None  # 0: none
+    break_minutes: int | None = None  # 0: none (free time again)
     password: str | None = None  # the friend's, when the lock's way out is one
 
 
@@ -601,6 +603,7 @@ class LockPasswordIn(BaseModel):
 
 class BreakIn(BaseModel):
     minutes: int  # out of the allowance; 0 ends the break going
+    reason: str | None = None  # why, for a lock with break_minutes (Coach sees it)
 
 
 class SpentIn(BaseModel):
@@ -3427,8 +3430,9 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                                   list_id=body.list_id, windows=body.windows)
         if body.color:
             lock = locks.set_color(lock["id"], body.color)
-        if body.warn or body.allowance:
-            lock = locks.set_extras(lock["id"], warn=body.warn, allowance=body.allowance)
+        if body.warn or body.allowance or body.break_minutes:
+            lock = locks.set_extras(lock["id"], warn=body.warn, allowance=body.allowance,
+                                    break_minutes=body.break_minutes)
         if body.unlock and body.unlock.how:
             lock = locks.set_unlock(lock["id"], **body.unlock.model_dump())
         return locks.as_json(lock)
@@ -3442,7 +3446,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             locks.set_unlock(lock_id, **body.unlock.model_dump(), current=body.password)
         lock = locks.update(lock_id, title=body.title, start_time=body.start, end_time=body.end, days=body.days,
                             windows=body.windows, enabled=body.enabled, strict=body.strict, list_id=body.list_id,
-                            warn=body.warn, allowance=body.allowance, password=body.password)
+                            warn=body.warn, allowance=body.allowance, break_minutes=body.break_minutes,
+                            password=body.password)
         return locks.as_json(lock)
 
     @app.post("/v1/locks/{lock_id}/unlock", dependencies=[Depends(auth)])
@@ -3464,8 +3469,13 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.post("/v1/locks/{lock_id}/break", dependencies=[Depends(auth)])
     async def lock_break(lock_id: int, body: BreakIn):
-        lock_or_404(lock_id)
-        return locks.as_json(locks.take_break(lock_id, body.minutes))
+        lock = lock_or_404(lock_id)
+        after = locks.take_break(lock_id, body.minutes, reason=body.reason)
+        if body.minutes and lock.get("break_minutes"):
+            left = locks.breaks_left(after, utcnow())
+            activity.record(db.conn, "coach", "action", f"You took a {body.minutes}-min break from '{lock['title']}' "
+                            f"({left} left this time)", body.reason)
+        return locks.as_json(after)
 
     @app.post("/v1/locks/{lock_id}/spent", dependencies=[Depends(auth)])
     async def lock_spent(lock_id: int, body: SpentIn):

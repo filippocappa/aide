@@ -2772,10 +2772,10 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 |---|---|---|
 | `GET /v1/locks` | | `{"locks": [lock], "device": {"authorized": true, "allowed_apps": 3, "at": "…"}, "passes": {"left": 2, "month": 3, "renews": "2026-11-01", "used": [{"title", "reason", "at"}]}, "line": "Bedtime starts at 23:00."}`. `line` (since 2026-11-01): Coach's sentence on the phone's Screen tab, from code: what holds now or comes next (a lock on, limits used up, a lock within 12 h, today's limits), and the week's estimate against the week before when it moved by 15 min a day or more |
 | `POST /v1/locks` | `{"title": "Focus", "minutes": 60}` or `{"title": "Exams", "until": "2026-12-04T18:00:00+01:00"}` (a one-off from now; `"sealed": true` too: strict, and no pass ends it), `{"title": "Bedtime", "start": "23:00", "end": "07:00", "days": []}` or `{"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"}]}`; any with `"strict": true` | the lock |
-| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict", "color", "unlock", "warn", "allowance"}` (a one-off: only `title`, `strict`, `color`, `warn` and less `allowance`), and `"password"` when its way out is a friend's | the lock; `400` for a lock that's on now (but the title, the colour, the heads-up, less allowance, or making it strict), or one its password or hours guard |
+| `PATCH /v1/locks/{id}` | any of `{"title", "start", "end", "days", "windows", "enabled", "strict", "color", "unlock", "warn", "allowance", "break_minutes"}` (a one-off: only `title`, `strict`, `color`, `warn`, less `allowance` and a first `break_minutes`), and `"password"` when its way out is a friend's | the lock; `400` for a lock that's on now (but the title, the colour, the heads-up, less allowance, a first `break_minutes`, or making it strict), or one its password or hours guard |
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true`; a friend's-password one `"password"` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, no passes are left, or its password or hours say no |
-| `POST /v1/locks/{id}/break` | `{"minutes": 5}` out of its allowance, while it's on; `{"minutes": 0}` ends the break going (the whole minutes it didn't use come back) | the lock; `400` with no allowance or not enough left, or while it isn't on |
-| `POST /v1/locks/{id}/spent` | `{"minutes": 1}`: free time a device let the lock's apps use, out of its allowance (since 2026-11-30; at most what's left) | the lock (nothing opens or closes on the server); `400` with no allowance, or while it isn't on |
+| `POST /v1/locks/{id}/break` | `{"minutes": 5}` out of its allowance, while it's on; with `break_minutes` exactly that and `"reason"` too; `{"minutes": 0}` ends the break going (the whole minutes it didn't use come back, but not for a `break_minutes` break) | the lock; `400` with no allowance or not enough left, the wrong length or no reason, or while it isn't on |
+| `POST /v1/locks/{id}/spent` | `{"minutes": 1}`: free time a device let the lock's apps use, out of its allowance (since 2026-11-30; at most what's left) | the lock (nothing opens or closes on the server); `400` with no allowance, with `break_minutes`, or while it isn't on |
 | `DELETE /v1/locks/{id}` | optional `{"password": "…"}` | `{"ok": true}`; `400` for a strict lock that's on, or one its password or hours guard |
 | `PUT /v1/locks/device` | `{"authorized": true, "allowed_apps": 3}` | what the server now knows |
 
@@ -2786,7 +2786,8 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   "starts_at": null, "ends_at": null, "enabled": true, "strict": false, "sealed": false, "agent": "coach",
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
   "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null, "list": null, "color": null,
-  "unlock": null, "warn": null, "allowance": null, "allowance_left": null, "break_until": null
+  "unlock": null, "warn": null, "allowance": null, "allowance_left": null, "break_minutes": null,
+  "breaks_left": null, "break_until": null
 }
 ```
 - `focus` (since 2026-11-03): a focus session's round, its id (see Study, Focus sessions); null for any other lock.
@@ -2813,6 +2814,12 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   sends them at its next sync and shields at the last; an allow-list lock there still offers breaks. A break (`POST
   …/break`) still opens it until `break_until` (also `open_until`, so an older app sees it open); then it holds
   again. Raising it is refused while it's on.
+- `break_minutes` (since 2026-11-30, later): the allowance comes only as breaks of that many minutes (1–60), each
+  with a reason (`POST …/break` with `"reason"`; Coach sees it in Activity), never as free time: the devices don't
+  count use for it. `breaks_left`: whole breaks left this time (`allowance_left` ÷ `break_minutes`), else null. A
+  break ended early is still one of them. E.g. `allowance` 15 and `break_minutes` 5: three 5-min breaks each time.
+  `POST` and `PATCH` take it; setting it where there was none is fine while the lock is on (stricter), `0` (free time
+  again) isn't.
 - `locked` and `until`: on right now, until then. `open_until`: unlocked early, open until then. `next`: the next
   start (null for a one-off already started, or a schedule that's off). `agent`: who set it, null for the user.
 - Every change (from chat or the app) sends a silent `sync` push; the app fetches the list and sets the device's
