@@ -377,7 +377,12 @@ private struct LockRow: View {
     /// "Locks everything but 3 apps", "Locks 4 apps".
     private var appsLine: String {
         let text = screenTime.apps(for: lock).text
-        return text == "Nothing picked" ? "Locks nothing yet: pick its apps" : "Locks " + text.prefix(1).lowercased() + text.dropFirst()
+        guard text == "Nothing picked" else { return "Locks " + text.prefix(1).lowercased() + text.dropFirst() }
+        // A list filled only on the Mac isn't missing anything here: it's the Mac's lock.
+        if let mac = screenTime.list(lock.list)?.mac, !mac.isEmpty {
+            return "On the Mac only (\(mac.count) apps and sites)"
+        }
+        return lock.list != nil ? "Locks nothing on this phone yet: pick its apps in App lists" : "Locks nothing yet: pick its apps"
     }
 
     private var note: String? {
