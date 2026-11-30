@@ -39,7 +39,7 @@ struct ScreenTimeView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.grouped)
-        .navigationTitle("Screen Time")
+        .navigationTitle("Locks")
         .navigationBarTitleDisplayMode(.inline)
         .familyActivityPicker(isPresented: $picking, selection: $screenTime.allowed)
         .familyActivityPicker(isPresented: $focusPicking, selection: $screenTime.focusAllowed)
@@ -203,10 +203,10 @@ struct ScreenTimeView: View {
         }
         Section {
             NavigationLink { LocksWeekPage().macPageBack() } label: { WeekPreview() }
-            ForEach(screenTime.locks.filter { !$0.once }) { lock in
+            ForEach(screenTime.locks.filter { !$0.once && !screenTime.macOnly($0) }) { lock in
                 NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack() } label: { LockRow(lock: lock) }
             }
-            ForEach(screenTime.onceGroups, id: \.first!.id) { group in
+            ForEach(screenTime.onceGroups.filter { !screenTime.macOnly($0[0]) }, id: \.first!.id) { group in
                 LockRow(lock: group.first { $0.locked } ?? group[0], group: group)
             }
             Button { adding = true } label: { Label("Add a lock", systemImage: "plus") }
@@ -214,7 +214,7 @@ struct ScreenTimeView: View {
         } header: {
             Text("Locks")
         } footer: {
-            Text("The week shows what locks this phone: tap it for the full size. Coach sets locks in chat too: "
+            Text(macOnlyLine + "The week shows what locks this phone: tap it for the full size. Coach sets locks in chat too: "
                  + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one ends "
                  + "early only with an emergency pass (\(screenTime.passes?.month ?? 3) a month), and locks this page "
                  + "while it's on.")
@@ -302,6 +302,14 @@ struct ScreenTimeView: View {
             Text("Pick every category (the top row in the picker) and Aide sends Coach how long you were on your "
                  + "phone each day, to the nearest 15 minutes. Which apps stays on this phone.")
         }
+    }
+
+    /// The locks that hold on the Mac alone (their list has nothing picked here), said once under the phone's.
+    private var macOnlyLine: String {
+        var names: [String] = []
+        for lock in screenTime.locks where screenTime.macOnly(lock) && !names.contains(lock.title) { names.append(lock.title) }
+        guard !names.isEmpty else { return "" }
+        return names.joined(separator: ", ") + (names.count == 1 ? " holds" : " hold") + " on the Mac only: it's in the Mac app. "
     }
 
     /// Always open can't change while a strict limit holds: that would open its apps early.
@@ -1355,13 +1363,15 @@ extension ScreenTimeService {
 }
 
 /// The week of locks in a row of the page: big enough to read, each lock's name on its blocks, a legend under it.
-private struct WeekPreview: View {
+/// The Screen tab's card has a smaller one.
+struct WeekPreview: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
+    var hourHeight: CGFloat = 9
 
     var body: some View {
         let layers = screenTime.weekLayers
         VStack(alignment: .leading, spacing: 8) {
-            WeekGrid(layers: layers, hourHeight: 9, interactive: false)
+            WeekGrid(layers: layers, hourHeight: hourHeight, interactive: false)
             let names = layers.reduce(into: [(String, Color)]()) { names, layer in
                 if !names.contains(where: { $0.0 == layer.title }) { names.append((layer.title, layer.color)) }
             }

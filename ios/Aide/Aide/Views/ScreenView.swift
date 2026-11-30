@@ -111,28 +111,35 @@ struct ScreenView: View {
         date = min(next, Calendar.current.startOfDay(for: Date()))
     }
 
-    /// Locks and limits (the locks page, which was in Settings), with what holds now or comes next.
+    /// The locks page (locks, limits, rations, lists) behind a card that is its week: what holds now or comes next,
+    /// and the calendar, small, so it reads as the way in.
     private var locksRow: some View {
         Button { showLocks = true } label: {
-            HStack(spacing: 10) {
-                Image(systemName: screenTime.current == nil ? "lock" : "lock.fill")
-                    .foregroundStyle(UsageColors.cyan[1])
-                Text("Locks and limits")
-                Spacer()
-                Text(locksValue).foregroundStyle(.secondary).lineLimit(1)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: screenTime.current == nil ? "lock" : "lock.fill")
+                        .foregroundStyle(UsageColors.cyan[1])
+                    Text("Locks").font(.headline)
+                    Spacer()
+                    Text(locksValue).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                WeekPreview(hourHeight: 3.5)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
             .background(Theme.row, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Locks: \(locksValue)")
     }
 
     private var locksValue: String {
         if let (_, until) = screenTime.current { return "Locked until \(ScreenTimeView.time(until))" }
         if let (_, until) = screenTime.onBreak { return "Break until \(ScreenTimeView.time(until))" }
-        let next = screenTime.locks.compactMap { lock in LockClock.date(lock.next).map { (lock, $0) } }
+        let next = screenTime.locks.filter { !screenTime.macOnly($0) }
+            .compactMap { lock in LockClock.date(lock.next).map { (lock, $0) } }
             .filter { $0.1 > Date() }.min { $0.1 < $1.1 }
         if let (lock, at) = next { return "\(lock.title) at \(ScreenTimeView.time(at))" }
         let count = screenTime.locks.filter { !$0.once }.count
@@ -360,7 +367,7 @@ struct ScreenLockMenu: View {
         Menu {
             if let (lock, until) = screenTime.current {
                 Section("\(lock.title): locked until \(ScreenTimeView.time(until))") {
-                    Button("Locks and limits", action: openLocks)
+                    Button("Locks", action: openLocks)
                 }
                 if (lock.allowanceLeft ?? 0) > 0 {
                     Section("Take a break") { BreakButtons(lock: lock) }
@@ -368,7 +375,7 @@ struct ScreenLockMenu: View {
             } else if let (lock, until) = screenTime.onBreak {
                 Section("\(lock.title): open until \(ScreenTimeView.time(until))") {
                     BreakButtons(lock: lock)
-                    Button("Locks and limits", action: openLocks)
+                    Button("Locks", action: openLocks)
                 }
             } else {
                 Section("Lock now") {
