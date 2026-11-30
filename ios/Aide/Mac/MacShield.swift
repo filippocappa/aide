@@ -584,6 +584,8 @@ private struct LockNudgeView: View {
     @State private var stepDone = true
     /// A restart's unlock was just asked for (`MacWayOut.waiting`).
     @State private var asked = 0
+    /// The form is for one of the lock's breaks (`breakMinutes`), not for ending it.
+    @State private var breaking = false
     @FocusState private var reasonFocused: Bool
 
     private var hold: MacHold? { model.hold }
@@ -593,7 +595,12 @@ private struct LockNudgeView: View {
     /// The 10 s wait, when the way out isn't already work of its own.
     private var waits: Bool { rule == nil || rule?.how == UnlockRule.hours }
     /// The lock gave free time, all used now (it holds only then).
-    private var freeUsed: Bool { (hold?.lock?.allowance ?? 0) > 0 }
+    private var freeUsed: Bool { (hold?.lock?.allowance ?? 0) > 0 && hold?.lock?.breakMinutes == nil }
+    /// The lock's breaks, each with a reason: their length, how many it gives each time and how many are left.
+    private var breaks: (minutes: Int, total: Int, left: Int)? {
+        guard let lock = hold?.lock, let minutes = lock.breakMinutes, minutes > 0 else { return nil }
+        return (minutes, (lock.allowance ?? 0) / minutes, lock.breaksLeft ?? 0)
+    }
     private var isStrict: Bool { hold?.isStrict == true }
     /// A ration's opens left today, when a ration holds it.
     private var opensLeft: Int? { hold?.ration.map { screenTime.opensLeft($0) } }
@@ -621,6 +628,7 @@ private struct LockNudgeView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.expanded)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.happy)
         .onChange(of: reason) { _, new in model.typing = model.expanded && !new.isEmpty }
+        .onChange(of: model.expanded) { _, open in if !open { breaking = false } }
     }
 
     private var headline: String {
@@ -639,6 +647,10 @@ private struct LockNudgeView: View {
         if noPasses { return "No emergency passes left this month" }
         if let shut { return "\(shut) can it end early" }
         if freeUsed, !model.expanded { return "\(hold.title) · its \(hold.lock?.allowance ?? 0) min of free time used" }
+        if let breaks, !model.expanded {
+            return breaks.left == 0 ? "\(hold.title) · its \(breaks.total) breaks used"
+                : "\(hold.title) · \(breaks.left) of \(breaks.total) breaks of \(breaks.minutes) min left"
+        }
         if let note = model.note { return note }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
         if let ration = hold.ration, let left = opensLeft {
@@ -674,6 +686,9 @@ private struct LockNudgeView: View {
                     }
                 } else if hold?.list != nil {
                     // Ends with the Focus: nothing to open here.
+                } else if let breaks, breaks.left > 0, !model.expanded && !model.happy {
+                    NudgeButton("\(breaks.minutes)-min break · \(breaks.left) left", prominent: true, action: startBreak)
+                        .transition(.opacity)
                 } else if !model.expanded && !model.happy && hold != nil {
                     if !noPasses && !sealed && shut == nil {
                         NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
@@ -751,8 +766,19 @@ private struct LockNudgeView: View {
         }
     }
 
+    private func startBreak() {
+        guard let breaks, breaks.left > 0 else { return }
+        breaking = true
+        reason = ""
+        stepDone = true
+        left = 10
+        open()
+        reasonFocused = true
+    }
+
     private func start() {
         guard !noPasses, shut == nil, let hold, hold.ration == nil, hold.list == nil else { return }
+        breaking = false
         reason = ""
         password = ""
         stepDone = rule == nil
@@ -763,7 +789,9 @@ private struct LockNudgeView: View {
 
     @ViewBuilder
     private func form(_ hold: MacHold) -> some View {
-        if let lock = hold.lock, MacWayOut.isWaiting(lock) {
+        if breaking, let lock = hold.lock, let breaks {
+            breakForm(lock, breaks)
+        } else if let lock = hold.lock, MacWayOut.isWaiting(lock) {
             RestartWaiting(lock: lock, compact: true) { asked += 1 }
                 .frame(width: 300)
                 .id(asked)
@@ -816,6 +844,60 @@ private struct LockNudgeView: View {
                 try? await Task.sleep(for: .seconds(1))
                 left -= 1
             }
+        }
+    }
+
+    /// One of the lock's breaks: why, then after the 10 s wait it opens for its minutes (MacShield opens the app
+    /// again once nothing holds it, and Pebble hops off).
+    private func breakForm(_ lock: ScreenLock, _ breaks: (minutes: Int, total: Int, left: Int)) -> some View {
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ready = left == 0 && !trimmed.isEmpty && !isBusy
+        let after = breaks.left - 1
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("Why the break?", text: $reason)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, design: .rounded))
+                .focused($reasonFocused)
+                .onSubmit { if ready { takeBreak(lock, breaks.minutes, trimmed) } }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.07), in: Capsule())
+            HStack(alignment: .center, spacing: 12) {
+                Group {
+                    if let error = screenTime.lastError {
+                        Text(error).foregroundStyle(.red)
+                    } else {
+                        Text("Open for \(breaks.minutes) min, then it holds again. "
+                             + (after == 0 ? "The last one." : "\(after) left after this.") + " Coach sees why.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isBusy {
+                    ProgressView().controlSize(.small).frame(width: 100)
+                } else {
+                    NudgeButton(left > 0 ? "Open in \(left)" : "Open \(breaks.minutes) min", prominent: true,
+                                enabled: ready) {
+                        takeBreak(lock, breaks.minutes, trimmed)
+                    }
+                }
+            }
+        }
+        .frame(width: 300)
+        .task {
+            while left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                left -= 1
+            }
+        }
+    }
+
+    private func takeBreak(_ lock: ScreenLock, _ minutes: Int, _ reason: String) {
+        Task {
+            isBusy = true
+            _ = await screenTime.takeBreak(lock, minutes: minutes, reason: reason)
+            isBusy = false
         }
     }
 

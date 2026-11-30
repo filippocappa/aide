@@ -230,7 +230,7 @@ final class ScreenTimeService: ObservableObject {
     /// Seconds of free time left here, for a lock with an allowance: what the server last said less what's been
     /// used here since. nil: no allowance.
     func freeLeft(_ lock: ScreenLock) -> TimeInterval? {
-        guard (lock.allowance ?? 0) > 0, lock.focus == nil else { return nil }
+        guard (lock.allowance ?? 0) > 0, lock.focus == nil, lock.breakMinutes == nil else { return nil }
         return max(Double(lock.allowanceLeft ?? 0) * 60 - (unsentFree[lock.id] ?? 0), 0)
     }
 
@@ -600,9 +600,9 @@ final class ScreenTimeService: ObservableObject {
 
     /// A break out of the lock's allowance (0 ends the one going): the lock comes back with its `breakUntil`, so
     /// the shield opens what it covers until then.
-    func takeBreak(_ lock: ScreenLock, minutes: Int) async -> Bool {
+    func takeBreak(_ lock: ScreenLock, minutes: Int, reason: String? = nil) async -> Bool {
         await change {
-            let got = try await self.api.takeBreak(lock.id, minutes: minutes)
+            let got = try await self.api.takeBreak(lock.id, minutes: minutes, reason: reason)
             self.locks = self.locks.map { $0.id == got.id ? got : $0 }
         }
     }

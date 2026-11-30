@@ -683,8 +683,14 @@ private struct MacLockEditor: View {
     }
 
     private func holdingNote(_ lock: ScreenLock) -> String {
+        if onBreak != nil, let size = lock.breakMinutes {
+            return "It holds again after the break: \(lock.breaksLeft ?? 0) breaks of \(size) min left."
+        }
         if onBreak != nil {
             return "It holds again after the break" + (lock.allowanceLeft.map { ": \($0) min of breaks left." } ?? ".")
+        }
+        if let size = lock.breakMinutes {
+            return "\(lock.breaksLeft ?? 0) breaks of \(size) min left: open something it covers, and Pebble asks why."
         }
         if let shut = MacWayOut.shut(lock) { return "\(shut) can it end early, be switched off or deleted." }
         if lock.isSealed { return "Sealed: nothing ends it early. Switching it off or deleting it waits till it's over." }
@@ -709,7 +715,7 @@ private struct MacLockEditor: View {
                 if onBreak != nil {
                     Button("End break") { Task { _ = await screenTime.takeBreak(lock, minutes: 0) } }
                 } else {
-                    if let left = lock.allowanceLeft, left > 0 {
+                    if lock.breakMinutes == nil, let left = lock.allowanceLeft, left > 0 {
                         Menu("Break") {
                             ForEach([5, 10, 15, 30, 60].filter { $0 < left } + [left], id: \.self) { minutes in
                                 Button(minutes == left ? "All \(left) min left" : "\(minutes) min") {

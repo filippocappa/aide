@@ -228,10 +228,13 @@ enum LockHeadsUp {
     }
 }
 
-/// A lock's allowance as buttons: take a break of 5, 10 or what's left, or end the one going.
+/// A lock's allowance as buttons: take a break of 5, 10 or what's left, or end the one going. A lock with
+/// `breakMinutes` offers only breaks of that length, each asking why (`breakReason(host:)` on the page).
 struct BreakButtons: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let lock: ScreenLock
+    /// The page it's on, whose `breakReason(host:)` asks why.
+    var host = "screen"
 
     /// What's left of the allowance this time, as the breaks on offer.
     static func options(_ left: Int) -> [Int] { Array(Set([5, 10, left].filter { $0 > 0 && $0 <= left })).sorted() }
@@ -239,12 +242,44 @@ struct BreakButtons: View {
     var body: some View {
         if let end = LockClock.date(lock.breakUntil), end > Date() {
             Button("End break") { Task { await screenTime.takeBreak(lock, minutes: 0) } }
+        } else if let size = lock.breakMinutes {
+            if let left = lock.breaksLeft, left > 0 {
+                Button("\(size) min break · \(left) left") { screenTime.askingBreak = (lock, host) }
+            }
         } else if let left = lock.allowanceLeft, left > 0 {
             ForEach(Self.options(left), id: \.self) { minutes in
                 Button("\(minutes) min break") { Task { await screenTime.takeBreak(lock, minutes: minutes) } }
             }
         }
     }
+}
+
+/// Asks why before one of a lock's breaks (`breakMinutes`), for `BreakButtons` on this page.
+private struct BreakReason: ViewModifier {
+    @EnvironmentObject private var screenTime: ScreenTimeService
+    let host: String
+    @State private var reason = ""
+
+    func body(content: Content) -> some View {
+        let asking = screenTime.askingBreak?.host == host ? screenTime.askingBreak?.lock : nil
+        content.alert("Why the break?", isPresented: Binding(get: { asking != nil },
+                                                              set: { if !$0 { screenTime.askingBreak = nil } })) {
+            TextField("Reason", text: $reason)
+            Button("Open \(asking?.breakMinutes ?? 0) min") {
+                let text = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+                reason = ""
+                guard let lock = asking, let size = lock.breakMinutes, !text.isEmpty else { return }
+                Task { await screenTime.takeBreak(lock, minutes: size, reason: text) }
+            }
+            Button("Cancel", role: .cancel) { reason = "" }
+        } message: {
+            Text("Then it holds again. Coach sees why.")
+        }
+    }
+}
+
+extension View {
+    func breakReason(host: String) -> some View { modifier(BreakReason(host: host)) }
 }
 
 /// Asks for a friend's password before a change that loosens a lock guarded by one.

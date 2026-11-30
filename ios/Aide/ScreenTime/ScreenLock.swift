@@ -45,6 +45,10 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     /// Minutes of breaks each time it holds, and what's left this time (the next, while it isn't on).
     var allowance: Int? = nil
     var allowanceLeft: Int? = nil
+    /// The allowance only as breaks this long, each with a reason (never free time), and the whole breaks left this
+    /// time; nil: no such rule.
+    var breakMinutes: Int? = nil
+    var breaksLeft: Int? = nil
     /// A break out of the allowance: open until then, then it holds again.
     var breakUntil: String? = nil
 

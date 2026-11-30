@@ -11,6 +11,8 @@ import Foundation
 final class ScreenTimeService: ObservableObject {
     @Published private(set) var authorization: AuthorizationStatus
     @Published private(set) var locks: [ScreenLock] = LockBook.locks
+    /// A break asked for on a lock with `breakMinutes`: the page it was asked on (`BreakButtons.host`) asks why.
+    @Published var askingBreak: (lock: ScreenLock, host: String)?
     /// The apps and sites that stay open in a lock without its own apps (Lock now, the ones Coach sets).
     @Published var allowed: FamilyActivitySelection = LockBook.allowed {
         didSet {
@@ -591,8 +593,8 @@ final class ScreenTimeService: ObservableObject {
     /// A break out of the lock's allowance: it opens until the server's `break_until`, which the sync brings (and
     /// the apps open then, and are shielded again at its end). 0 ends the one going.
     @discardableResult
-    func takeBreak(_ lock: ScreenLock, minutes: Int) async -> Bool {
-        await change { _ = try await self.api.takeBreak(lock.id, minutes: minutes) }
+    func takeBreak(_ lock: ScreenLock, minutes: Int, reason: String? = nil) async -> Bool {
+        await change { _ = try await self.api.takeBreak(lock.id, minutes: minutes, reason: reason) }
     }
 
     /// Ending `lock` after the phone restarts: asked now, sent by the first sync after it has.

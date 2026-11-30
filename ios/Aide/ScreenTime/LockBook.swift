@@ -123,7 +123,7 @@ enum LockBook {
     /// This phone counts the lock's free time itself: it has an allowance and locks apps picked here (a block list;
     /// an allow list's "everything else" can't be counted by Screen Time). Else its allowance is breaks.
     static func countsFree(_ lock: ScreenLock) -> Bool {
-        guard (lock.allowance ?? 0) > 0, lock.focus == nil else { return false }
+        guard (lock.allowance ?? 0) > 0, lock.focus == nil, lock.breakMinutes == nil else { return false }
         let apps = apps(for: lock.id)
         return apps.only && apps.selection != FamilyActivitySelection()
     }

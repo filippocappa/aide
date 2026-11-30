@@ -3540,7 +3540,11 @@ struct UnlockReason: Encodable {
     var password: String? = nil
 }
 struct LockPasswordBody: Encodable { var password: String? }
-struct BreakBody: Encodable { let minutes: Int }
+struct BreakBody: Encodable {
+    let minutes: Int
+    /// Why, for a lock with `breakMinutes` (Coach sees it).
+    var reason: String? = nil
+}
 struct Unlocked: Decodable { let lock: ScreenLock? }
 
 /// A stop's next trams and buses, by line and direction (docs/API.md, "Departures"): a card in chat, kept live

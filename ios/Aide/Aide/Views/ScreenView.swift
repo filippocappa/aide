@@ -401,6 +401,7 @@ struct ScreenLockMenu: View {
         .buttonStyle(.plain)
         .disabled(!screenTime.isAuthorized)
         .accessibilityLabel("Lock now")
+        .breakReason(host: "screen")
     }
 
 }

@@ -399,8 +399,8 @@ final class APIClient {
     }
 
     /// A break out of the lock's allowance; 0 ends the one going.
-    func takeBreak(_ id: Int, minutes: Int) async throws -> ScreenLock {
-        try await send("POST", "/v1/locks/\(id)/break", body: BreakBody(minutes: minutes))
+    func takeBreak(_ id: Int, minutes: Int, reason: String? = nil) async throws -> ScreenLock {
+        try await send("POST", "/v1/locks/\(id)/break", body: BreakBody(minutes: minutes, reason: reason))
     }
 
     /// Free time used here, out of the lock's allowance (whole minutes).

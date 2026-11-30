@@ -27,6 +27,10 @@ struct ScreenTimeView: View {
     }
 
     var body: some View {
+        list.breakReason(host: "locks")
+    }
+
+    private var list: some View {
         List {
             if let error = screenTime.lastError {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
@@ -94,7 +98,7 @@ struct ScreenTimeView: View {
             }
         } else if (lock.allowanceLeft ?? 0) > 0 {
             Section {
-                Menu { BreakButtons(lock: lock) } label: { Label("Take a break", systemImage: "pause.circle") }
+                Menu { BreakButtons(lock: lock, host: "locks") } label: { Label("Take a break", systemImage: "pause.circle") }
             } footer: {
                 Text("\(lock.allowanceLeft ?? 0) min of breaks left this time.")
             }
@@ -168,14 +172,14 @@ struct ScreenTimeView: View {
                          : "Free time used up").font(.subheadline).foregroundStyle(.secondary)
                 } else if (lock.allowanceLeft ?? 0) > 0 {
                     LabeledContent {
-                        Menu("Take a break") { BreakButtons(lock: lock) }
+                        Menu("Take a break") { BreakButtons(lock: lock, host: "locks") }
                     } label: {
                         Text("\(lock.allowanceLeft ?? 0) min of breaks left").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             } else if let (lock, until) = screenTime.onBreak {
                 LabeledContent {
-                    Menu("Break") { BreakButtons(lock: lock) }
+                    Menu("Break") { BreakButtons(lock: lock, host: "locks") }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Open until \(Self.time(until))")
