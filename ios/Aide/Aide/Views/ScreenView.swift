@@ -2,12 +2,15 @@ import DeviceActivity
 import FamilyControls
 import SwiftUI
 
-/// The Screen tab's page (`ScreenTab`; Health's third half until 2026-11-29): where the phone's time went, for a day,
-/// a week or a month. The total is every app's time added up, so it's the same as the list under it (Apple's own total
-/// isn't). The page under the date is drawn by the
-/// UsageReport extension (`UsageReportView`), the only place iOS shows which apps were used; this keeps the switch,
-/// the date and Locks and limits. The tab's title bar holds it, with Lock now (`ScreenLockMenu`) in its corner.
-/// iPhone only.
+/// The Screen tab's two halves: where the time went, and the rules (locks, limits, rations, lists).
+enum ScreenPart: Hashable { case usage, rules }
+
+/// The Screen tab's page (`ScreenTab`; Health's third half until 2026-11-29). Usage | Rules on top (2026-11-30: the
+/// locks were a small week card over the report before). Usage: where the phone's time went, for a day, a week or a
+/// month (the menu on the date's row, just over the report). The total is every app's time added up, so it's the same
+/// as the list under it (Apple's own total isn't). The page under the date is drawn by the UsageReport extension
+/// (`UsageReportView`), the only place iOS shows which apps were used. Rules: the Locks page (`ScreenTimeView`) in
+/// place. The tab's title bar holds it, with Lock now (`ScreenLockMenu`) in its corner. iPhone only.
 struct ScreenView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var screenTime: ScreenTimeService
@@ -17,8 +20,8 @@ struct ScreenView: View {
     @State private var date = Calendar.current.startOfDay(for: Date())
     /// The way the last arrow went, which the title slides.
     @State private var forward = false
-    /// Locks and limits; shared with the corner's menu.
-    @Binding var showLocks: Bool
+    /// Usage or Rules; shared with the corner's menu (its Locks goes to Rules).
+    @Binding var part: ScreenPart
 
     private var period: DateInterval { UsageMath.period(kind, containing: date) }
     private var isCurrent: Bool { period.contains(Date()) }
@@ -30,11 +33,15 @@ struct ScreenView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 10)
                 .background { glow }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                switch part {
+                case .usage: content
+                case .rules: ScreenTimeView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.grouped)
-        .navigationDestination(isPresented: $showLocks) { ScreenTimeView().macPageBack() }
         .task { await screenTime.sync() }
     }
 
@@ -48,43 +55,71 @@ struct ScreenView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Show", selection: $kind) {
-                Text("Day").tag(UsageKind.day)
-                Text("Week").tag(UsageKind.week)
-                Text("Month").tag(UsageKind.month)
+            Picker("Show", selection: $part) {
+                Text("Usage").tag(ScreenPart.usage)
+                Text("Rules").tag(ScreenPart.rules)
             }
             .pickerStyle(.segmented)
-            dateRow
-            locksRow
-            // Coach's line, as on Body and Food: what holds now or comes next, so only on the period with today in it.
-            if isCurrent, let line = screenTime.line {
+            // Coach's line, as on Body and Food: what holds now or comes next, so in Usage only on the period with
+            // today in it.
+            if part == .rules || isCurrent, let line = screenTime.line {
                 let coach = chat.agent("coach")
                 AgentLine(agent: coach, text: line) { push.route = .agent(coach.id) }
             }
+            if part == .usage { dateRow }
         }
         .padding(.horizontal, 4)
     }
 
+    /// The period, the arrows through it, and Day · Week · Month as a small menu at the end, over the report.
     private var dateRow: some View {
-        HStack {
-            Button { step(-1) } label: {
-                Image(systemName: "chevron.left").frame(width: 36, height: 32).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Earlier")
+        HStack(spacing: 4) {
             // The title's digits roll; the page under it changes at once (it's drawn by another process, and moving it
             // with the title made both stutter), and its number rolls from the one before.
             Text(periodTitle).font(.headline)
                 .contentTransition(.numericText(countsDown: !forward))
                 .animation(.snappy, value: periodTitle)
-                .frame(maxWidth: .infinity)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { step(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 32, height: 32).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Earlier")
             Button { step(1) } label: {
-                Image(systemName: "chevron.right").frame(width: 36, height: 32).contentShape(Rectangle())
+                Image(systemName: "chevron.right").frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .disabled(isCurrent)
             .accessibilityLabel("Later")
+            Menu {
+                Picker("Show", selection: $kind) {
+                    Text("Day").tag(UsageKind.day)
+                    Text("Week").tag(UsageKind.week)
+                    Text("Month").tag(UsageKind.month)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(kindName)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Theme.row, in: Capsule())
+            }
+            .accessibilityLabel("Show a \(kindName.lowercased())")
+            .padding(.leading, 4)
         }
         .font(.body.weight(.semibold))
         .tint(.primary)
+    }
+
+    private var kindName: String {
+        switch kind {
+        case .day: "Day"
+        case .week: "Week"
+        case .month: "Month"
+        }
     }
 
     private var periodTitle: String {
@@ -109,41 +144,6 @@ struct ScreenView: View {
         guard let next = Calendar.current.date(byAdding: unit, value: by, to: date) else { return }
         forward = by > 0
         date = min(next, Calendar.current.startOfDay(for: Date()))
-    }
-
-    /// The locks page (locks, limits, rations, lists) behind a card that is its week: what holds now or comes next,
-    /// and the calendar, small, so it reads as the way in.
-    private var locksRow: some View {
-        Button { showLocks = true } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: screenTime.current == nil ? "lock" : "lock.fill")
-                        .foregroundStyle(UsageColors.cyan[1])
-                    Text("Locks").font(.headline)
-                    Spacer()
-                    Text(locksValue).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                WeekPreview(hourHeight: 3.5)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Theme.row, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Locks: \(locksValue)")
-    }
-
-    private var locksValue: String {
-        if let (_, until) = screenTime.current { return "Locked until \(ScreenTimeView.time(until))" }
-        if let (_, until) = screenTime.onBreak { return "Break until \(ScreenTimeView.time(until))" }
-        let next = screenTime.locks.filter { !screenTime.macOnly($0) }
-            .compactMap { lock in LockClock.date(lock.next).map { (lock, $0) } }
-            .filter { $0.1 > Date() }.min { $0.1 < $1.1 }
-        if let (lock, at) = next { return "\(lock.title) at \(ScreenTimeView.time(at))" }
-        let count = screenTime.locks.filter { !$0.once }.count
-        return count == 0 ? "None yet" : "\(count) lock\(count == 1 ? "" : "s")"
     }
 
     @ViewBuilder private var content: some View {
@@ -343,14 +343,14 @@ private struct UsageSkeleton: View {
 
 /// The Screen tab: the title with Lock now in its corner, over the page.
 struct ScreenTab: View {
-    /// Locks and limits, from the page's row or the corner's menu.
-    @State private var showLocks = false
+    /// Usage or Rules, from the page's switch or the corner's menu.
+    @State private var part = ScreenPart.usage
 
     var body: some View {
         NavigationStack {
-            ScreenView(showLocks: $showLocks)
+            ScreenView(part: $part)
                 .topBar {
-                    TopBlock("Screen") { EmptyView() } trailing: { ScreenLockMenu { showLocks = true } }
+                    TopBlock("Screen") { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
                         .padding(.horizontal, 16)
                 }
                 .toolbar(.hidden, for: .navigationBar)
@@ -367,7 +367,7 @@ struct ScreenLockMenu: View {
         Menu {
             if let (lock, until) = screenTime.current {
                 Section("\(lock.title): locked until \(ScreenTimeView.time(until))") {
-                    Button("Locks", action: openLocks)
+                    Button("Rules", action: openLocks)
                 }
                 if let left = LockBook.freeLeft(lock) {
                     Section(left > 0 ? "\(left) min of free time left" : "Free time used up") {}
@@ -377,7 +377,7 @@ struct ScreenLockMenu: View {
             } else if let (lock, until) = screenTime.onBreak {
                 Section("\(lock.title): open until \(ScreenTimeView.time(until))") {
                     BreakButtons(lock: lock)
-                    Button("Locks", action: openLocks)
+                    Button("Rules", action: openLocks)
                 }
             } else {
                 Section("Lock now") {
