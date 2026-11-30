@@ -245,7 +245,8 @@ struct RestartWaiting: View {
 }
 
 /// Heads-ups from Pebble (the Mac's side of `warn`): a lock with one, its minutes before it starts, and a minute
-/// before a break out of the allowance ends. Each once; it goes by itself after a minute, or on OK.
+/// before a break out of the allowance ends; a lock's free time, what's left when its apps come into use (after 5
+/// minutes without) and at 10, 5 and 1 minute left. Each once; it goes by itself after a minute, or on OK.
 @MainActor
 final class MacHeadsUp {
     private let screenTime: ScreenTimeService
@@ -272,6 +273,10 @@ final class MacHeadsUp {
                             : "At \(MacHold.time(start)) \(what.isEmpty ? "its apps" : what) close. Time to wrap up.")
                 }
             }
+            if let left = screenTime.freeLeft(lock), left > 0, let use = screenTime.freeUse[lock.id],
+               now.timeIntervalSince(use.last) < 15, let until = LockClock.until(lock, at: now) {
+                free(lock, left: left, since: use.since, until: until)
+            }
             if let end = LockClock.date(lock.breakUntil), end > now, end.timeIntervalSince(now) <= 60 {
                 let key = "break \(lock.id) \(end.timeIntervalSince1970)"
                 if said.insert(key).inserted {
@@ -283,6 +288,28 @@ final class MacHeadsUp {
             }
         }
         if said.count > 200 { said = [] }
+    }
+
+    /// "45 min of free time left": when its apps come into use, then at 10, 5 and 1 minute left (a mark already past
+    /// when it's said isn't said again).
+    private func free(_ lock: ScreenLock, left: TimeInterval, since: Date, until: Date) {
+        let minutes = Int((left / 60).rounded(.up))
+        let marks = [10, 5, 1]
+        let end = Int(until.timeIntervalSince1970)
+        let what = Self.names(screenTime.entries(for: lock))
+        let them = screenTime.list(lock.list)?.isOnly == true ? "everything" : what.isEmpty ? "its apps" : what
+        if said.insert("free \(lock.id) \(Int(since.timeIntervalSince1970))").inserted {
+            for mark in marks where mark >= minutes { said.insert("free \(lock.id) \(end) \(mark)") }
+            say(title: "\(minutes) min of free time left",
+                body: "\(lock.title) holds till \(MacHold.time(until)). \(them.prefix(1).uppercased() + them.dropFirst()) "
+                    + "stay open until you've used \(minutes == 1 ? "that minute" : "those \(minutes) min"), then close.")
+            return
+        }
+        guard let mark = marks.last(where: { minutes <= $0 }),
+              said.insert("free \(lock.id) \(end) \(mark)").inserted else { return }
+        for other in marks where other > mark { said.insert("free \(lock.id) \(end) \(other)") }
+        say(title: mark == 1 ? "A minute of free time left" : "\(mark) min of free time left",
+            body: "Then \(them) close till \(MacHold.time(until)) (\(lock.title)).")
     }
 
     /// "Safari, youtube.com and 2 more" (the Guard has no app picker to ask).

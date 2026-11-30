@@ -403,6 +403,11 @@ final class APIClient {
         try await send("POST", "/v1/locks/\(id)/break", body: BreakBody(minutes: minutes))
     }
 
+    /// Free time used here, out of the lock's allowance (whole minutes).
+    func spentLock(_ id: Int, minutes: Int) async throws -> ScreenLock {
+        try await send("POST", "/v1/locks/\(id)/spent", body: BreakBody(minutes: minutes))
+    }
+
     func reportScreenTime(_ device: ScreenTimeDevice) async throws {
         let _: ScreenTimeDevice = try await send("PUT", "/v1/locks/device", body: device)
     }

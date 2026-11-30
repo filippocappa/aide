@@ -85,6 +85,9 @@ final class MacUsage: ObservableObject {
     var limitApps: [Int: Set<String>] = [:]
     /// Each tick, the browsers' tabs seen (the one in front, those playing a video), for the shield.
     var onTabs: (([MacBrowser.Tab]) -> Void)?
+    /// Each stretch of time counted, with what it went to (the app, its site, a video beside them), for a lock's free
+    /// time (`ScreenTimeService.used`).
+    var onUse: ((_ entries: Set<String>, _ seconds: TimeInterval) -> Void)?
     /// Each tick, who's here and what's in front, for the nudges (`MacNudges`, #84).
     var onLook: ((Look) -> Void)?
 
@@ -267,6 +270,7 @@ final class MacUsage: ObservableObject {
         day.limits = limits
         days[key] = day
         dirty = true
+        onUse?(Self.entries(id, site).union(alongside), elapsed)
     }
 
     /// Still, no video: the app in front's time waits for the next touch.
@@ -294,6 +298,7 @@ final class MacUsage: ObservableObject {
             for limit in item.limits { limits[String(limit), default: 0] += item.seconds }
             day.limits = limits
             days[item.key] = day
+            onUse?(Self.entries(item.app, item.site), item.seconds)
         }
         pending = []
         dirty = true

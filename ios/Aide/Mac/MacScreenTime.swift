@@ -76,6 +76,7 @@ final class ScreenTimeService: ObservableObject {
             Task { @MainActor [weak self] in await self?.sync() }
         })
         MacUsage.shared.limitApps = countedApps
+        MacUsage.shared.onUse = { [weak self] entries, seconds in self?.used(entries, seconds) }
         #if !AIDE_GUARD
         observers.append(NotificationCenter.default.addObserver(forName: FocusFilterState.changed, object: nil,
                                                                 queue: .main) { _ in
@@ -171,7 +172,7 @@ final class ScreenTimeService: ObservableObject {
         guard let bundleID, !MacLockApps.never.contains(bundleID) else { return nil }
         let now = Date()
         let byLocks = locks.filter { $0.focus != nil ? focusCovers(bundleID) : holds(entries(for: $0), over: bundleID) }
-            .compactMap { lock in LockClock.until(lock, at: now).map { MacHold(lock: lock, until: $0) } }
+            .compactMap { lock in holdsUntil(lock, at: now).map { MacHold(lock: lock, until: $0) } }
         let midnight = Calendar.current.startOfDay(for: now).addingTimeInterval(86400 + 3600)
         let byLimits = limits.filter { heldLimits.contains($0.id) && MacSites.covers(apps(for: $0), bundleID) }
             .map { MacHold(limit: $0, until: Calendar.current.startOfDay(for: midnight)) }
@@ -189,7 +190,7 @@ final class ScreenTimeService: ObservableObject {
         let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86400 + 3600))
         var out: [(hold: MacHold, entries: Set<String>)] = []
         for lock in locks where lock.focus == nil {
-            if let until = LockClock.until(lock, at: now) { out.append((MacHold(lock: lock, until: until), entries(for: lock))) }
+            if let until = holdsUntil(lock, at: now) { out.append((MacHold(lock: lock, until: until), entries(for: lock))) }
         }
         for limit in limits where heldLimits.contains(limit.id) {
             out.append((MacHold(limit: limit, until: midnight), apps(for: limit)))
@@ -200,6 +201,72 @@ final class ScreenTimeService: ObservableObject {
         }
         // An allow list holds the whole web but what's on it.
         return out.filter { $0.entries.contains { MacSites.site(of: $0) != nil || $0 == MacSites.only } }
+    }
+
+    // MARK: Free time (a lock's allowance, docs/API.md "Screen Time")
+
+    /// Free time used here that the server hasn't had yet, in seconds, by lock id.
+    private var unsentFree: [Int: TimeInterval] = [:]
+    /// The end of the time each lock's free time is counted for: a new time starts afresh.
+    private var freeTime: [Int: Date] = [:]
+    /// Each lock's free time in use here: since when (after 5 minutes without) and when last, for Pebble's heads-ups.
+    private(set) var freeUse: [Int: (since: Date, last: Date)] = [:]
+    private var sendingFree = false
+
+    /// Seconds of free time left here, for a lock with an allowance: what the server last said less what's been
+    /// used here since. nil: no allowance.
+    func freeLeft(_ lock: ScreenLock) -> TimeInterval? {
+        guard (lock.allowance ?? 0) > 0, lock.focus == nil else { return nil }
+        return max(Double(lock.allowanceLeft ?? 0) * 60 - (unsentFree[lock.id] ?? 0), 0)
+    }
+
+    /// When the lock opens, if it holds here now: it's on, and its free time is used up. While some is left, what it
+    /// covers stays open and its use is counted (`used`).
+    func holdsUntil(_ lock: ScreenLock, at now: Date = Date()) -> Date? {
+        guard let until = LockClock.until(lock, at: now) else { return nil }
+        if let free = freeLeft(lock), free > 0 { return nil }
+        return until
+    }
+
+    /// Time this Mac spent on these apps and sites (`MacUsage`): out of the free time of each lock on now that covers
+    /// them. Once it's used up the lock holds, and the shield looks again at once.
+    private func used(_ entries: Set<String>, _ seconds: TimeInterval) {
+        guard enforces else { return }
+        let now = Date()
+        for lock in locks where lock.focus == nil && (lock.allowance ?? 0) > 0 {
+            guard let until = LockClock.until(lock, at: now) else { continue }
+            if freeTime[lock.id] != until {
+                freeTime[lock.id] = until
+                unsentFree[lock.id] = 0
+                freeUse[lock.id] = nil
+            }
+            let covered = self.entries(for: lock)
+            guard let left = freeLeft(lock), left > 0, entries.contains(where: { holds(covered, over: $0) }) else { continue }
+            unsentFree[lock.id, default: 0] += min(seconds, left)
+            let since = freeUse[lock.id].flatMap { now.timeIntervalSince($0.last) < 300 ? $0.since : nil } ?? now
+            freeUse[lock.id] = (since, now)
+            if freeLeft(lock) == 0 { objectWillChange.send() }
+        }
+        sendFree()
+    }
+
+    /// Whole minutes of free time to the server, so the phone, the Locks page and Coach see what's left.
+    private func sendFree() {
+        guard !sendingFree, let (id, seconds) = unsentFree.first(where: { $0.value >= 60 }) else { return }
+        sendingFree = true
+        let minutes = Int(seconds / 60)
+        Task {
+            defer { sendingFree = false }
+            do {
+                let got = try await api.spentLock(id, minutes: minutes)
+                unsentFree[id, default: 0] -= Double(minutes) * 60
+                locks = locks.map { $0.id == got.id ? got : $0 }
+            } catch APIError.server(let code, _) where code == 400 || code == 404 {
+                unsentFree[id] = 0  // over, or gone: nothing to count
+            } catch {
+                // Offline: kept, and counted here meanwhile.
+            }
+        }
     }
 
     // MARK: Rations (docs/API.md, "Rations")

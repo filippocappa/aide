@@ -592,8 +592,8 @@ private struct LockNudgeView: View {
     private var shut: String? { MacWayOut.shut(hold?.lock) }
     /// The 10 s wait, when the way out isn't already work of its own.
     private var waits: Bool { rule == nil || rule?.how == UnlockRule.hours }
-    /// Minutes of breaks left this time, when the lock has an allowance.
-    private var breakLeft: Int? { hold?.lock?.allowanceLeft.flatMap { $0 > 0 ? $0 : nil } }
+    /// The lock gave free time, all used now (it holds only then).
+    private var freeUsed: Bool { (hold?.lock?.allowance ?? 0) > 0 }
     private var isStrict: Bool { hold?.isStrict == true }
     /// A ration's opens left today, when a ration holds it.
     private var opensLeft: Int? { hold?.ration.map { screenTime.opensLeft($0) } }
@@ -637,8 +637,8 @@ private struct LockNudgeView: View {
         guard let hold, !model.happy else { return nil }
         if sealed { return "Sealed: nothing ends it early" }
         if noPasses { return "No emergency passes left this month" }
-        if let shut { return "\(shut) can it end early" + (breakLeft.map { " · \($0) min of breaks left" } ?? "") }
-        if let breakLeft, !model.expanded { return "\(hold.title) · \(breakLeft) min of breaks left" }
+        if let shut { return "\(shut) can it end early" }
+        if freeUsed, !model.expanded { return "\(hold.title) · its \(hold.lock?.allowance ?? 0) min of free time used" }
         if let note = model.note { return note }
         if let list = hold.list { return "\(list.name) is locked while this Focus is on" }
         if let ration = hold.ration, let left = opensLeft {
@@ -675,13 +675,6 @@ private struct LockNudgeView: View {
                 } else if hold?.list != nil {
                     // Ends with the Focus: nothing to open here.
                 } else if !model.expanded && !model.happy && hold != nil {
-                    if let lock = hold?.lock, let breakLeft {
-                        NudgeButton(isBusy ? "Opening…" : "Break · \(min(5, breakLeft)) min",
-                                    prominent: noPasses || sealed || shut != nil, enabled: !isBusy) {
-                            takeBreak(lock, min(5, breakLeft))
-                        }
-                        .transition(.opacity)
-                    }
                     if !noPasses && !sealed && shut == nil {
                         NudgeButton(isStrict ? "Use a pass" : "Open anyway", prominent: true, action: start)
                             .transition(.opacity)
@@ -708,10 +701,12 @@ private struct LockNudgeView: View {
                 form(hold).transition(.opacity)
             }
         }
-        .fixedSize()
+        // As wide as its words up to the panel's column (400), then they wrap: a long name with the pass button used
+        // to run past the panel's edges, cut off on both sides.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, 18)
         .padding(.trailing, model.expanded || model.happy
-                 || ((noPasses || sealed || shut != nil) && breakLeft == nil) || hold?.list != nil || opensLeft == 0
+                 || noPasses || sealed || shut != nil || hold?.list != nil || opensLeft == 0
                  || model.title != nil ? 18 : 6)
         .padding(.vertical, 6)
         .frame(minHeight: 46)
@@ -752,15 +747,6 @@ private struct LockNudgeView: View {
         Task {
             isBusy = true
             if await screenTime.openRation(ration) { model.rationOpening = model.bundleID }
-            isBusy = false
-        }
-    }
-
-    /// A break out of the lock's allowance: no reason asked, it's the allowance.
-    private func takeBreak(_ lock: ScreenLock, _ minutes: Int) {
-        Task {
-            isBusy = true
-            if await screenTime.takeBreak(lock, minutes: minutes) { model.rationOpening = model.bundleID }
             isBusy = false
         }
     }
@@ -893,6 +879,7 @@ struct NudgeButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .fixedSize()  // the words beside it wrap, never the button
         .disabled(!enabled)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: enabled)

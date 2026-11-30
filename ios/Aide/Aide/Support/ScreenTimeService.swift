@@ -235,8 +235,17 @@ final class ScreenTimeService: ObservableObject {
             lastError = error.localizedDescription
         }
         apply()
+        await sayPicks()
         await watchNudges()
         await LockHeadsUp.schedule(locks)
+    }
+
+    /// Tells the server which lists this phone has apps for (`phone`, docs/API.md "App lists"), so a Mac list's
+    /// locks get no Live Activity here. Only where it changed.
+    private func sayPicks() async {
+        for list in lists where list.phone != (listPick(list.id) != nil) {
+            _ = try? await api.updateList(list.id, ScreenListBody(phone: listPick(list.id) != nil))
+        }
     }
 
     /// Locks the user asked to end after a restart (`UnlockRule.restart`): once the phone has restarted since, the

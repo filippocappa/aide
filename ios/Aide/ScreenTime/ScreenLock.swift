@@ -98,6 +98,8 @@ struct ScreenList: Codable, Identifiable, Hashable {
     var mac: [String]
     /// Only what's on it stays open; everything else is locked. nil from an older server.
     var only: Bool? = nil
+    /// The phone picked apps for it, as the phone last said; nil: not said yet.
+    var phone: Bool? = nil
 
     var isOnly: Bool { only == true }
 }

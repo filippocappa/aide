@@ -3436,6 +3436,8 @@ struct ScreenListBody: Encodable {
     var name: String?
     var mac: [String]?
     var only: Bool? = nil
+    /// The phone picked apps for it (false: a Mac list, its locks get no Live Activity on the phone).
+    var phone: Bool? = nil
 }
 
 /// A ration, new or changed (docs/API.md, "Rations"): only what's set is sent; `list` 0 takes the list off.
