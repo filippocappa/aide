@@ -50,6 +50,10 @@ enum ExtensionFiles {
         /// A page the extension stopped, and when: Pebble says why on the Mac.
         var tried: String?
         var triedAt: Double?
+        /// The site the focused window's tab shows ("https://youtube.com/", never the page), when it was last said
+        /// (extension 1.3+): what Aide counts there when the browser won't answer its own question (`MacBrowser`).
+        var front: String?
+        var frontAt: Double?
     }
 
     static func readRules() -> Data? { try? Data(contentsOf: rulesURL) }
@@ -89,12 +93,17 @@ enum ExtensionFiles {
         return ["type": "rules", "rules": rules, "at": Date().timeIntervalSince1970 * 1000]
     }
 
-    /// A message from the extension, applied to the browser's beat: "hello", "beat", "tried" (with "url").
+    /// A message from the extension, applied to the browser's beat: "hello", "beat", "front", "tried" (with "url");
+    /// each may carry "front" (the site in front, "" for none).
     static func apply(_ message: [String: Any], to beat: inout Beat) {
         beat.at = Date().timeIntervalSince1970
         beat.gone = nil
         if let incognito = message["incognito"] as? Bool { beat.incognito = incognito }
         if let version = message["version"] as? String { beat.version = version }
+        if let front = message["front"] as? String {
+            beat.front = front.isEmpty ? nil : String(front.prefix(300))
+            beat.frontAt = beat.at
+        }
         if message["type"] as? String == "tried", let url = message["url"] as? String {
             beat.tried = String(url.prefix(2000))
             beat.triedAt = beat.at

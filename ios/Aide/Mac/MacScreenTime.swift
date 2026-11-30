@@ -209,7 +209,7 @@ final class ScreenTimeService: ObservableObject {
     private var unsentFree: [Int: TimeInterval] = [:]
     /// The end of the time each lock's free time is counted for: a new time starts afresh.
     private var freeTime: [Int: Date] = [:]
-    /// Each lock's free time in use here: since when (after 5 minutes without) and when last, for Pebble's heads-ups.
+    /// Each lock's free time in use here: since when (after half a minute without: each time they come back) and when last, for Pebble's heads-ups.
     private(set) var freeUse: [Int: (since: Date, last: Date)] = [:]
     private var sendingFree = false
 
@@ -243,7 +243,7 @@ final class ScreenTimeService: ObservableObject {
             let covered = self.entries(for: lock)
             guard let left = freeLeft(lock), left > 0, entries.contains(where: { holds(covered, over: $0) }) else { continue }
             unsentFree[lock.id, default: 0] += min(seconds, left)
-            let since = freeUse[lock.id].flatMap { now.timeIntervalSince($0.last) < 300 ? $0.since : nil } ?? now
+            let since = freeUse[lock.id].flatMap { now.timeIntervalSince($0.last) < 30 ? $0.since : nil } ?? now
             freeUse[lock.id] = (since, now)
             if freeLeft(lock) == 0 { objectWillChange.send() }
         }

@@ -288,7 +288,8 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   Support/Aide/usage (120 days), never sent to the server.
   Websites (2026-11-01, `Mac/MacBrowser.swift`): in Safari and the Chromium browsers (Chrome, Arc, Brave, Edge,
   Vivaldi, Opera) each tick asks the front tab (AppleScript, 1 s timeout; macOS asks once per browser, a "no" or
-  Firefox is just the app) and keeps only the site (youtube.com), never the URL: `sites` in the day's file, part of the
+  Firefox is just the app; when the browser won't answer, the site the extension says is in front, `front` in its
+  beat, 1.3+: macOS's Automation question for Aide Guard never showed, 2026-11-30) and keeps only the site (youtube.com), never the URL: `sites` in the day's file, part of the
   browser's time. The report shows a Websites card and a browser's sites when it's opened (`UsageSite`, Mac-only data
   in the shared view). Locks and limits take sites beside apps ("site:youtube.com" in the same sets, `MacSites.covers`
   matches subdomains), counted in any browser in front or playing on the side; when one holds `MacShield` closes the

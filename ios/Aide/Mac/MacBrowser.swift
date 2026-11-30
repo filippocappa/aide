@@ -1,5 +1,8 @@
 import AppKit
 import CoreServices
+import os
+
+private let browserLog = Logger(subsystem: "com.filippocappa.aide", category: "browser")
 
 /// Which website a browser shows, for the Screen page and for locks and limits on websites. Aide asks the browser
 /// for its front window's tab (an Apple Event; macOS asks once per browser, "Aide wants to control Safari") and keeps
@@ -24,10 +27,23 @@ enum MacBrowser {
 
     /// The front tab of a running browser, nil when it isn't one, isn't allowed, or shows no website. The browser is
     /// asked off the main thread (a busy one takes up to a second), so the app doesn't stall while it answers.
+    /// When the browser won't answer (not allowed, or macOS's question about it never shown), what Aide's extension
+    /// there says (`fromExtension`).
     static func tab(of app: NSRunningApplication) async -> Tab? {
-        guard let id = app.bundleIdentifier, isBrowser(id), !app.isTerminated, permitted(id),
-              let text = await Scripts.shared.run(id, read: true, safari: safari.contains(id)),
-              let url = URL(string: text), let site = site(of: url) else { return nil }
+        guard let id = app.bundleIdentifier, isBrowser(id), !app.isTerminated else { return nil }
+        guard permitted(id), let text = await Scripts.shared.run(id, read: true, safari: safari.contains(id)) else {
+            return fromExtension(id)
+        }
+        guard let url = URL(string: text), let site = site(of: url) else { return nil }
+        return Tab(app: id, site: site, url: url)
+    }
+
+    /// The site in front as the extension last said (only the site, so Open anyway opens its home page), while it
+    /// still beats there (Safari's beats come a minute apart; a change of tab is said at once).
+    private static func fromExtension(_ id: String) -> Tab? {
+        guard let beat = ExtensionFiles.readBeat(id), beat.gone != true,
+              Date().timeIntervalSince1970 - beat.at < 150, let front = beat.front,
+              let url = URL(string: front), let site = site(of: url) else { return nil }
         return Tab(app: id, site: site, url: url)
     }
 
@@ -55,10 +71,12 @@ enum MacBrowser {
         asking.insert(id)
         let ask = known == nil
         // Off the main thread: the first time, macOS shows its question and this waits for the answer.
+        browserLog.notice("automation \(id, privacy: .public): asking (prompt: \(ask))")
         Task.detached(priority: .utility) {
             let status = determine(id, ask: ask)
             await MainActor.run {
                 asking.remove(id)
+                browserLog.notice("automation \(id, privacy: .public): \(status)")
                 // Not running (-600) or not answered yet: ask again next time.
                 if status == noErr { allowed[id] = (true, Date()) }
                 else if status == OSStatus(errAEEventNotPermitted) { allowed[id] = (false, Date()) }
@@ -116,7 +134,11 @@ private final class Scripts: @unchecked Sendable {
         }
         var error: NSDictionary?
         let result = script.executeAndReturnError(&error)
-        guard error == nil else { return nil }
+        if let error {
+            browserLog.notice("script \(id, privacy: .public) failed: \(error[NSAppleScript.errorNumber] as? Int ?? 0) \(error[NSAppleScript.errorMessage] as? String ?? "", privacy: .public)")
+            return nil
+        }
+        browserLog.debug("script \(id, privacy: .public) read: \(result.stringValue?.prefix(40) ?? "nil", privacy: .public)")
         return result.stringValue
     }
 }

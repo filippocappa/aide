@@ -122,7 +122,7 @@
   }
 
   async function message(type, extra = {}) {
-    const body = { type, version: VERSION, incognito: await incognito(), ...extra };
+    const body = { type, version: VERSION, incognito: await incognito(), ...(front === null ? {} : { front }), ...extra };
     if (SAFARI) {
       try {
         const reply = await api.runtime.sendNativeMessage(HOST, body);
@@ -254,7 +254,40 @@
   navigation(api.webNavigation?.onBeforeNavigate);
   navigation(api.webNavigation?.onHistoryStateUpdated);
   navigation(api.webNavigation?.onCommitted);
-  api.tabs.onUpdated.addListener((tabId, change) => { if (change.url) stop(tabId, change.url); });
+  api.tabs.onUpdated.addListener((tabId, change) => {
+    if (change.url) {
+      stop(tabId, change.url);
+      sayFront();
+    }
+  });
+
+  // MARK: The front tab
+  // Which site the focused window's tab shows ("https://youtube.com/", never the page; "" for none), told to Aide
+  // when it changes and with each beat: Aide counts time and free time by site, and Safari doesn't always answer
+  // Aide Guard's own question (macOS's Automation prompt for it may never show).
+
+  let front = null;
+
+  function siteOf(url) {
+    try {
+      const u = new URL(url);
+      return u.protocol === "http:" || u.protocol === "https:" ? u.protocol + "//" + u.hostname + "/" : "";
+    } catch { return ""; }
+  }
+
+  async function sayFront() {
+    let now;
+    try {
+      const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+      now = siteOf(tab && tab.url);
+    } catch { return; }
+    if (now === front) return;
+    front = now;
+    message("front");
+  }
+
+  api.tabs.onActivated?.addListener(() => sayFront());
+  api.windows?.onFocusChanged?.addListener(() => sayFront());
 
   // The block page asks whether its page is still held, and to close its tab.
   api.runtime.onMessage.addListener((m, sender, reply) => {
@@ -298,5 +331,6 @@
   loaded = load().then(() => {
     updateNetRules();
     message("hello");
+    sayFront();
   });
 })();

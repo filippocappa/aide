@@ -32,6 +32,8 @@ const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode 
 (async () => {
   await new Promise((r) => setTimeout(r, 30));
   assert(dnrRemoved >= 1, "old network rules cleared, none added");
+  assert(told.some((m) => m.type === "front" && m.front === "https://www.youtube.com/"), "the site in front told, not the page");
+  assert(told.filter((m) => m.type === "front").length === 1, "said once while it stays the same");
   assert(reloads.includes(99), "a held tab from before the extension is loaded again, for guard.js");
   const g = await ask("guard", "https://www.youtube.com/watch?v=1", 5);
   assert(g.blocked && g.title === "Bedtime" && g.site === "youtube.com", "guard.js told the page is held");

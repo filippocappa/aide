@@ -245,8 +245,8 @@ struct RestartWaiting: View {
 }
 
 /// Heads-ups from Pebble (the Mac's side of `warn`): a lock with one, its minutes before it starts, and a minute
-/// before a break out of the allowance ends; a lock's free time, what's left when its apps come into use (after 5
-/// minutes without) and at 10, 5 and 1 minute left. Each once; it goes by itself after a minute, or on OK.
+/// before a break out of the allowance ends; a lock's free time, what's left each time its apps come into use (after
+/// half a minute without) and at 10, 5 and 1 minute left. Each once; it goes by itself after a minute, or on OK.
 @MainActor
 final class MacHeadsUp {
     private let screenTime: ScreenTimeService
