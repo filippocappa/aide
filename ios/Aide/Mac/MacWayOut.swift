@@ -261,6 +261,8 @@ final class MacHeadsUp {
     /// At each of the shield's looks (every 2 s).
     func look(now: Date = Date()) {
         for lock in screenTime.locks where lock.focus == nil && lock.enabled {
+            // The phone's own locks (a list with nothing on this Mac) say so on the phone, not here.
+            guard !screenTime.entries(for: lock).isEmpty || screenTime.list(lock.list)?.isOnly == true else { continue }
             if let warn = lock.warn, warn > 0, let start = LockClock.nextStarts(lock, after: now, count: 1).first,
                now >= start.addingTimeInterval(-Double(warn) * 60), LockClock.until(lock, at: now) == nil {
                 let key = "warn \(lock.id) \(start.timeIntervalSince1970)"
