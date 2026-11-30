@@ -3,8 +3,9 @@ import NaturalLanguage
 import SwiftUI
 
 /// A lesson (docs/API.md, "Lessons"): a topic taught a step at a time, Brilliant's way. The hook and goals, then each
-/// step: read it (or listen), say whether you got it (Not quite tells it another way), answer a check, and on; Ask
-/// Professor about any step. At the end you explain the topic back in your own words and Professor says what stuck.
+/// step: read it (or listen: ElevenLabs on the server, else the device's voice), Got it (→) or Not quite (another
+/// way to see it), ← back; Ask Professor about any step. Steps come in chapters of 4–5, each ending with two
+/// questions from two of its steps. At the end you explain the topic back in your own words and Professor says what stuck.
 /// Professor writes the lesson the first time it's opened (a minute or so), on the Claude plan when it's on.
 struct LessonView: View {
     let course: Int
@@ -95,7 +96,7 @@ struct LessonView: View {
                 ProgressView()
                 Text("Professor is turning the notes into a lesson").font(.headline)
             }
-            Text("Short steps to read, each with a question to check you've got it. It takes a minute or so the first time, then it's kept.")
+            Text("Short steps to read, with two questions every few steps to check you've got it. It takes a minute or so the first time, then it's kept.")
                 .font(.subheadline).foregroundStyle(.secondary)
             if let until = lesson?.waiting.flatMap(Wire.parse) {
                 Label("The Claude plan is at its limit: it goes on around \(until.formatted(date: .omitted, time: .shortened)), or in the course chat you can finish it on OpenRouter.",
@@ -135,16 +136,24 @@ private struct LessonRun: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var voice = LessonVoice()
 
-    enum Phase: Hashable { case intro, step(Int), explain, result }
+    /// `checkpoint(p)`: the two questions at the end of chapter `p` (`chapters`).
+    enum Phase: Hashable { case intro, step(Int), checkpoint(Int), explain, result }
     @State private var phase = Phase.intro
 
     // The step on screen.
-    @State private var gotIt = false
     @State private var anotherWay = false
+    @State private var busy = false
+    /// A chapter whose questions sent the user back to a step: Got it goes back to them.
+    @State private var reviewing: Int?
+    /// Focus for the arrow keys (the Mac, a keyboard on the iPad).
+    @FocusState private var keys: Bool
+
+    // A chapter's questions: picked once on the way in, kept while going back and forth.
+    @State private var picked: [Pick] = []
+    @State private var pickedChapter: Int?
     @State private var checkIndex = 0
     @State private var result: LessonCheckResult?
     @State private var written = ""
-    @State private var busy = false
     @State private var asks: [LessonQA] = []
     @State private var asking = false
     @State private var question = ""
@@ -159,6 +168,52 @@ private struct LessonRun: View {
     @State private var translating = false
 
     private var steps: [LessonStep] { lesson.steps }
+    private var chapters: [Range<Int>] { Self.chapters(steps.count) }
+
+    /// A question: a step's number and its check's (looked up in the steps as shown, so EN | IT keeps to it).
+    struct Pick: Hashable { let step: Int; let check: Int }
+
+    private func question(_ pick: Pick) -> (step: LessonStep, check: LessonCheck)? {
+        guard steps.indices.contains(pick.step - 1) else { return nil }
+        let s = steps[pick.step - 1]
+        return s.checks.first { $0.n == pick.check }.map { (s, $0) }
+    }
+
+    private var asked: (step: LessonStep, check: LessonCheck)? {
+        checkIndex < picked.count ? question(picked[checkIndex]) : nil
+    }
+
+    /// The steps in chapters of about five (4–5, the longer first): 4–5 steps are one, 12 three of four, 18 four.
+    static func chapters(_ count: Int) -> [Range<Int>] {
+        guard count > 0 else { return [] }
+        let n = (count + 4) / 5
+        var out: [Range<Int>] = []
+        var start = 0
+        for k in 0..<n {
+            let size = count / n + (k < count % n ? 1 : 0)
+            out.append(start..<start + size)
+            start += size
+        }
+        return out
+    }
+
+    /// A chapter's two questions: one from each half of it, the first step not yet answered right in that half
+    /// (else its last), each step's multiple choice (else its written one). A one-step chapter asks both of its checks.
+    static func picks(_ chapter: ArraySlice<LessonStep>) -> [Pick] {
+        func question(_ s: LessonStep) -> LessonCheck? { s.checks.first(where: \.isChoice) ?? s.checks.first }
+        let all = Array(chapter)
+        let halves = all.count >= 2 ? [Array(all[..<(all.count / 2)]), Array(all[(all.count / 2)...])] : [all]
+        var out: [Pick] = halves.compactMap { half in
+            let step = half.first { s in question(s).map { s.answers[String($0.n)]?.correct != true } ?? false }
+                ?? half.last { question($0) != nil }
+            return step.flatMap { s in question(s).map { Pick(step: s.n, check: $0.n) } }
+        }
+        if out.count == 1, let only = all.first(where: { $0.n == out[0].step }),
+           let other = only.checks.first(where: { $0.n != out[0].check }) {
+            out.append(Pick(step: only.n, check: other.n))
+        }
+        return out
+    }
 
     /// On the Mac a lesson reads like a page: a narrower column, larger type, the buttons under the text's column.
     #if os(macOS)
@@ -174,6 +229,7 @@ private struct LessonRun: View {
     var body: some View {
         VStack(spacing: 0) {
             if case .step(let i) = phase { bar(i) }
+            if case .checkpoint(let p) = phase { bar(chapters[p].upperBound) }
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -181,6 +237,7 @@ private struct LessonRun: View {
                         switch phase {
                         case .intro: intro
                         case .step(let i): step(steps[i])
+                        case .checkpoint(let p): checkpoint(p)
                         case .explain: explain
                         case .result: outcome
                         }
@@ -195,8 +252,7 @@ private struct LessonRun: View {
                     .pageColumn(Self.column)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: phase) { scroll.scrollTo("top", anchor: .top) }
-                .onChange(of: gotIt) { if gotIt { later { scroll.scrollTo("end", anchor: .bottom) } } }
+                .onChange(of: phase) { scroll.scrollTo("top", anchor: .top); keys = true }
                 .onChange(of: anotherWay) { if anotherWay { later { scroll.scrollTo("again", anchor: .top) } } }
                 .onChange(of: result) { if result != nil { later { scroll.scrollTo("end", anchor: .bottom) } } }
                 .onChange(of: checkIndex) { later { scroll.scrollTo("check", anchor: .top) } }
@@ -223,6 +279,8 @@ private struct LessonRun: View {
             return correct ? .success : .error
         }
         .onDisappear { voice.stop() }
+        .lessonKeys($keys) { press in key(press) }
+        .onChange(of: typing) { if !typing { keys = true } }
         .task { if lessonLang == "it", lesson.lang != "it" { await show("it") } }
     }
 
@@ -354,21 +412,21 @@ private struct LessonRun: View {
                 }
                 Spacer()
                 langSwitch
-                Button { voice.toggle(s.say ?? s.body) } label: {
-                    Image(systemName: voice.speaking ? "stop.fill" : "speaker.wave.2.fill")
-                        .font(.body.weight(.semibold)).foregroundStyle(Theme.study)
-                        .frame(width: 40, height: 40)
-                        .background(Theme.study.opacity(0.14), in: Circle())
-                }
-                .buttonStyle(CardPress())
-                .accessibilityLabel(voice.speaking ? "Stop reading" : "Read it to me")
+                speaker(s, "body", size: 40)
+            }
+            if let note = voice.note {
+                Label(note, systemImage: "speaker.slash").font(.footnote).foregroundStyle(.secondary)
             }
             NoteText(markdown: s.body).font(Self.reading)
                 .askingProfessor(course: nil, source: AskSource(lesson: lesson.id, step: s.n)) // #64
             if anotherWay {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("ANOTHER WAY TO SEE IT").font(.caption2.weight(.semibold)).tracking(0.5)
-                        .foregroundStyle(Theme.study)
+                    HStack {
+                        Text("ANOTHER WAY TO SEE IT").font(.caption2.weight(.semibold)).tracking(0.5)
+                            .foregroundStyle(Theme.study)
+                        Spacer()
+                        speaker(s, "again", size: 32)
+                    }
                     NoteText(markdown: s.again).font(Self.reading)
                         .askingProfessor(course: nil, source: AskSource(lesson: lesson.id, step: s.n))
                 }
@@ -379,8 +437,52 @@ private struct LessonRun: View {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             askThread(s)
-            if gotIt, checkIndex < s.checks.count {
-                check(s, s.checks[checkIndex]).id("check")
+        }
+    }
+
+    /// Reads the step (or its other way) aloud; tapped while it reads, stops.
+    private func speaker(_ s: LessonStep, _ part: String, size: CGFloat) -> some View {
+        let key = LessonVoice.key(s.n, part, lesson.lang)
+        let on = voice.playing == key
+        return Button {
+            let text = part == "again" ? s.again : s.say ?? s.body
+            voice.toggle(text, from: source(s.n, part),
+                         next: part == "body" && s.n < steps.count ? source(s.n + 1, "body") : nil)
+        } label: {
+            ZStack {
+                if on && voice.loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: on ? "stop.fill" : "speaker.wave.2.fill")
+                        .font((size < 40 ? Font.footnote : .body).weight(.semibold)).foregroundStyle(Theme.study)
+                }
+            }
+            .frame(width: size, height: size)
+            .background(Theme.study.opacity(0.14), in: Circle())
+        }
+        .buttonStyle(CardPress())
+        .accessibilityLabel(on ? "Stop reading" : "Read it to me")
+    }
+
+    private func source(_ step: Int, _ part: String) -> LessonVoice.Source {
+        LessonVoice.Source(api: env.api, lesson: lesson.id, step: step, part: part, lang: lesson.lang)
+    }
+
+    // MARK: A chapter's questions
+
+    private func checkpoint(_ p: Int) -> some View {
+        let chapter = chapters[p]
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(picked.count > 1 ? "QUESTION \(checkIndex + 1) OF \(picked.count)" : "QUESTION")
+                    .font(.caption.weight(.semibold)).tracking(0.5).foregroundStyle(Theme.study)
+                Text(chapters.count == 1 ? "What you've just read"
+                     : chapter.count == 1 ? "Step \(chapter.lowerBound + 1)"
+                     : "Steps \(chapter.lowerBound + 1)–\(chapter.upperBound)")
+                    .font(Self.stepTitle)
+            }
+            if let asked {
+                check(asked.step, asked.check).id("check")
             }
         }
     }
@@ -424,7 +526,7 @@ private struct LessonRun: View {
                 }
             }
             .transition(.opacity)
-        } else if !gotIt || result != nil {
+        } else {
             HStack(spacing: 8) {
                 Chip(title: asks.isEmpty ? "Ask Professor" : "Ask more", systemImage: "questionmark.bubble") {
                     withAnimation(.snappy) { asking = true }
@@ -437,8 +539,8 @@ private struct LessonRun: View {
 
     private func check(_ s: LessonStep, _ c: LessonCheck) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(checkIndex == 0 ? "Check" : "One more", systemImage: checkIndex == 0 ? "checkmark.circle" : "arrow.triangle.2.circlepath")
-                .font(.caption.weight(.semibold)).foregroundStyle(Theme.study)
+            Label("From step \(s.n): \(s.title)", systemImage: "text.book.closed")
+                .font(.caption.weight(.semibold)).foregroundStyle(Theme.study).lineLimit(1)
             MathText.text(c.question, style: .title3).font(.title3.weight(.medium)).lineSpacing(3)
             if c.isChoice {
                 VStack(spacing: 10) {
@@ -620,6 +722,8 @@ private struct LessonRun: View {
             }
         case .step(let i):
             stepBar(steps[i], i)
+        case .checkpoint(let p):
+            checkpointBar(p)
         case .explain:
             VStack(spacing: 8) {
                 big(busy ? "Reading…" : "Check my understanding", filled: true) { Task { await finish(explaining: true) } }
@@ -643,11 +747,12 @@ private struct LessonRun: View {
     }
 
     @ViewBuilder private func stepBar(_ s: LessonStep, _ i: Int) -> some View {
-        let check = checkIndex < s.checks.count ? s.checks[checkIndex] : nil
         if asking, !asks.isEmpty || !question.isEmpty || busy {
             big("Back to the step", filled: false) { withAnimation(.snappy) { asking = false; typing = false } }
-        } else if !gotIt {
+        } else {
             HStack(spacing: 10) {
+                round("chevron.left", label: i == 0 ? "Back to the start" : "Previous step") { back() }
+                    .help("Previous step (←)")
                 pill(anotherWay ? "Still not clear" : "Not quite", anotherWay ? "questionmark" : "arrow.uturn.left", .orange,
                      filled: false) {
                     voice.stop()
@@ -658,31 +763,45 @@ private struct LessonRun: View {
                         withAnimation(.snappy) { anotherWay = true }
                     }
                 }
-                pill(anotherWay ? "Got it now" : "Got it", "checkmark", Theme.study, filled: true) {
-                    voice.stop()
-                    withAnimation(.snappy) { gotIt = true; asking = false }
-                }
+                pill(reviewing != nil ? "Back to the questions" : anotherWay ? "Got it now" : "Got it",
+                     reviewing != nil ? "arrow.uturn.forward" : "checkmark", Theme.study, filled: true) { forward() }
+                    .help("Next (→)")
             }
-        } else if let result {
-            let more = result.correct != true && checkIndex + 1 < s.checks.count
-            if more {
-                HStack(spacing: 10) {
-                    big("Move on", filled: false) { advance(from: i) }
-                    big("One more question", filled: true) {
-                        withAnimation(.snappy) { self.result = nil; written = ""; checkIndex += 1 }
-                    }
-                }
-            } else {
-                big("Continue", filled: true) { advance(from: i) }
-            }
-        } else if let check, !check.isChoice {
-            big(busy ? "Reading…" : "Check", filled: true) { Task { await answer(s, check, written) } }
-                .disabled(busy || written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } else if check == nil {
-            big("Continue", filled: true) { advance(from: i) }
-        } else {
-            Color.clear.frame(height: 0)
         }
+    }
+
+    @ViewBuilder private func checkpointBar(_ p: Int) -> some View {
+        let pick = asked
+        if let result {
+            HStack(spacing: 10) {
+                if result.correct != true, let pick {
+                    big("Step \(pick.step.n) again", filled: false) { review(pick.step.n - 1, from: p) }
+                }
+                big("Continue", filled: true) { forward() }
+            }
+        } else if let pick, !pick.check.isChoice {
+            HStack(spacing: 10) {
+                round("chevron.left", label: "Back to the step") { back() }
+                big(busy ? "Reading…" : "Check", filled: true) { Task { await answer(pick.step, pick.check, written) } }
+                    .disabled(busy || written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        } else {
+            HStack(spacing: 10) {
+                round("chevron.left", label: "Back to the step") { back() }.help("Back to the step (←)")
+                big("Skip", filled: false) { nextQuestion() }.disabled(busy)
+            }
+        }
+    }
+
+    private func round(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Theme.study)
+                .frame(width: 52, height: 52)
+                .background(Theme.chip, in: Circle())
+        }
+        .buttonStyle(CardPress())
+        .disabled(busy)
+        .accessibilityLabel(label)
     }
 
     private func big(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
@@ -720,20 +839,107 @@ private struct LessonRun: View {
     private func open(step i: Int) {
         voice.stop()
         withAnimation(.snappy) {
-            gotIt = false; anotherWay = false; checkIndex = 0; result = nil; written = ""
-            asks = []; asking = false; question = ""; error = nil
+            anotherWay = false; asks = []; asking = false; question = ""; error = nil
             phase = .step(i)
         }
     }
 
-    private func advance(from i: Int) {
-        let done = i + 1
-        save(at: max(lesson.at, done))
-        if done < steps.count {
-            open(step: done)
-        } else {
-            voice.stop()
-            withAnimation(.snappy) { phase = lesson.finished ? .result : .explain }
+    /// Got it, → or Return: the next step, the chapter's questions at its end, the explanation back after the last.
+    private func forward() {
+        switch phase {
+        case .intro:
+            if !lesson.finished, lesson.at >= steps.count {
+                withAnimation(.snappy) { phase = .explain }
+            } else {
+                open(step: lesson.finished ? 0 : lesson.at)
+            }
+        case .step(let i):
+            if let p = reviewing {
+                reviewing = nil
+                voice.stop()
+                withAnimation(.snappy) { phase = .checkpoint(p) }
+                return
+            }
+            save(at: max(lesson.at, i + 1))
+            if let p = chapters.firstIndex(where: { $0.upperBound == i + 1 }), enter(p) { return }
+            if i + 1 < steps.count { open(step: i + 1) } else { done() }
+        case .checkpoint:
+            if result != nil { nextQuestion() }
+        default:
+            break
+        }
+    }
+
+    /// ← : the step before (the intro before the first); from the questions, the chapter's last step.
+    private func back() {
+        reviewing = nil
+        switch phase {
+        case .step(let i):
+            if i > 0 { open(step: i - 1) } else { voice.stop(); withAnimation(.snappy) { phase = .intro } }
+        case .checkpoint(let p):
+            open(step: chapters[p].upperBound - 1)
+        default:
+            break
+        }
+    }
+
+    /// Into chapter `p`'s questions: picked the first time, as they were when it's come back to. False: none to ask.
+    private func enter(_ p: Int) -> Bool {
+        if pickedChapter != p {
+            let found = Self.picks(steps[chapters[p]])
+            guard !found.isEmpty else { return false }
+            picked = found
+            pickedChapter = p
+            checkIndex = 0; result = nil; written = ""
+        }
+        voice.stop()
+        withAnimation(.snappy) { phase = .checkpoint(p) }
+        return true
+    }
+
+    private func nextQuestion() {
+        guard case .checkpoint(let p) = phase else { return }
+        if checkIndex + 1 < picked.count {
+            withAnimation(.snappy) { result = nil; written = ""; checkIndex += 1 }
+            return
+        }
+        pickedChapter = nil
+        let next = chapters[p].upperBound
+        if next < steps.count { open(step: next) } else { done() }
+    }
+
+    /// A question missed: its step again, Got it back to the questions.
+    private func review(_ i: Int, from p: Int) {
+        open(step: i)
+        withAnimation(.snappy) { anotherWay = true }
+        reviewing = p
+    }
+
+    private func done() {
+        voice.stop()
+        withAnimation(.snappy) { phase = lesson.finished ? .result : .explain }
+    }
+
+    /// ← → and Return move; A–D (or 1–4) answer a multiple choice. Not while typing: the field has the keys then.
+    private func key(_ press: KeyPress) -> KeyPress.Result {
+        guard !typing, !busy else { return .ignored }
+        switch press.key {
+        case .rightArrow, .return:
+            if case .checkpoint = phase, result == nil { return .ignored }
+            guard phase != .explain, phase != .result else { return .ignored }
+            forward()
+            return .handled
+        case .leftArrow:
+            back()
+            return .handled
+        default:
+            guard case .checkpoint = phase, result == nil, let pick = asked else { return .ignored }
+            guard pick.check.isChoice, let options = pick.check.options else { return .ignored }
+            let typed = press.characters.uppercased()
+            let index = Int(typed).map { $0 - 1 } ?? options.firstIndex { $0.letter == typed }
+            guard let index, options.indices.contains(index) else { return .ignored }
+            Task { await answer(pick.step, pick.check, options[index].letter) }
+            return .handled
         }
     }
 
@@ -753,10 +959,7 @@ private struct LessonRun: View {
         defer { busy = false }
         do {
             let got = try await env.api.checkLesson(lesson.id, step: s.n, check: c.n, answer: given, lang: lesson.lang)
-            withAnimation(.snappy) {
-                result = got
-                if got.correct == false { anotherWay = true }
-            }
+            withAnimation(.snappy) { result = got }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -1025,47 +1228,157 @@ struct LearnPathView: View {
 
 // MARK: Reading it aloud
 
-/// Reads a step aloud with the best voice installed for its language; the step's `say` (the maths in words) when
-/// it has one.
+extension View {
+    /// The lesson's keys on the Mac: focusable without a ring, so ← → reach it with nothing else focused. (The phone
+    /// is left as it is: a focusable page there can take taps.)
+    @ViewBuilder
+    func lessonKeys(_ focus: FocusState<Bool>.Binding, _ action: @escaping (KeyPress) -> KeyPress.Result) -> some View {
+        #if os(macOS)
+        focusable()
+            .focusEffectDisabled()
+            .focused(focus)
+            .onKeyPress(action: action)
+            .onAppear { focus.wrappedValue = true }
+        #else
+        self
+        #endif
+    }
+}
+
+/// Reads a step aloud: ElevenLabs on the server (`GET /v1/lessons/{id}/speech`, made once and kept there), else the
+/// best voice installed for its language (the step's `say`, the maths in words, when it has one). Once something has
+/// been listened to, the next step's audio is fetched while this one plays.
 @MainActor
-final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    @Published private(set) var speaking = false
+final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    struct Source {
+        let api: APIClient
+        let lesson: String
+        let step: Int
+        let part: String
+        let lang: String?
+    }
+
+    /// What's being read (or fetched to be): `key(step, part, lang)`.
+    @Published private(set) var playing: String?
+    @Published private(set) var loading = false
+    /// Why the device's voice reads instead of ElevenLabs (its credits used up, it failed); nil when it's set up
+    /// and working, or simply not set up.
+    @Published private(set) var note: String?
+
     private let synthesizer = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
+    private var job: Task<Void, Never>?
+    private var made: [String: Data] = [:]
+    private var order: [String] = []
+    private var fetching: [String: Task<Data, Error>] = [:]
+    /// The server has no ElevenLabs (503): the device's voice from then on.
+    private var serverOff = false
+
+    var speaking: Bool { playing != nil }
 
     override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    func toggle(_ text: String) {
-        if speaking { stop() } else { speak(text) }
+    static func key(_ step: Int, _ part: String, _ lang: String?) -> String { "\(step)|\(part)|\(lang ?? "")" }
+
+    func toggle(_ text: String, from source: Source, next: Source? = nil) {
+        let key = Self.key(source.step, source.part, source.lang)
+        if playing == key { stop() } else { speak(text, from: source, next: next) }
     }
 
-    func speak(_ text: String) {
+    func speak(_ text: String, from source: Source, next: Source? = nil) {
         stop()
+        let key = Self.key(source.step, source.part, source.lang)
+        playing = key
+        guard !serverOff else { onDevice(text); return }
+        loading = made[key] == nil
+        job = Task {
+            do {
+                let data = try await audio(source)
+                guard !Task.isCancelled, playing == key else { return }
+                try play(data)
+                note = nil
+                if let next { _ = try? await audio(next) }
+            } catch {
+                guard !Task.isCancelled, playing == key else { return }
+                loading = false
+                if case APIError.server(let status, let message) = error {
+                    if status == 503 { serverOff = true } else {
+                        note = status == 402 ? "ElevenLabs' credits are used up this month: the device's voice reads instead."
+                            : "ElevenLabs didn't answer (\(message)): the device's voice reads instead."
+                    }
+                } else {
+                    note = "ElevenLabs couldn't be reached: the device's voice reads instead."
+                }
+                onDevice(text)
+            }
+        }
+    }
+
+    func stop() {
+        job?.cancel()
+        job = nil
+        player?.stop()
+        player = nil
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        playing = nil
+        loading = false
+    }
+
+    /// The MP3, from what this lesson already fetched (the last few), or from the server; one fetch per step at once.
+    private func audio(_ s: Source) async throws -> Data {
+        let key = Self.key(s.step, s.part, s.lang)
+        if let data = made[key] { return data }
+        let fetch = fetching[key] ?? Task { try await s.api.lessonSpeech(s.lesson, step: s.step, part: s.part, lang: s.lang) }
+        fetching[key] = fetch
+        defer { fetching[key] = nil }
+        let data = try await fetch.value
+        made[key] = data
+        order.removeAll { $0 == key }
+        order.append(key)
+        if order.count > 6 { made[order.removeFirst()] = nil }
+        return data
+    }
+
+    private func play(_ data: Data) throws {
+        sessionForSpeech()
+        let player = try AVAudioPlayer(data: data)
+        player.delegate = self
+        self.player = player
+        loading = false
+        if !player.play() { playing = nil }
+    }
+
+    private func onDevice(_ text: String) {
         let spoken = Self.spoken(text)
-        guard !spoken.isEmpty else { return }
+        guard !spoken.isEmpty else { playing = nil; return }
+        sessionForSpeech()
+        let utterance = AVSpeechUtterance(string: spoken)
+        utterance.voice = VoiceController.bestVoice(for: Self.language(of: spoken))
+        synthesizer.speak(utterance)
+    }
+
+    private func sessionForSpeech() {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
-        let utterance = AVSpeechUtterance(string: spoken)
-        utterance.voice = VoiceController.bestVoice(for: Self.language(of: spoken))
-        synthesizer.speak(utterance)
-        speaking = true
     }
 
-    func stop() {
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
-        speaking = false
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let done = ObjectIdentifier(player)
+        Task { @MainActor in
+            if let current = self.player, ObjectIdentifier(current) == done { self.player = nil; self.playing = nil }
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
+        Task { @MainActor in if self.player == nil, !self.loading { self.playing = nil } }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
     }
 
     /// The text without figures, formulas on their own lines or LaTeX commands.
@@ -1077,7 +1390,6 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         s = s.replacingOccurrences(of: #"[{}_^]"#, with: " ", options: .regularExpression)
         return VoiceController.spokenText(s)
     }
-
     /// The language to read in: Italian or English, from the text.
     static func language(of text: String) -> String {
         let code = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue ?? "en"

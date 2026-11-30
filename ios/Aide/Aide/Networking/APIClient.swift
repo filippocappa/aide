@@ -1521,6 +1521,17 @@ final class APIClient {
         readable + (lang.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
     }
 
+    /// A step read aloud by ElevenLabs, an MP3 (`part`: "body" or "again"): made the first time (~1–3 s), then kept.
+    /// `503` when it isn't set up on the server: read with the device's voice then.
+    func lessonSpeech(_ id: String, step: Int, part: String = "body", lang: String? = nil) async throws -> Data {
+        var query = [URLQueryItem(name: "step", value: String(step)), URLQueryItem(name: "part", value: part)]
+        if let lang { query.append(URLQueryItem(name: "lang", value: lang)) }
+        let (data, http) = try await fetch(try request("GET", "/v1/lessons/\(id)/speech", query: query, auth: true,
+                                                       timeout: 60, body: nil))
+        try check(data, http)
+        return data
+    }
+
     func lessonProgress(_ id: String, at: Int) async throws -> LessonBrief {
         try await send("POST", "/v1/lessons/\(id)/progress", body: LessonProgressBody(at: at))
     }

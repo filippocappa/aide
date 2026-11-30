@@ -284,8 +284,18 @@ struct MathFormula: View {
         }
 
         func sizeThatFits(_ proposal: ProposedViewSize, uiView label: MTMathUILabel, context: Context) -> CGSize? {
-            label.intrinsicContentSize
+            MathFormula.fit(label)
         }
+    }
+
+    /// The label's size. On the Mac SwiftMath gives it as `fittingSize` only: its `intrinsicContentSize` is AppKit's
+    /// "none" (-1), which cut display formulas off and left inline ones as text.
+    static func fit(_ label: MTMathUILabel) -> CGSize {
+        #if os(macOS)
+        label.fittingSize
+        #else
+        label.intrinsicContentSize
+        #endif
     }
 }
 
@@ -348,7 +358,7 @@ enum MathText {
         label.fontSize = size * 1.1
         label.textColor = .black
         label.mathList = list
-        let fit = label.intrinsicContentSize
+        let fit = MathFormula.fit(label)
         guard fit.width > 0, fit.height > 0 else { return nil }
         label.frame = CGRect(origin: .zero, size: fit)
         #if os(iOS)
