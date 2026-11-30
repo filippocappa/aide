@@ -73,15 +73,18 @@ final class ScreenTimeService: ObservableObject {
     var isAuthorized: Bool { authorization == .approved }
     var allowedCount: Int { allowed.applicationTokens.count + allowed.webDomainTokens.count }
 
+    /// This phone's locks: not the ones only the Mac holds (a list with Mac apps and no pick here).
+    var phoneLocks: [ScreenLock] { locks.filter { !macOnly($0) } }
+
     /// The lock on now that ends last.
     var current: (lock: ScreenLock, until: Date)? {
-        locks.compactMap { lock in LockClock.until(lock).map { (lock, $0) } }.max { $0.1 < $1.1 }
+        phoneLocks.compactMap { lock in LockClock.until(lock).map { (lock, $0) } }.max { $0.1 < $1.1 }
     }
 
     /// A strict lock on now: the Screen Time page is locked until it ends, but for an emergency pass.
     var strictOn: (lock: ScreenLock, until: Date)? {
         // A break doesn't unlock the page: its apps and lists stay as they are until the lock is over.
-        locks.filter(\.isStrict).compactMap { lock -> (ScreenLock, Date)? in
+        phoneLocks.filter(\.isStrict).compactMap { lock -> (ScreenLock, Date)? in
             var held = lock
             held.breakUntil = nil
             return LockClock.until(held).map { (lock, $0) }
@@ -106,7 +109,7 @@ final class ScreenTimeService: ObservableObject {
 
     /// A break going now: the lock is open until then.
     var onBreak: (lock: ScreenLock, until: Date)? {
-        locks.compactMap { lock in LockClock.date(lock.breakUntil).flatMap { $0 > Date() ? (lock, $0) : nil } }.max { $0.1 < $1.1 }
+        phoneLocks.compactMap { lock in LockClock.date(lock.breakUntil).flatMap { $0 > Date() ? (lock, $0) : nil } }.max { $0.1 < $1.1 }
     }
 
     /// This phone's pick of a list, nil when it hasn't picked it (or no list).
@@ -241,7 +244,8 @@ final class ScreenTimeService: ObservableObject {
         apply()
         await sayPicks()
         await watchNudges()
-        await LockHeadsUp.schedule(locks)
+        // The Mac's own locks say so on the Mac (Pebble), not here.
+        await LockHeadsUp.schedule(phoneLocks)
     }
 
     /// Tells the server which lists this phone has apps for (`phone`, docs/API.md "App lists"), so a Mac list's
