@@ -47,6 +47,7 @@ from .reviews import ReviewStore, ReviewWatcher
 from .router import Router
 from .routines import routine_schedule
 from .scheduler import reminder_fallback
+from .speech import Speech
 from .material import PageReader
 from .datereminders import DateReminders
 from .esse3 import Esse3Reader
@@ -555,7 +556,10 @@ def main() -> None:
                              weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan, studyplans=studyplans,
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
                              focus=focus, focus_watch=focus_watch, calls=calls,
-                             passwords=passwords, esse3=esse3, nudges=nudges)
+                             passwords=passwords, esse3=esse3, nudges=nudges,
+                             speech=Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech",
+                                           settings.elevenlabs_model,
+                                           {"en": settings.elevenlabs_voice_en, "it": settings.elevenlabs_voice_it}))
             # Localhost only: `tailscale serve` publishes it to the tailnet over HTTPS.
             config = uvicorn.Config(app, host="127.0.0.1", port=settings.api_port, log_level="warning")
             jobs.append(uvicorn.Server(config).serve())

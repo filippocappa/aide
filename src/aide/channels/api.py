@@ -54,6 +54,8 @@ from ..esse3 import Esse3Reader, SignUpFailed
 from ..moodle import MoodleError, MoodleSync
 from ..passwords import MAX_NAME, MAX_PASSWORD, MAX_SITES, MAX_USERNAME, Locked, PasswordError, PasswordStore, TooMany
 from ..lessons import LessonStore
+from ..lang import language
+from ..speech import Speech, SpeechError, spoken
 from ..notebook import NotebookStore
 from ..objectives import ObjectivePlanner, ObjectiveStore
 from ..quiz import MOST as MOST_QUESTIONS, QuizStore, mark as mark_answer, plain_math
@@ -845,7 +847,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                releases: Releases | None = None, calls: LiveCalls | None = None,
                examplan: ExamPlan | None = None, passwords: PasswordStore | None = None,
                esse3: Esse3Reader | None = None, decider: Decider | None = None,
-               nudges: Nudges | None = None, studyplans: StudyPlans | None = None) -> FastAPI:
+               nudges: Nudges | None = None, studyplans: StudyPlans | None = None,
+               speech: Speech | None = None) -> FastAPI:
     db: Database = agent.db
     rated_replies = FeedbackStore(db.conn)
     calls = calls or LiveCalls(agent, db.conn)  # no voice to connect: calls are off
@@ -2555,6 +2558,28 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                 if out.get(k):
                     out[k] = readable(out[k], latex, inline)
         return out
+
+    @app.get("/v1/lessons/{lesson_id}/speech", dependencies=[Depends(auth)])
+    async def lesson_speech(lesson_id: str, step: int, part: Literal["body", "again"] = "body",
+                            lang: str | None = None):
+        """A step read aloud by ElevenLabs, an MP3 (speech.py): made the first time, then kept."""
+        lesson = lesson_or_404(lesson_id)
+        if speech is None or not speech.enabled:
+            raise HTTPException(503, "ElevenLabs isn't set up: the app reads with the device's voice")
+        content = lessons.translated(lesson, lang) or lesson["content"]
+        if not content:
+            raise HTTPException(409, "the lesson isn't written yet")
+        steps = content["steps"]
+        if not 1 <= step <= len(steps):
+            raise HTTPException(404, f"no step {step}")
+        s = steps[step - 1]
+        text = spoken(s["title"], s.get("say") or s["body"]) if part == "body" else spoken("", s["again"])
+        said = "it" if lessons.translated(lesson, lang) else language(text)  # as written: the notes' language
+        try:
+            path = await speech.audio(text, said)
+        except SpeechError as e:
+            raise HTTPException(e.status, str(e))
+        return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=31536000"})
 
     @app.post("/v1/lessons/{lesson_id}/ask", dependencies=[Depends(auth)])
     async def lesson_question(lesson_id: str, body: LessonAsk, plain: bool = False, latex: bool = False,
