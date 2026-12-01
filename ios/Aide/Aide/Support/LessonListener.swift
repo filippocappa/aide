@@ -43,10 +43,28 @@ final class LessonListener: ObservableObject {
         return max(0, (chapters.lastIndex { $0.startS <= position + 0.25 }) ?? 0)
     }
 
-    /// Starts the lesson (from `step`'s chapter, or the start), or plays or pauses it when it's already on.
+    /// Starts the lesson (from `step`'s chapter, or the start), or plays or pauses it when it's already on. Paused,
+    /// it asks the server first: the recording may have been made again meanwhile (the lesson's text or the voice
+    /// changed), and then the new one plays from the same chapter.
     func listen(_ lesson: String, lang: String?, title: String, from step: Int?, api: APIClient) {
-        if isOn(lesson, lang: lang), audio != nil {
-            toggle()
+        if isOn(lesson, lang: lang), let current = audio {
+            if playing {
+                pause()
+                return
+            }
+            let at = current.chapters.isEmpty ? nil : current.chapters[chapter].step
+            loading = true
+            job = Task {
+                let fresh = try? await Self.fetch(lesson, lang: lang, api: api)
+                guard !Task.isCancelled, isOn(lesson, lang: lang) else { return }
+                loading = false
+                if let (audio, file) = fresh, audio.id != current.id {
+                    release()
+                    start(audio, file: file, step: at)
+                } else {
+                    play()
+                }
+            }
             return
         }
         stop()
@@ -87,12 +105,7 @@ final class LessonListener: ObservableObject {
     func stop() {
         job?.cancel()
         job = nil
-        player?.pause()
-        if let ticks { player?.removeTimeObserver(ticks) }
-        ticks = nil
-        if let ended { NotificationCenter.default.removeObserver(ended) }
-        ended = nil
-        player = nil
+        release()
         lesson = nil
         lang = nil
         audio = nil
@@ -178,6 +191,17 @@ final class LessonListener: ObservableObject {
     }
 
     // MARK: Playing
+
+    /// The player let go, the lesson kept.
+    private func release() {
+        player?.pause()
+        if let ticks { player?.removeTimeObserver(ticks) }
+        ticks = nil
+        if let ended { NotificationCenter.default.removeObserver(ended) }
+        ended = nil
+        player = nil
+        playing = false
+    }
 
     private func start(_ audio: LessonAudio, file: URL, step: Int?) {
         self.audio = audio
