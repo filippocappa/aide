@@ -1540,8 +1540,9 @@ final class APIClient {
 
     /// A step read aloud by ElevenLabs, an MP3 (`part`: "body" or "again"): made the first time (~1–3 s), then kept.
     /// `503` when it isn't set up on the server: read with the device's voice then.
-    func lessonSpeech(_ id: String, step: Int, part: String = "body", lang: String? = nil) async throws -> Data {
+    func lessonSpeech(_ id: String, step: Int, part: String = "body", check number: Int? = nil, lang: String? = nil) async throws -> Data {
         var query = [URLQueryItem(name: "step", value: String(step)), URLQueryItem(name: "part", value: part)]
+        if let number { query.append(URLQueryItem(name: "check", value: String(number))) }
         if let lang { query.append(URLQueryItem(name: "lang", value: lang)) }
         var req = try request("GET", "/v1/lessons/\(id)/speech", query: query, auth: true, timeout: 60, body: nil)
         // Never the phone's URL cache: a step's text can change under the same address (the server keeps the MP3s).
@@ -1567,6 +1568,12 @@ final class APIClient {
 
     func lessonProgress(_ id: String, at: Int) async throws -> LessonBrief {
         try await send("POST", "/v1/lessons/\(id)/progress", body: LessonProgressBody(at: at))
+    }
+
+    /// A voice round's answer as it was said (docs/API.md "Lessons"): `422` when it isn't clear which option.
+    func checkLessonSpoken(_ id: String, step: Int, check: Int, spoken: String, lang: String? = nil) async throws -> LessonCheckResult {
+        try await send("POST", "/v1/lessons/\(id)/check/spoken", query: Self.readable(lang),
+                       body: LessonSpokenBody(step: step, check: check, spoken: spoken), timeout: 30)
     }
 
     func checkLesson(_ id: String, step: Int, check: Int, answer: String, lang: String? = nil) async throws -> LessonCheckResult {

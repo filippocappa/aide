@@ -141,6 +141,10 @@ private struct LessonRun: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var voice = LessonVoice()
     @ObservedObject private var listener = LessonListener.shared
+    #if os(iOS)
+    @StateObject private var round = VoiceRound()
+    @State private var rounding = false
+    #endif
 
     /// `checkpoint(p)`: the two questions at the end of chapter `p` (`chapters`).
     enum Phase: Hashable { case intro, step(Int), checkpoint(Int), explain, result }
@@ -283,6 +287,11 @@ private struct LessonRun: View {
             if resume, phase == .intro, !lesson.finished, lesson.at > 0, lesson.at < steps.count { phase = .step(lesson.at) }
         }
         .onDisappear { voice.stop() }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $rounding, onDismiss: { Task { await roundEnded() } }) {
+            VoiceRoundView(round: round, total: steps.count) { rounding = false }
+        }
+        #endif
         .lessonKeys($keys) { press in key(press) }
         .onChange(of: typing) { if !typing { keys = true } }
         .task { if lessonLang == "it", lesson.lang != "it" { await show("it") } }
@@ -475,6 +484,13 @@ private struct LessonRun: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 6) {
+                Chip(title: "Voice round", systemImage: "waveform.and.mic", tint: Theme.study) { startRound(from: 1) }
+                Text("Hands-free: each step read aloud, then its questions; you answer out loud and hear if it's right.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            #endif
             if lesson.stale == true {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("The notes changed since this lesson was written.", systemImage: "arrow.triangle.2.circlepath")
@@ -511,6 +527,9 @@ private struct LessonRun: View {
                 .layoutPriority(1)  // the title wraps only when it must, not to make room for the switch
                 Spacer()
                 langSwitch
+                #if os(iOS)
+                roundButton(from: s.n)
+                #endif
                 speaker(s, "body", size: 40)
             }
             if let note = voice.note {
@@ -538,6 +557,38 @@ private struct LessonRun: View {
             askThread(s)
         }
     }
+
+    #if os(iOS)
+    /// A voice round from this step (`VoiceRound`): hands-free, answered out loud.
+    private func roundButton(from step: Int) -> some View {
+        Button { startRound(from: step) } label: {
+            Image(systemName: "waveform.and.mic").font(.body.weight(.semibold)).foregroundStyle(Theme.study)
+                .frame(width: 40, height: 40)
+                .background(Theme.study.opacity(0.14), in: Circle())
+        }
+        .buttonStyle(CardPress())
+        .accessibilityLabel("Voice round: answer out loud")
+    }
+
+    private func startRound(from step: Int) {
+        voice.stop()
+        listener.stop()
+        rounding = true
+        let id = lesson.id
+        round.start(lesson, from: step, api: env.api) { done in
+            guard done > lesson.at else { return }
+            Task { _ = try? await env.api.lessonProgress(id, at: done) }
+        }
+    }
+
+    /// After a voice round: the lesson again (its answers), at the step it reached.
+    private func roundEnded() async {
+        let reached = round.step
+        round.stop()
+        await show(lesson.lang ?? "en")
+        if reached > 0, reached <= steps.count { withAnimation(.snappy) { phase = .step(reached - 1) } }
+    }
+    #endif
 
     /// Reads the step (or its other way) aloud; tapped while it reads, stops.
     private func speaker(_ s: LessonStep, _ part: String, size: CGFloat) -> some View {

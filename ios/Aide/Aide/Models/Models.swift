@@ -2715,6 +2715,8 @@ struct LessonCheckResult: Decodable, Hashable {
     var expected: String?
     /// Wrong: a topic it builds on that isn't known yet (#66).
     var weakPrerequisite: WeakTopic? = nil
+    /// A voice round's "I don't know": nothing kept, the answer given.
+    var blank: Bool? = nil
 }
 
 struct LessonExplained: Decodable, Hashable {
@@ -2748,6 +2750,7 @@ struct LessonPathTopic: Decodable, Hashable, Identifiable {
 struct LessonStartBody: Encodable { var again = false; var restart = false }
 struct LessonProgressBody: Encodable { let at: Int }
 struct LessonCheckBody: Encodable { let step: Int; let check: Int; let answer: String }
+struct LessonSpokenBody: Encodable { let step: Int; let check: Int; let spoken: String }
 struct LessonQA: Codable, Hashable { let q: String; let a: String }
 struct LessonAskBody: Encodable { let step: Int; let question: String; let history: [LessonQA] }
 struct LessonAnswer: Decodable { let answer: String }

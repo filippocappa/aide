@@ -281,6 +281,7 @@
 		BE804B0540BA5FEE99B634F0 /* MacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2632A04AC09C5B2F3DB4C2 /* MacBrowser.swift */; };
 		BFEBCBEDF16B580DF9D38464 /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A4AEC9022A036D36BF776D /* NotesView.swift */; };
 		C09D1B1769A15612EC00F4D0 /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */; };
+		C17EE2E7835D816567186F11 /* VoiceRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D96D63869DFE84C458843AE7 /* VoiceRound.swift */; };
 		C24F2E73A92BACD6109776BA /* LockMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0ED3D94C12E8FE5324793C80 /* LockMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C3942029599C11D03CC6388F /* Columns.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF01ED5407EDD683110116BF /* Columns.swift */; };
 		C5018E9FDE0C54B6F23F2CD2 /* BedtimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C7557E4884EAD2417AE8DA /* BedtimeView.swift */; };
@@ -361,6 +362,7 @@
 		FA3FEF8775B40F8FF1172CD9 /* BankViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */; };
 		FA49E57FDF31B7507D385EA8 /* DraftViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772E51ADF548B97CFFD4C44D /* DraftViews.swift */; };
 		FB1CD644516DF31D443DDF99 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5166C602CE23BCA8B2755EBA /* AppEnvironment.swift */; };
+		FC83AC03A4ABF7789B5E28D6 /* VoiceRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D96D63869DFE84C458843AE7 /* VoiceRound.swift */; };
 		FE46F28F62F4190089B56275 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
 		FE7265356C3C6FEC432DC990 /* MacDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2AA2D3BE23D86E6986F374 /* MacDownloads.swift */; };
 /* End PBXBuildFile section */
@@ -658,6 +660,7 @@
 		D4080DE38A42D802DEB88FDB /* MacExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacExtension.swift; sourceTree = "<group>"; };
 		D4D8A0B8F7DCA64CD5227B8C /* Extension */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Extension; sourceTree = SOURCE_ROOT; };
 		D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightViews.swift; sourceTree = "<group>"; };
+		D96D63869DFE84C458843AE7 /* VoiceRound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRound.swift; sourceTree = "<group>"; };
 		DA08F1D7D45CEF403CEF6E48 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		DBB893CFE71A535E6990CADF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		DC54B732BF73C2DF581C78C3 /* UsageContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageContext.swift; sourceTree = "<group>"; };
@@ -875,6 +878,7 @@
 				48D3B662149E81DAF5A28319 /* TouchTracker.swift */,
 				FCA4BE14158F7F5103D13AB0 /* VoiceController.swift */,
 				67BBAA4A50EA4E94D5CE2C49 /* VoiceLog.swift */,
+				D96D63869DFE84C458843AE7 /* VoiceRound.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -1772,6 +1776,7 @@
 				AA3680675B432D6D50CD97E9 /* VoiceController.swift in Sources */,
 				CB0EE634A585D77AA9BC3B87 /* VoiceLog.swift in Sources */,
 				0FCF8B6FDC9B0F339B8500A4 /* VoicePanel.swift in Sources */,
+				FC83AC03A4ABF7789B5E28D6 /* VoiceRound.swift in Sources */,
 				CE7DEBF09F4453EB661AFC75 /* WeekGrid.swift in Sources */,
 				3D533DFC5B0CE8E94D3D2FD2 /* WeightViews.swift in Sources */,
 				EB6BE3F5468E8439B148575C /* iOSCompat.swift in Sources */,
@@ -1904,6 +1909,7 @@
 				B262BB3779D8168CC6BB3B0A /* VoiceController.swift in Sources */,
 				134B9B0384FE48DECD7613EE /* VoiceLog.swift in Sources */,
 				E0244E5AF24BFFC84C55D2A4 /* VoicePanel.swift in Sources */,
+				C17EE2E7835D816567186F11 /* VoiceRound.swift in Sources */,
 				313DDC3B1BB41035C1030689 /* WakeUpIntent.swift in Sources */,
 				60AD1A28C3F65060E6416BBE /* WeekGrid.swift in Sources */,
 				058C1D6DDCF73028E25DB202 /* WeightViews.swift in Sources */,
