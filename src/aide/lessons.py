@@ -17,6 +17,11 @@ was as good as Sonnet at these in a test on three courses, 2026-10-31, at a tent
 writing the lesson, where it left out the least). Finishing one writes the next two topics' lessons in the background
 (`ahead`), the next exam's topics first.
 
+Before an exam a lesson can be reviewed (`review`, 2026-12-01): the fast model answers its multiple choices blind
+from the notes, then the smart model reads the whole lesson against the notes, told where the blind answers
+differed, and gives back only the steps with a real mistake (a wrong key, a wrong formula or number, a claim the
+notes contradict), corrected; those steps' answers are dropped. A lesson reviewed as it stands isn't again.
+
 The checks don't count for mastery (that's the notebook's questions and flashcards, quiz.py): a lesson is learning,
 the Study page is practice.
 """
@@ -161,6 +166,26 @@ Explain: …
 …"""
 UPGRADE_TOKENS = 16_000
 
+BLIND_PROMPT = """You are a strong student taking a multiple-choice test on the notes below. For each question pick \
+the one option the notes support. Answer with JSON only: {"<question id>": "<letter>", …}, every question once."""
+BLIND_TOKENS = 1_500
+
+REVIEW_PROMPT = """You are Professor, a university tutor, checking a lesson written from a topic's study notes \
+before a student relies on it for an exam where a wrong answer costs marks. You get the notes and the lesson, step \
+by step, each multiple choice with its right option marked [x]; at the end, where a second reader answering the \
+multiple choices blind from the notes picked another option than the key (they can be wrong too).
+
+Find real mistakes only: a wrong key; two options both defensible; an option's why or an Explain that is wrong or \
+contradicts the notes; a wrong formula, number, sign, unit or worked example; a claim the notes contradict; a Say \
+that doesn't read its formula. Wording, style, length and what's left out are not mistakes: leave them.
+
+Give back each step with a mistake, whole and corrected, in the same form as you got it (its "@@ step <n>" line, \
+then "# Step:", the step, ## Again, ## Say when it has one, ## Key idea, its checks with ## Choice and Explain:), \
+changing only what's wrong. Steps without a mistake aren't given back. Then "@@ changes" and one line per step you \
+changed: "- Step <n>: <what was wrong, what it says now>". When nothing is wrong, answer only "@@ changes" and \
+"- none". Nothing before the first @@ line."""
+REVIEW_TOKENS = 16_000
+
 ASK_PROMPT = """You are Professor, tutoring a university student through a lesson, one step at a time, on their \
 phone. They're on a step and ask about it ("I don't get it" too). Answer that, directly, in 40–150 words, talking to \
 them ("you"): another angle, a concrete example or a worked number when it helps. Stay with the course's notes, \
@@ -199,8 +224,11 @@ class LessonStore:
         self.study = notebook.study
         self.conn: sqlite3.Connection = notebook.conn
         self.conn.executescript(SCHEMA)
-        if "translations" not in {r[1] for r in self.conn.execute("PRAGMA table_info(lessons)")}:
+        columns = {r[1] for r in self.conn.execute("PRAGMA table_info(lessons)")}
+        if "translations" not in columns:
             self.conn.execute("ALTER TABLE lessons ADD COLUMN translations TEXT")
+        if "reviewed" not in columns:  # the content's hash when it was last reviewed (`review`)
+            self.conn.execute("ALTER TABLE lessons ADD COLUMN reviewed TEXT")
         self._translating: dict[tuple[str, str], asyncio.Future] = {}
         self.ask = ask
         self.decider = decider  # a decision model, to mark a written check at once when it's surely right
@@ -535,6 +563,64 @@ class LessonStore:
                 await self.translate(public_id, lang)
         return changed
 
+    # -- reviewed before an exam ----------------------------------------------------------
+
+    async def review(self, public_id: str) -> dict:
+        """The lesson checked against its topic's notes (the module's docstring) and its mistakes fixed in place:
+        {"changed": [step numbers], "changes": [what, a line each], "disputed": ["2.1", …: the blind answers that
+        differed]}; "skipped" when it was reviewed as it stands."""
+        lesson = self._get(public_id, ready=True)
+        content = lesson["content"]
+        if lesson.get("reviewed") == _content_hash(content):
+            return {"changed": [], "changes": [], "disputed": [], "skipped": True}
+        topic = self.notebook._row(lesson["topic_id"])
+        course_var.set(topic["course_id"])
+        choices = {f"{n}.{i}": c for n, s in enumerate(content["steps"], 1)
+                   for i, c in enumerate(s["checks"], 1) if c["type"] == "choice"}
+        picked = {}
+        try:
+            asked = "\n\n".join(f"[{k}] {c['question']}\n" + "\n".join(f"{o['letter']}) {o['text']}"
+                                                                      for o in c["options"])
+                                for k, c in choices.items())
+            with usage.labels(purpose="lesson review"):
+                answer = parse_json(await self.ask(BLIND_PROMPT, [{"type": "text", "text": (
+                    f"Topic: {topic['title']}\n\nThe notes:\n{topic['body']}\n\nThe questions:\n{asked}")}],
+                    BLIND_TOKENS, True, False))
+            picked = {str(k).strip("[] "): str(v).strip().upper()[:1] for k, v in answer.items()} \
+                if isinstance(answer, dict) else {}
+        except Exception as e:  # the review goes on without the blind answers
+            log.warning("blind answers for lesson %s skipped: %s", public_id, e)
+        disputed = [k for k, c in choices.items() if picked.get(k, c["key"]) != c["key"]]
+        lesson_text = "\n\n".join(_render_step(n, s) for n, s in enumerate(content["steps"], 1))
+        second = "\n".join(f"- Step {k.split('.')[0]}, multiple choice {k.split('.')[1]}: the key is "
+                           f"{choices[k]['key']}, the second reader picked {picked[k]}" for k in disputed)
+        with usage.labels(purpose="lesson review"):
+            text = await self.ask(REVIEW_PROMPT, [{"type": "text", "text": (
+                f"Topic: {topic['title']}\n\nThe notes:\n{topic['body']}\n\nThe lesson:\n{lesson_text}\n\n"
+                f"Where the second reader differed:\n{second or 'nowhere'}")}], REVIEW_TOKENS, False, False)
+        fixed, changes = _reviewed(text, self.rng)
+        current = self._get(public_id, ready=True)
+        if current["content"] != content:  # written again meanwhile
+            return {"changed": [], "changes": [], "disputed": disputed}
+        new, answers, changed = copy.deepcopy(content), dict(current["answers"]), []
+        for n, step in sorted(fixed.items()):
+            old = new["steps"][n - 1] if 1 <= n <= len(new["steps"]) else None
+            if old is None or sum(c["type"] == "choice" for c in step["checks"]) < \
+                    sum(c["type"] == "choice" for c in old["checks"]):
+                continue  # not a step, or a check lost on the way: the step stays as it was
+            new["steps"][n - 1] = step
+            answers = {k: v for k, v in answers.items() if k.partition(".")[0] != str(n)}
+            changed.append(n)
+        if changed:
+            self._save(current["id"], content=new, answers=answers, reviewed=_content_hash(new))
+            for lang in current.get("translations") or {}:
+                await self.translate(public_id, lang)
+        else:
+            self._save(current["id"], reviewed=_content_hash(content))
+        log.info("lesson %s reviewed: steps %s changed, %d blind answers differed", public_id, changed or "none",
+                 len(disputed))
+        return {"changed": changed, "changes": changes if changed else [], "disputed": disputed}
+
     # -- in another language ---------------------------------------------------------
 
     def translated(self, lesson: dict, lang: str | None) -> dict | None:
@@ -767,6 +853,14 @@ def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
     check is dropped from its step (a written one is read only where there's no second choice). The options are shuffled (models like putting the answer second). ValueError
     when fewer than 2 steps are left."""
     rng = rng or random.Random()
+    hook, goals, out = _parse(text, rng)
+    if len(out) < 2:
+        raise ValueError("the lesson came back unreadable")
+    return {"hook": "\n".join(hook).strip(), "goals": goals[:4], "steps": out[:MAX_STEPS]}
+
+
+def _parse(text: str, rng: random.Random) -> tuple[list[str], list[str], list[dict]]:
+    """The tagged text's hook lines, goals and the steps that could be read."""
     text = re.sub(r"^```\w*\s*|```\s*$", "", text.strip())
     hook, goals, steps = [], [], []
     top, sub, step = None, None, None
@@ -800,9 +894,37 @@ def parse_lesson(text: str, rng: random.Random | None = None) -> dict:
         out.append({"title": s["title"] or f"Step {len(out) + 1}", "body": p["body"],
                     "again": p.get("again") or "", "say": p.get("say") or None,
                     "key_idea": " ".join((p.get("key idea") or s["title"]).split())[:300], "checks": checks})
-    if len(out) < 2:
-        raise ValueError("the lesson came back unreadable")
-    return {"hook": "\n".join(hook).strip(), "goals": goals[:4], "steps": out[:MAX_STEPS]}
+    return hook, goals, out
+
+
+def _render_step(n: int, s: dict) -> str:
+    """A step in the tagged text it was written in, under its "@@ step n" line (`review`)."""
+    out = [f"@@ step {n}", f"# Step: {s['title']}", s["body"], "## Again", s["again"]]
+    if s.get("say"):
+        out += ["## Say", s["say"]]
+    out += ["## Key idea", s["key_idea"]]
+    for c in s["checks"]:
+        if c["type"] == "choice":
+            out += ["## Choice", c["question"]]
+            out += [f"- [{'x' if o['letter'] == c['key'] else ' '}] {o['text']} :: {o['why']}" for o in c["options"]]
+            if c.get("explain"):
+                out.append(f"Explain: {c['explain']}")
+        else:
+            out += ["## Write", c["question"], f"Answer: {c['answer']}"]
+    return "\n".join(out)
+
+
+def _reviewed(text: str, rng: random.Random) -> tuple[dict[int, dict], list[str]]:
+    """`review`'s answer: {step: the step corrected}, what was changed (lines)."""
+    steps, changes = {}, []
+    parts = re.split(r"(?im)^@@\s*(step\s+\d+|changes)\s*$", text.strip())
+    for head, body in zip(parts[1::2], parts[2::2]):
+        if head.lower() == "changes":
+            changes = [line for raw in body.splitlines()
+                       if (line := re.sub(r"^\s*[-*]\s*", "", raw).strip()) and line.lower() != "none"]
+        elif (read := _parse(body, rng)[2]) and len(read) == 1:
+            steps[int(head.split()[1])] = read[0]
+    return steps, changes
 
 
 _EXPLAIN = re.compile(r"^\s*\**explain\**\s*:\s*", re.I)

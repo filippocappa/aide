@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aide.channels.api import create_app
-from aide.lessons import (ASK_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, TRANSLATE_PROMPT, UPGRADE_PROMPT, LessonStore,
+from aide.lessons import (ASK_PROMPT, BLIND_PROMPT, BUILD_PROMPT, EXPLAIN_PROMPT, REVIEW_PROMPT, TRANSLATE_PROMPT,
+                          UPGRADE_PROMPT, LessonStore,
                           parse_lesson)
 from aide.quiz import MARK_PROMPT
 from aide.reminders import ReminderStore
@@ -352,3 +353,70 @@ def test_an_older_lesson_given_two_choices_and_explanations(ls):
     assert "2.2" not in after["answers"] and ls.store.outdated(after["content"]) == []
     assert asyncio.run(ls.store.upgrade(lesson["id"])) == 0  # nothing left: no call
     assert ls.ask.calls[-1] is call
+
+
+REVIEWED = r"""@@ step 2
+# Step: The multiplier
+Each euro spent is spent again, in part: with $c_1 = 0.6$ the multiplier is $\frac{1}{1-c_1} = 2.5$.
+## Again
+A rumour passed on: each person tells 60% of what they heard.
+## Key idea
+The multiplier is $\frac{1}{1-c_1}$.
+## Choice
+With $c_1 = 0.5$ the multiplier is:
+- [ ] 0.5 :: That's $c_1$ itself.
+- [x] 2 :: $\frac{1}{1-0.5} = 2$.
+- [ ] 1.5 :: Added, not divided.
+Explain: Divide 1 by $1-c_1$: $1/0.5 = 2$.
+## Choice
+With $c_1 = 0.8$ the multiplier is:
+- [x] 5 :: $\frac{1}{0.2} = 5$.
+- [ ] 0.8 :: That's $c_1$.
+Explain: $1/(1-0.8) = 5$.
+@@ changes
+- Step 2: the second check now asks for the multiplier with $c_1 = 0.8$
+"""
+
+
+def test_a_lesson_reviewed_against_its_notes_before_the_exam(ls):
+    demand = ls.topics[0]
+    lesson = ls.api.post(f"/v1/topics/{demand['public_id']}/lesson", headers=AUTH).json()
+    build(ls)
+    ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 2, "check": 1, "answer": "A"}, headers=AUTH)
+    ls.api.post(f"/v1/lessons/{lesson['id']}/check", json={"step": 1, "check": 1, "answer": "A"}, headers=AUTH)
+    before = ls.store.lesson(lesson["id"])
+    key = before["content"]["steps"][0]["checks"][0]["key"]
+    other = next(o["letter"] for o in before["content"]["steps"][0]["checks"][0]["options"] if o["letter"] != key)
+    ls.ask.answers[BLIND_PROMPT] = [json.dumps({"1.1": other})]
+    ls.ask.answers[REVIEW_PROMPT] = [REVIEWED]
+    got = ls.api.post(f"/v1/lessons/{lesson['id']}/review", headers=AUTH).json()
+    assert got == {"changed": [2], "changes": ["Step 2: the second check now asks for the multiplier with $c_1 = 0.8$"],
+                   "disputed": ["1.1"]}
+    blind, review = ls.ask.calls[-2:]
+    assert blind["system"] == BLIND_PROMPT and blind["fast"] and "[1.1] What sets output" in blind["text"]
+    assert "[2.2]" not in blind["text"]  # a written check isn't answered blind
+    assert review["system"] == REVIEW_PROMPT and not review["fast"]
+    assert "@@ step 1\n# Step: Demand makes output" in review["text"] and "## Write\nWhy is the multiplier" in review["text"]
+    assert f"Step 1, multiple choice 1: the key is {key}, the second reader picked {other}" in review["text"]
+    after = ls.store.lesson(lesson["id"])
+    two = after["content"]["steps"][1]
+    assert [c["type"] for c in two["checks"]] == ["choice", "choice"] and two["checks"][0]["explain"].startswith("Divide")
+    assert after["content"]["steps"][0] == before["content"]["steps"][0]
+    assert "2.1" not in after["answers"] and "1.1" in after["answers"]  # the changed step's answers dropped
+    # reviewed as it stands: no call
+    assert ls.api.post(f"/v1/lessons/{lesson['id']}/review", headers=AUTH).json()["skipped"]
+    assert ls.ask.calls[-1] is review
+
+
+def test_a_review_that_finds_nothing_or_breaks_a_check_changes_nothing(ls):
+    lesson = ls.api.post(f"/v1/topics/{ls.topics[0]['public_id']}/lesson", headers=AUTH).json()
+    build(ls)
+    before = ls.store.lesson(lesson["id"])["content"]
+    broken = REVIEWED.split("## Choice\nWith $c_1 = 0.8$")[0] + "@@ changes\n- Step 2: something"
+    broken = broken.replace("@@ step 2", "@@ step 1")  # step 1 had two choices: one would be lost
+    ls.ask.answers[BLIND_PROMPT] = ["not json"]
+    ls.ask.answers[REVIEW_PROMPT] = [broken]
+    assert ls.api.post(f"/v1/lessons/{lesson['id']}/review", headers=AUTH).json() == \
+        {"changed": [], "changes": [], "disputed": []}
+    assert ls.store.lesson(lesson["id"])["content"] == before
+    assert ls.api.post("/v1/lessons/xx/review", headers=AUTH).status_code == 404

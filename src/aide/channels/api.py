@@ -2670,6 +2670,15 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(502, "The lesson couldn't be translated just now. Try again in a moment.")
         return lesson_json(lesson, plain, latex, inline, body.lang)
 
+    @app.post("/v1/lessons/{lesson_id}/review", dependencies=[Depends(auth)])
+    async def lesson_review(lesson_id: str):
+        """The lesson checked against its notes and its mistakes fixed (a minute or two; it waits)."""
+        lesson_or_404(lesson_id)
+        try:
+            return await lessons.review(lesson_id)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
     @app.post("/v1/lessons/{lesson_id}/finish", dependencies=[Depends(auth)])
     async def lesson_finish(lesson_id: str, body: LessonFinish | None = None, plain: bool = False,
                             latex: bool = False, inline: bool = False, lang: str | None = None):
