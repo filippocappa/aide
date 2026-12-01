@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS lessons (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lessons_course ON lessons(course_id);
+CREATE TABLE IF NOT EXISTS translations (  -- a text put into another language once (a practice round's questions)
+    hash       TEXT NOT NULL,              -- of the text as written
+    lang       TEXT NOT NULL,              -- "it"
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (hash, lang)
+);
 """
 
 BUILD_TOKENS = 32_000
@@ -228,6 +235,15 @@ nothing added or left out. Keep the markdown, $…$ and $$…$$ maths, and ![…
 field's own {language} terms (for law, the Codice civile's); after a **bold** term, keep the course's English term \
 in parentheses, since the exam is in English. Article numbers, names, numbers and symbols stay as they are. Nothing \
 before the first block or after the last."""
+TEXTS_PROMPT = """You translate a university practice exam into {language} for a student who follows the course in \
+English but thinks in {language}: its questions, options, hints and explanations. You get blocks, each after a line \
+"@@ <id>". Answer with every block, in the same order, each after its own "@@ <id>" line exactly as given, translated: \
+natural, plain {language}, the same meaning, nothing added or left out; an option about as long as it was, so the \
+right one doesn't stand out. Keep the markdown and the $…$ maths. Use the field's own {language} terms (for law, the \
+Codice civile's), with the course's English term in parentheses after a key term the first time in a block, since \
+the exam is in English. Article numbers, names, numbers, the option letters (A, B, …) and symbols stay as they are. \
+Nothing before the first block or after the last."""
+TEXTS_A_CALL = 24  # blocks a call: the calls run side by side
 LANGS = {"it": "Italian"}  # what a lesson can be read in besides the one it's written in
 TRANSLATE_TOKENS = 8_000
 TRANSLATE_STEPS = 3  # steps a call: the calls run side by side
@@ -764,6 +780,53 @@ class LessonStore:
         self._save(current["id"], translations=translations)
         log.info("lesson %s translated into %s: %d of %d parts", lesson["public_id"], lang, len(got),
                  sum(len(c) for c in calls))
+
+    async def translate_texts(self, texts: list[str], lang: str) -> dict[str, str]:
+        """Each text in `lang`, {text: translation}, kept: a text translated before (a missed question asked again
+        in the next round) costs no call. The rest by the fast model, `TEXTS_A_CALL` a call side by side, what
+        didn't come back asked again once; a text that still didn't stays out (shown as written)."""
+        if lang not in LANGS:
+            raise ValueError(f"lang is one of {', '.join(LANGS)}")
+        wanted = list(dict.fromkeys(t for t in texts if t and t.strip()))
+        got: dict[str, str] = {}
+        for t in wanted:
+            row = self.conn.execute("SELECT text FROM translations WHERE hash = ? AND lang = ?",
+                                    (_hash(t), lang)).fetchone()
+            if row:
+                got[t] = row[0]
+        missing = [(str(i), t) for i, t in enumerate(t for t in wanted if t not in got)]
+        if not missing:
+            return got
+        system = TEXTS_PROMPT.format(language=LANGS[lang])
+
+        async def one(blocks: list[tuple[str, str]]) -> dict[str, str]:
+            text = "\n\n".join(f"@@ {k}\n{v}" for k, v in blocks)
+            with usage.labels(purpose="quiz translate"):
+                return _unblocks(await self.ask(system, [{"type": "text", "text": text}], TRANSLATE_TOKENS, True, True))
+
+        back: dict[str, str] = {}
+        todo = missing
+        for _ in range(2):
+            calls = [todo[i:i + TEXTS_A_CALL] for i in range(0, len(todo), TEXTS_A_CALL)]
+            for part in await asyncio.gather(*(one(c) for c in calls), return_exceptions=True):
+                if isinstance(part, dict):
+                    back |= part
+                else:
+                    log.warning("a part of a quiz translation failed: %r", part)
+            todo = [(k, v) for k, v in missing if k not in back]
+            if not todo or len(todo) == len(missing):  # all back, or nothing came: no second try
+                break
+        if not back:
+            raise RuntimeError("the translation came back unreadable")
+        now = utcnow().isoformat()
+        for k, t in missing:
+            if k in back:
+                got[t] = back[k]
+                self.conn.execute("INSERT OR REPLACE INTO translations (hash, lang, text, created_at) VALUES (?, ?, ?, ?)",
+                                  (_hash(t), lang, back[k], now))
+        log.info("quiz texts translated into %s: %d of %d new, %d kept", lang, len(back), len(missing),
+                 len(wanted) - len(missing))
+        return got
 
     # -- a course's path ---------------------------------------------------------------
 

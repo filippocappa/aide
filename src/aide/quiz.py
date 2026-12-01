@@ -912,6 +912,37 @@ class QuizStore:
         return item
 
 
+# A question's texts that go into another language (a card's `key` is its back; a multiple-choice one's is a letter).
+_WORDS = ("text", "hint", "explanation", "model_answer", "rubric", "topic_title")
+
+
+def translatable(quiz: dict) -> list[str]:
+    """Every text of the quiz's questions a translation covers: question, options, hint, explanation, a card's back,
+    an open one's model answer and rubric, the topic's title."""
+    out = []
+    for q in quiz["questions"]:
+        out += [q[f] for f in _WORDS if q.get(f)] + [o["text"] for o in q.get("options", [])]
+        if q.get("type") == "card":
+            out.append(q["key"])
+    return out
+
+
+def translation_json(quiz: dict, got: dict[str, str], lang: str) -> dict:
+    """The quiz's questions in `lang` as the app lays them over the ones it has (by `n`, an option by its letter):
+    a text not translated left out, so it shows as written."""
+    def tr(text):
+        return plain_math(got[text]) if text and text in got else None
+
+    questions = []
+    for n, q in enumerate(quiz["questions"], 1):
+        item = {"n": n} | {f: v for f in _WORDS if (v := tr(q.get(f)))}
+        item["options"] = [{"letter": o["letter"], "text": t} for o in q.get("options", []) if (t := tr(o["text"]))]
+        if q.get("type") == "card" and (t := tr(q["key"])):
+            item["key"] = t
+        questions.append(item)
+    return {"id": quiz["public_id"], "lang": lang, "questions": questions}
+
+
 async def mark(ask, q: dict, answer: dict, load_photo=None, decider: Decider | None = None) -> tuple[float, str | None]:
     """A study session's open answer marked now: (points out of the question's, feedback or None). `ask` is (system,
     content, max_tokens) → text, the fast model; `load_photo` an id → (bytes, media type) or None; `decider` a

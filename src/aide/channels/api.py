@@ -59,7 +59,8 @@ from ..speech import Speech, SpeechError, lesson_script, round_text, spoken
 from ..voicequiz import match_answer
 from ..notebook import NotebookStore
 from ..objectives import ObjectivePlanner, ObjectiveStore
-from ..quiz import MOST as MOST_QUESTIONS, QuizStore, mark as mark_answer, plain_math
+from ..quiz import MOST as MOST_QUESTIONS, QuizStore, mark as mark_answer, plain_math, translatable, \
+    translation_json
 from ..study import AUDIO_TYPES, MAX_AUDIO as MAX_LECTURE, StudyStore, StudyWorker
 from ..transcribe import FORMATS as AUDIO_FORMATS, MAX_BYTES as MAX_AUDIO, Transcriber
 from ..leave import LeaveWatcher
@@ -2887,6 +2888,20 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             log.exception("couldn't mark a study answer")
             raise HTTPException(502, "couldn't mark it: say yourself whether it was right") from None
         return quizzes.set_mark(quiz_id, body.n, points, feedback)
+
+    @app.post("/v1/quizzes/{quiz_id}/translate", dependencies=[Depends(auth)])
+    async def quiz_translate(quiz_id: str, body: LessonTranslate):
+        """The quiz's questions in another language (Italian), translated once and kept, for the app to lay over the
+        ones it shows; answers and keys stay by letter, so nothing else changes."""
+        quiz = quiz_or_404(quiz_id)
+        try:
+            got = await lessons.translate_texts(translatable(quiz), body.lang)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            log.warning("quiz translation failed: %s", e)
+            raise HTTPException(502, "The questions couldn't be translated just now. Try again in a moment.")
+        return translation_json(quiz, got, body.lang)
 
     @app.post("/v1/quizzes/{quiz_id}/mark", dependencies=[Depends(auth)])
     async def mark_quiz(quiz_id: str, body: QuizMark):

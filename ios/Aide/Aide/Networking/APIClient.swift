@@ -1617,6 +1617,11 @@ final class APIClient {
         try await send("GET", "/v1/quizzes/\(id)")
     }
 
+    /// The quiz's questions in `lang` ("it"): translated the first time (~20 s), then kept.
+    func translateQuiz(_ id: String, lang: String) async throws -> QuizTranslation {
+        try await send("POST", "/v1/quizzes/\(id)/translate", body: ["lang": lang], timeout: 150)
+    }
+
     func mocks(course: Int) async throws -> [MockExam] {
         let list: MockExamList = try await send("GET", "/v1/notebook/mocks",
                                                 query: [URLQueryItem(name: "course", value: String(course))])

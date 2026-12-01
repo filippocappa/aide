@@ -2353,8 +2353,8 @@ struct Quiz: Decodable, Identifiable, Hashable {
 
 struct QuizQuestion: Decodable, Identifiable, Hashable {
     let n: Int
-    let topic: QuizTopicRef
-    let text: String
+    var topic: QuizTopicRef
+    var text: String
     var options: [QuizOption] = []
     /// "open" for an open question (a mock's, or the course's exercise; answered in words or photos, marked after),
     /// "card" for a flashcard (turned, then marked right or wrong by you); nil for multiple choice.
@@ -2396,6 +2396,44 @@ struct QuizResponse: Decodable, Hashable { var text: String?; var photos: [Strin
 
 struct QuizTopicRef: Decodable, Hashable { let id: String; let title: String }
 struct QuizOption: Decodable, Hashable { let letter: String; let text: String }
+
+/// A quiz's questions in another language (Italian), translated once on the server and kept: laid over the
+/// questions shown, by number (an option by its letter). A text that didn't come back stays as written.
+struct QuizTranslation: Decodable, Hashable {
+    let id: String
+    let lang: String
+    let questions: [Question]
+
+    struct Question: Decodable, Hashable {
+        let n: Int
+        var text: String?
+        var options: [QuizOption] = []
+        var hint: String?
+        var explanation: String?
+        var modelAnswer: String?
+        var rubric: String?
+        var topicTitle: String?
+        /// A flashcard's back.
+        var key: String?
+    }
+
+    /// `question` in this language; answers, keys (letters) and marks as they are.
+    func apply(_ question: QuizQuestion) -> QuizQuestion {
+        guard let t = questions.first(where: { $0.n == question.n }) else { return question }
+        var out = question
+        out.text = t.text ?? question.text
+        out.topic = QuizTopicRef(id: question.topic.id, title: t.topicTitle ?? question.topic.title)
+        out.options = question.options.map { o in
+            t.options.first { $0.letter == o.letter }.map { QuizOption(letter: o.letter, text: $0.text) } ?? o
+        }
+        out.hint = question.hint.map { t.hint ?? $0 }
+        out.explanation = question.explanation.map { t.explanation ?? $0 }
+        out.modelAnswer = question.modelAnswer.map { t.modelAnswer ?? $0 }
+        out.rubric = question.rubric.map { t.rubric ?? $0 }
+        if question.isCard { out.key = question.key.map { t.key ?? $0 } }
+        return out
+    }
+}
 
 struct QuizScore: Decodable, Hashable {
     let points: Double

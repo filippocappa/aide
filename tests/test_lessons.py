@@ -420,3 +420,32 @@ def test_a_review_that_finds_nothing_or_breaks_a_check_changes_nothing(ls):
         {"changed": [], "changes": [], "disputed": []}
     assert ls.store.lesson(lesson["id"])["content"] == before
     assert ls.api.post("/v1/lessons/xx/review", headers=AUTH).status_code == 404
+
+
+def test_a_practice_round_read_in_italian(ls):
+    from aide.lessons import TEXTS_PROMPT
+    from aide.notebook import mock_questions
+    body = ("**1.** Who calls the meeting?\n- A) The board\n- B) The auditors\n- C) A notary\n- D) The court\n\n"
+            "> Topic: [[Meetings]]\n> [!hint]- Hint\n> Art. 2366 c.c.\n\n> [!success]- Answer\n> **A**. The board does.")
+    m = ls.nb.notebook.add_mock(ls.cid, 4, {"right": 1, "wrong": 0, "blank": 0}, mock_questions(body, {}), body)
+    quiz = ls.api.post("/v1/quizzes", json={"course": ls.cid, "mock": m["public_id"]}, headers=AUTH).json()
+    italian = TEXTS_PROMPT.format(language="Italian")
+    seen = []
+
+    async def translate(system, content, max_tokens, fast, live):  # every block back with "IT " before it
+        assert system == italian and fast and live
+        seen.append(content[0]["text"])
+        blocks = [part.partition("\n") for part in content[0]["text"].split("@@ ")[1:]]
+        return "\n\n".join(f"@@ {k}\nIT {t.strip()}" for k, _, t in blocks if "court" not in t or len(seen) > 1)
+
+    ls.store.ask = translate
+    url = f"/v1/quizzes/{quiz['id']}/translate"
+    assert ls.api.post(url, json={"lang": "fr"}, headers=AUTH).status_code == 400
+    got = ls.api.post(url, json={"lang": "it"}, headers=AUTH).json()
+    assert len(seen) == 2 and seen[1].count("@@ ") == 1  # the one left out asked again, alone
+    [q] = got["questions"]
+    assert got["lang"] == "it" and q["n"] == 1 and q["text"] == "IT Who calls the meeting?"
+    assert q["hint"] == "IT Art. 2366 c.c." and q["explanation"] == "IT The board does."
+    assert [o["letter"] for o in q["options"]] == ["A", "B", "C", "D"] and q["options"][3]["text"] == "IT The court"
+    # kept: asked again, no call
+    assert ls.api.post(url, json={"lang": "it"}, headers=AUTH).json() == got and len(seen) == 2

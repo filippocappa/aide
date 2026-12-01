@@ -23,6 +23,10 @@ struct PracticeExamView: View {
     @State private var exercises = 0
     @State private var timed = true
     @State private var minutes = 30
+    /// EN | IT for the questions: Italian translated the first time a round opens in it, then kept.
+    @AppStorage("quizLang") private var quizLang = "en"
+    @State private var italian: QuizTranslation?
+    @State private var translating = false
 
     /// Out of the exam: on the Mac it's a card in Aide's window, which `dismiss` doesn't close (`coverClose`).
     private func close() {
@@ -39,11 +43,14 @@ struct PracticeExamView: View {
         NavigationStack {
             Group {
                 if let result {
-                    PracticeResults(quiz: result, again: mock == nil ? { again() } : nil)
+                    PracticeResults(quiz: result, translation: shownTranslation, again: mock == nil ? { again() } : nil)
                         .toolbar { if coverClose == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { close() } } } }
                         .task(id: result.id) { await followMarking() }
                 } else if let quiz {
                     PracticeTaking(quiz: quiz, revealNow: revealsEach(quiz), error: error,
+                                   translation: shownTranslation,
+                                   language: LangSwitch(shown: translating || shownTranslation != nil ? "it" : "en",
+                                                        busy: translating) { switchTo($0) },
                                    check: { n, answer in try await env.api.checkQuiz(quiz.id, n: n, answer: answer) },
                                    finish: finish, quit: { close() })
                 } else {
@@ -54,6 +61,33 @@ struct PracticeExamView: View {
         }
         .interactiveDismissDisabled(quiz != nil && result == nil)
         .task { previewStart() }
+        .task(id: quiz?.id) { if quizLang == "it" { await translate() } }
+    }
+
+    // MARK: Language
+
+    /// The Italian, when it's chosen and is this quiz's.
+    private var shownTranslation: QuizTranslation? {
+        guard quizLang == "it", let italian, italian.id == (result ?? quiz)?.id else { return nil }
+        return italian
+    }
+
+    private func switchTo(_ code: String) {
+        withAnimation(.snappy) { quizLang = code }
+        if code == "it" { Task { await translate() } }
+    }
+
+    private func translate() async {
+        guard let id = (result ?? quiz)?.id, italian?.id != id, !translating else { return }
+        translating = true
+        defer { translating = false }
+        do {
+            let got = try await env.api.translateQuiz(id, lang: "it")
+            withAnimation(.snappy) { italian = got }
+        } catch {
+            quizLang = "en"
+            self.error = error.localizedDescription
+        }
     }
 
     // MARK: Setup
@@ -349,6 +383,9 @@ private struct PracticeTaking: View {
     /// Each answer shown as it's checked; else all of them at the end.
     let revealNow: Bool
     let error: String?
+    /// The questions in Italian, laid over them as they're shown; nil: as written.
+    let translation: QuizTranslation?
+    let language: LangSwitch
     let check: (Int, QuizAnswer?) async throws -> QuizQuestion
     let finish: ([Int: QuizAnswer]) async -> Void
     let quit: () -> Void
@@ -456,6 +493,7 @@ private struct PracticeTaking: View {
         .navigationTitle("\(page + 1) of \(pages.count)")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Quit") { confirmQuit = true } }
+            ToolbarItem(placement: .topBarTrailing) { language }
             ToolbarItem(placement: .primaryAction) {
                 if let deadline { Clock(deadline: deadline) }
             }
@@ -492,10 +530,16 @@ private struct PracticeTaking: View {
         }
     }
 
+    /// As shown: in the language chosen.
+    private func shown(_ question: QuizQuestion?) -> QuizQuestion? {
+        guard let question else { return nil }
+        return translation?.apply(question) ?? question
+    }
+
     @ViewBuilder private func pageView(_ slot: Slot) -> some View {
-        let question = quiz.questions[slot.index]
+        let question = translation?.apply(quiz.questions[slot.index]) ?? quiz.questions[slot.index]
         if slot.again > 0 {
-            QuestionPage(question: question, chosen: retries[slot], checked: retried[slot], revealNow: true,
+            QuestionPage(question: question, chosen: retries[slot], checked: shown(retried[slot]), revealNow: true,
                          note: "Again") { letter in
                 retries[slot] = retries[slot] == letter ? nil : letter
             }
@@ -506,10 +550,10 @@ private struct PracticeTaking: View {
                 withAnimation(.snappy) { answers[question.n] = answers[question.n] == verdict ? nil : verdict }
             }
         } else if question.isOpen {
-            OpenQuestionPage(question: question, solution: revealed[question.n],
+            OpenQuestionPage(question: question, solution: shown(revealed[question.n]),
                              draft: Binding(get: { drafts[question.n] ?? OpenDraft() }, set: { drafts[question.n] = $0 }))
         } else {
-            QuestionPage(question: question, chosen: answers[question.n], checked: revealed[question.n],
+            QuestionPage(question: question, chosen: answers[question.n], checked: shown(revealed[question.n]),
                          revealNow: revealNow) { letter in
                 answers[question.n] = answers[question.n] == letter ? nil : letter
             }
@@ -585,6 +629,7 @@ private struct PracticeTaking: View {
                 .keyboardShortcut(.cancelAction)
             Text("\(page + 1) of \(pages.count)").font(.headline).monospacedDigit()
             Spacer()
+            language
             if let deadline {
                 Label { Clock(deadline: deadline) } icon: { Image(systemName: "timer").foregroundStyle(.secondary) }
             }
@@ -724,6 +769,41 @@ private struct PracticeTaking: View {
             await finish(handed)
             finishing = false
         }
+    }
+}
+
+/// EN | IT: the questions as written, or in Italian (translated the first time, ~20 s, then kept).
+struct LangSwitch: View {
+    /// "en" or "it".
+    let shown: String
+    /// Translating now: a spinner on IT.
+    let busy: Bool
+    let pick: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(["en", "it"], id: \.self) { code in
+                Button { pick(code) } label: {
+                    ZStack {
+                        if busy && code == "it" {
+                            ProgressView().controlSize(.small).tint(.white)
+                        } else {
+                            Text(code.uppercased()).font(.caption.weight(.bold))
+                                .foregroundStyle(shown == code ? Color.white : Theme.study)
+                        }
+                    }
+                    .frame(width: 34, height: 28)
+                    .background(shown == code ? Theme.study : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(code == "it" ? "Italian" : "English")
+            }
+        }
+        .padding(3)
+        .background(Theme.study.opacity(0.14), in: Capsule())
+        .disabled(busy)
+        .animation(.snappy, value: shown)
     }
 }
 
@@ -1112,14 +1192,17 @@ struct OptionRow: View {
 
 private struct PracticeResults: View {
     let quiz: Quiz
+    /// The questions in Italian; nil: as written.
+    var translation: QuizTranslation? = nil
     /// Opened from the result's card in the course chat: no pointer back to it.
     var fromChat = false
     /// Another practice exam, back on the setup page.
     var again: (() -> Void)?
     @State private var onlyMissed = true
 
-    private var missed: [QuizQuestion] { quiz.questions.filter { $0.correct != true } }
-    private var shown: [QuizQuestion] { onlyMissed ? missed : quiz.questions }
+    private var questions: [QuizQuestion] { quiz.questions.map { translation?.apply($0) ?? $0 } }
+    private var missed: [QuizQuestion] { questions.filter { $0.correct != true } }
+    private var shown: [QuizQuestion] { onlyMissed ? missed : questions }
 
     var body: some View {
         ScrollView {
