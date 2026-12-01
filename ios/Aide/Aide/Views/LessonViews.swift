@@ -213,9 +213,10 @@ private struct LessonRun: View {
         return out
     }
 
-    /// On the Mac a lesson reads like a page: a narrower column, larger type, the buttons under the text's column.
+    /// On the Mac a lesson reads like a page: larger type, the buttons under the text's column, the column
+    /// growing with the window (`lessonColumn`). `column` is the phone's (an iPad's) widest.
     #if os(macOS)
-    private static let column: CGFloat = 700
+    private static let column: CGFloat = 860
     private static let reading = Font.title3
     private static let stepTitle = Font.title.bold()
     #else
@@ -248,7 +249,7 @@ private struct LessonRun: View {
                     #if os(macOS)
                     .padding(.top, 28)
                     #endif
-                    .pageColumn(Self.column)
+                    .lessonColumn(Self.column)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: phase) { scroll.scrollTo("top", anchor: .top); keys = true }
@@ -272,7 +273,7 @@ private struct LessonRun: View {
             #endif
         }
         .macSheetTitle(lesson.topic.title)
-        .bottomBar { bottom.padding(.horizontal, 16).padding(.vertical, 8).pageColumn(Self.column) }
+        .bottomBar { bottom.padding(.horizontal, 16).padding(.vertical, 8).lessonColumn(Self.column) }
         .sensoryFeedback(trigger: result) { _, new in
             guard let correct = new?.correct else { return nil }
             return correct ? .success : .error
@@ -353,7 +354,7 @@ private struct LessonRun: View {
             }
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
-        .pageColumn(Self.column)
+        .lessonColumn(Self.column)
         .animation(.snappy, value: i)
     }
 
@@ -428,7 +429,7 @@ private struct LessonRun: View {
         .padding(12)
         .background(Theme.study.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 16).padding(.bottom, 8)
-        .pageColumn(Self.column)
+        .lessonColumn(Self.column)
     }
 
     private func listenButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -507,6 +508,7 @@ private struct LessonRun: View {
                         .foregroundStyle(Theme.study)
                     Text(s.title).font(Self.stepTitle)
                 }
+                .layoutPriority(1)  // the title wraps only when it must, not to make room for the switch
                 Spacer()
                 langSwitch
                 speaker(s, "body", size: 40)
@@ -1519,5 +1521,20 @@ final class LessonVoice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
         let system = AVSpeechSynthesisVoice.currentLanguageCode()
         if system.hasPrefix(code) { return system }
         return code == "it" ? "it-IT" : code == "en" ? "en-GB" : code
+    }
+}
+
+
+extension View {
+    /// A lesson's column: on the Mac 60% of the window, 700–1080 pt (a fixed 700 left most of a big window
+    /// empty, 2026-12-01); elsewhere `pageColumn`.
+    @ViewBuilder func lessonColumn(_ width: CGFloat) -> some View {
+        #if os(macOS)
+        frame(maxWidth: .infinity, alignment: .leading)
+            .containerRelativeFrame(.horizontal) { w, _ in min(w, max(700, min(w * 0.6, 1080))) }
+            .frame(maxWidth: .infinity)
+        #else
+        pageColumn(width)
+        #endif
     }
 }
