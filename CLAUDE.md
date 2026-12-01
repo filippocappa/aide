@@ -124,7 +124,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   `engine.py`; marking, Ask and the explanation back; EN | IT in the lesson (`translate`: the fast model, kept).
   Read aloud by ElevenLabs (`speech.py`): a step at a time (its speaker), or the whole lesson as one MP3 (2026-12-01:
   each step, then its checks as question, a 4 s pause, the answer and why; joined by ffmpeg from the steps' own pieces,
-  ~12k credits a lesson) that the app keeps for offline and plays in the background (`Support/LessonListener.swift`).
+  ~5k credits a lesson; Italian in Tiziana's voice, written as it's said first: `aloud.py`) that the app keeps for offline and plays in the background (`Support/LessonListener.swift`).
 - `reading.py` (#64, #65): Ask Professor about a passage (a block of the notes, a lesson's step, text selected in a
   PDF) or a course file open beside him: the fast model, with the place's notes or the file's pages; answers cite
   pages, the words checked on the page for the app to highlight; each thread one folded message in the course chat

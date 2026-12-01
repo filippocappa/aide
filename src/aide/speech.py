@@ -31,12 +31,17 @@ log = logging.getLogger(__name__)
 
 API = "https://api.elevenlabs.io"
 MODEL = "eleven_flash_v2_5"
-VOICE = "JBFqnCBsd6RMkjVDRZzb"  # George, a premade voice every account has; it speaks Italian too
-LANGUAGE_MODELS = ("eleven_flash_v2_5", "eleven_turbo_v2_5")  # the ones told the language (`language_code`)
-CREDITS = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5}  # a character; 1 for the rest
+VOICE = "JBFqnCBsd6RMkjVDRZzb"  # George, a premade voice every account has
+VOICE_IT = "RXoaSpLaWTEckJgPUBG3"  # Tiziana, an Italian voice from the library (chosen 2026-12-01: George read Italian badly)
+LANGUAGE_MODELS = ("eleven_flash_v2_5", "eleven_turbo_v2_5")  # the ones that can be told the language
+# English is never told: Italian with English terms in it is read best with the language left to the model (told
+# "it", the English came out in Italian; 2026-12-01)
+TOLD = ("en",)
+CREDITS = {"eleven_flash_v2_5": 0.22, "eleven_turbo_v2_5": 0.22}  # a character, as the history showed (2026-12-01)
+CREDITS_ELSE = 0.44  # multilingual v2 and v3
 USD_PER_CREDIT = 22 / 100_000  # the Creator plan's, for usage.py: an estimate
 MAX_CHARS = 5_000  # a step is far shorter; more is cut at a sentence
-ALOUD = 1  # aloud.py's version, in a whole lesson's key: a change there makes the lessons again
+ALOUD = 2  # aloud.py's version, in a whole lesson's key: a change there makes the lessons again
 PAUSE_S = 4  # after a check's question, to think before the answer
 AT_ONCE = 4  # pieces made at once for a whole lesson (the Creator plan takes 5)
 WORDS = {"en": {"question": "Question", "option": "Option", "answer": "The answer is", "model": "A good answer"},
@@ -57,7 +62,7 @@ class Speech:
         self.api_key = api_key
         self.folder = folder
         self.model = model
-        self.voices = {"en": VOICE, "it": VOICE} | {k: v for k, v in (voices or {}).items() if v}
+        self.voices = {"en": VOICE, "it": VOICE_IT} | {k: v for k, v in (voices or {}).items() if v}
         self.http = http or httpx.AsyncClient(timeout=60)
         self._making: dict[str, asyncio.Future] = {}
 
@@ -94,7 +99,7 @@ class Speech:
         voice = self.voices.get(lang, self.voices["en"])
         body: dict = {"text": text, "model_id": self.model,
                       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.0}}
-        if self.model in LANGUAGE_MODELS:
+        if self.model in LANGUAGE_MODELS and lang in TOLD:
             body["language_code"] = lang
         started = time.monotonic()
         try:
@@ -110,7 +115,7 @@ class Speech:
             used_up = r.status_code == 402 or "quota" in detail.lower()
             raise SpeechError(f"ElevenLabs: {detail}", 402 if used_up else 502)
         chars = int(r.headers.get("x-character-count") or len(text))
-        credits = chars * CREDITS.get(self.model, 1)
+        credits = chars * CREDITS.get(self.model, CREDITS_ELSE)
         usage.record("elevenlabs", self.model, input=chars, cost=credits * USD_PER_CREDIT, ms=ms,
                      purpose="lesson speech")
         self.folder.mkdir(parents=True, exist_ok=True)

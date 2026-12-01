@@ -57,7 +57,7 @@ def test_made_once_then_kept(tmp_path):
     assert first == second and first.read_bytes() == b"ID3 mp3 of Ciao a tutti." and len(eleven.calls) == 1
     call = eleven.calls[0]
     assert call["path"] == "/v1/text-to-speech/voice-it" and call["key"] == "sk"
-    assert call["model_id"] == "eleven_flash_v2_5" and call["language_code"] == "it"
+    assert call["model_id"] == "eleven_flash_v2_5" and "language_code" not in call  # Italian: left to the model
     asyncio.run(speech.audio("Ciao a tutti.", "it"))
     assert len(eleven.calls) == 1  # from the folder
     asyncio.run(speech.audio("Hello.", "en"))

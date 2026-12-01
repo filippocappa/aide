@@ -1,8 +1,9 @@
 """Text as it should be read aloud (2026-12-01). A lesson's Italian came out hard to follow: "Art. 2351(4)", "S.p.A.",
 "ad es.", "20%" and "€50,000" were read badly, and the translation's English glosses in brackets ("(voting caps)") were
-read too, in the middle of each sentence. `aloud(text, lang, source)` writes them as they're said: the articles, the
-company forms and the abbreviations in words, numbers, percentages, euros and fractions in words (Italian), and the
-glosses dropped (a short bracket whose words are in `source`, the English the text was translated from).
+read in brackets with Italian sounds. `aloud(text, lang, source)` writes them as they're said: the articles, the
+company forms (in full) and the abbreviations in words, numbers, percentages, euros and fractions in words (Italian),
+and the glosses (a short bracket whose words are in `source`, the English the text was translated from) kept as an
+aside between commas, the course being in English; with the language left to it, the voice reads them in English.
 
 Used before ElevenLabs reads a lesson (speech.py); it changes only what's heard, never what's shown."""
 
@@ -10,10 +11,11 @@ import re
 
 from num2words import num2words
 
-# Company forms, as they're said (Italian: letter by letter, like in class)
-_FORMS_IT = [(r"S\.?a\.?p\.?a\.", "sapa"), (r"S\.?r\.?l\.?s\.", "esse erre elle esse"),
-             (r"S\.?r\.?l\.?", "esse erre elle"), (r"S\.?p\.?A\.?", "esse pi a"), (r"S\.?n\.?c\.?", "esse enne ci"),
-             (r"S\.?a\.?s\.?", "sas")]
+# Company forms, as they're said (Italian: in full; spelt out, they came out wrong)
+_FORMS_IT = [(r"S\.?a\.?p\.?a\.", "società in accomandita per azioni"),
+             (r"S\.?r\.?l\.?s\.", "società a responsabilità limitata semplificata"),
+             (r"S\.?r\.?l\.?", "società a responsabilità limitata"), (r"S\.?p\.?A\.?", "società per azioni"),
+             (r"S\.?n\.?c\.?", "società in nome collettivo"), (r"S\.?a\.?s\.?", "società in accomandita semplice")]
 _FORMS_EN = [(r"S\.?a\.?p\.?a\.", "S.A.P.A."), (r"S\.?r\.?l\.?s\.", "S.R.L.S."), (r"S\.?r\.?l\.?", "S.R.L."),
              (r"S\.?p\.?A\.?", "S.P.A.")]
 _ABBR_IT = [(r"\bad es\.", "ad esempio"), (r"\bes\.(?=\s)", "esempio"), (r"\becc\.", "eccetera"),
@@ -36,7 +38,7 @@ _DEN_IT = {2: "mezzi", 3: "terzi", 4: "quarti", 5: "quinti", 10: "decimi", 20: "
 def aloud(text: str, lang: str, source: str = "") -> str:
     """`text` ("it" or "en") as it's said; `source`: the text it was translated from, for the glosses."""
     if lang == "it":
-        text = _drop_glosses(text, source)
+        text = _glosses(text, source)
     text = _ARTICLE.sub(lambda m: _article(m, lang), text)
     for pattern, said in (_FORMS_IT if lang == "it" else _FORMS_EN):
         text = re.sub(rf"(?<![\w.]){pattern}(?!\w)", said, text, flags=re.I)
@@ -47,9 +49,9 @@ def aloud(text: str, lang: str, source: str = "") -> str:
     return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
-def _drop_glosses(text: str, source: str) -> str:
-    """"azioni senza voto (no vote)" → "azioni senza voto": a bracket of at most five words with no digits, each of
-    whose words is in the English it came from."""
+def _glosses(text: str, source: str) -> str:
+    """"azioni senza voto (no vote) e" → "azioni senza voto, no vote, e": a bracket of at most five words with no
+    digits, each of whose words is in the English it came from, said as an aside."""
     english = {w.casefold() for w in re.findall(r"[A-Za-z']+", source)}
     if not english:
         return text
@@ -59,7 +61,10 @@ def _drop_glosses(text: str, source: str) -> str:
         inner = m.group(1).strip()
         if not words or len(words) > 5 or re.search(r"\d", inner) or re.search(r"[^\sA-Za-z'\-/,]", inner):
             return m.group(0)
-        return "" if all(w.casefold() in english for w in words) else m.group(0)
+        if not all(w.casefold() in english for w in words):
+            return m.group(0)
+        after = text[m.end():m.end() + 1]
+        return f", {inner}" + ("" if not after or after in ".,;:!?)" else ",")
     return re.sub(r"\s*\(([^()\n]{1,60})\)", gloss, text)
 
 
