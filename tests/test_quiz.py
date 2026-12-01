@@ -613,3 +613,42 @@ def test_a_missed_question_points_to_a_weak_prerequisite(nb):
     for q in quizzes.bank(cid, [islm]):
         quizzes._record(cid, q, q["key"], "2026-11-11T08:00:00+00:00")
     assert quizzes.weak_prerequisites(pc) == []
+
+
+ROUND = """**1.** Alfa S.p.A. calls its meeting by notice 5 days before. Is the resolution valid?
+- A) Yes, always
+- B) No, it can be challenged
+- C) Only if the board agrees
+- D) Only for a listed company
+
+> [!success]- Answer
+> **B**. The notice period was too short.
+> Topic: [[S.p.A. Shareholders' Meeting]]
+
+> [!hint]- Hint
+> The meeting is called at least 15 days before,
+> by notice in the Gazette.
+
+**2.** Beta S.r.l. has no auditor. Which is right?
+- A) One
+- B) Two
+- C) Three
+- D) Four
+
+> [!success]- Answer
+> **A**. Because.
+> Topic: [[S.p.A. Shareholders' Meeting]]
+"""
+
+
+def test_round_hints_kept_apart_from_the_answer():
+    from aide.notebook import mock_questions, put_hints, take_hints
+    titles = {"s.p.a. shareholders' meeting": {"public_id": "t_x", "title": "S.p.A. Shareholders' Meeting"}}
+    first, second = mock_questions(ROUND, titles)
+    assert first["hint"] == "The meeting is called at least 15 days before,\nby notice in the Gazette."
+    assert first["explanation"] == "The notice period was too short."
+    assert first["topic"] == "t_x" and len(first["options"]) == 4
+    assert "hint" not in second
+    bare, hints = take_hints(ROUND)
+    assert "[!hint]" not in bare and hints == {1: first["hint"]}
+    assert mock_questions(put_hints(bare, hints), titles) == [first, second]

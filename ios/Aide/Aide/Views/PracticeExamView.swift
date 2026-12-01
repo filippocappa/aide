@@ -730,11 +730,17 @@ private struct QuestionPage: View {
     let checked: QuizQuestion?
     let revealNow: Bool
     let choose: (String) -> Void
+    /// The question whose hint is open (by number: the page is reused from one question to the next).
+    @State private var hintOpen: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             QuestionHeader(question: question)
             Text(question.text.markdown).font(.title3.weight(.medium)).lineSpacing(3)
+            if let hint = question.hint, !hint.isEmpty {
+                HintFold(hint: hint, open: Binding(get: { hintOpen == question.n },
+                                                   set: { hintOpen = $0 ? question.n : nil }))
+            }
             VStack(spacing: 10) {
                 ForEach(question.options, id: \.letter) { option in
                     Button { choose(option.letter) } label: { OptionRow(option: option, state: state(option)) }
@@ -758,6 +764,33 @@ private struct QuestionPage: View {
         guard let checked else { return chosen == option.letter ? .chosen : .plain }
         if option.letter == checked.key { return .key }
         return option.letter == checked.answer ? .wrong : .plain
+    }
+}
+
+/// A practice round's hint: the passage the question turns on, folded until tapped.
+struct HintFold: View {
+    let hint: String
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                Label(open ? "Hide the hint" : "Hint: the key passage", systemImage: open ? "lightbulb.fill" : "lightbulb")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.study)
+            }
+            .buttonStyle(.plain)
+            if open {
+                Text(hint.markdown).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Theme.study.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
     }
 }
 

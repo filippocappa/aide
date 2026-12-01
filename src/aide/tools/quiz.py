@@ -135,7 +135,8 @@ def quiz_tools(quizzes: QuizStore, reviews: ReviewStore | None, study: StudyStor
                                                      else "none."))
         return "\n".join(out)
 
-    async def write_mock_exam(course: str, past: bool = False) -> str:
+    async def write_mock_exam(course: str, past: bool = False, topics: list[str] | None = None,
+                              count: int | None = None, title: str | None = None) -> str:
         c = await course_row(course)
         if not notebook.started(c["id"]):
             return f"{c['name']} has no notebook yet: a mock exam is written from its topics."
@@ -147,6 +148,12 @@ def quiz_tools(quizzes: QuizStore, reviews: ReviewStore | None, study: StudyStor
             return (f"Under way, in the background: copying {c['name']}'s own papers ("
                     + ", ".join(f["name"] for f in files) + ") as they are, each answered. A few minutes; it's "
                     "posted in the course chat, and the user takes them in the app (Practice). Tell the user.")
+        if topics:
+            notebook.write_mock(c["id"], topics=topics, count=count, title=title)
+            return (f"Under way, in the background: a practice round for {c['name']} on "
+                    + ", ".join(notebook.find_topic(t, c["id"])["title"] for t in topics)
+                    + f", {count or 10} short cases with four options and a hint each. A few minutes; it's posted in "
+                    "the course chat, and the user takes it in the app (Practice). Tell the user.")
         notebook.write_mock(c["id"])
         return (f"Under way, in the background: a mock exam for {c['name']} in the real exam's format, from every "
                 "topic's notes" + (" and its past exams" if notebook.past_exam_files(c["id"]) else "")
@@ -194,9 +201,16 @@ def quiz_tools(quizzes: QuizStore, reviews: ReviewStore | None, study: StudyStor
         Tool("write_mock_exam", "Write a mock exam for a course: a paper like the real exam (its kinds of questions, "
              "open ones included, its points, time and scoring), over every topic, in the style of its past exams. "
              "With past: true, copy the course's own past exams and mock papers instead, as they are, each answered "
-             "(the ones not copied yet). The user takes it in the app, under Practice; open answers are marked "
-             "after, and the result comes in the course chat. Runs in the background.",
-             _obj(one_course | {"past": {"type": "boolean", "description": "The course's own papers, copied"}},
+             "(the ones not copied yet). With topics: a practice round on those only (a few chapters at a time, "
+             "or a mix of those done so far), count multiple-choice questions, each a short case with four options "
+             "and a hint (the passage it turns on). The user takes it in the app, under Practice; open answers are "
+             "marked after, and the result comes in the course chat. Runs in the background.",
+             _obj(one_course | {"past": {"type": "boolean", "description": "The course's own papers, copied"},
+                                "topics": {"type": "array", "items": {"type": "string"},
+                                           "description": "Topic titles or ids: a practice round on these only"},
+                                "count": {"type": "integer", "description": "A round's questions, 4 to 30 (10)"},
+                                "title": {"type": "string", "description": "A round's name, e.g. \"Round 2: "
+                                          "Meetings and the board\""}},
                   ["course"]), write_mock_exam),
     ]
     if reviews is not None and reviews.cal is not None:

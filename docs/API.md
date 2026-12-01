@@ -1715,6 +1715,11 @@ Mock exam: `{"id": "m_…", "course": 2, "number": 1, "title": "Mock exam 1", "s
 "points": 15 or null (multiple choice: `scoring.right`), "text": "markdown", "options": [{"letter": "A", "text": "…"}]
 (empty for open ones)}]` and `"body"`. Taking it: `POST /v1/quizzes` with `mock` (Practice exams, below).
 
+Practice rounds (since 2026-12-01): a mock exam on a few topics only, written when Professor's `write_mock_exam` is
+given `topics` (a few chapters at a time, then a mix of those done so far): `count` multiple-choice questions, each a
+short case with four options (whatever the real exam has) and a `hint`; its `title` is the round's name ("Round 1:
+Incorporation, shares, bonds"). Otherwise a Mock exam like any other.
+
 In the vault: `Mock exams/Mock exam 1.md` (a copied paper: `Past exams/Mock exam 2026.md`) in the course's folder, linked from the Introduction's Practice list: the
 time, points and scoring, the paper as it would be printed, then `## Answers` (each question's key or model answer,
 and an open question's marking, as folded callouts).
@@ -1796,7 +1801,9 @@ Quiz: `{"id": "x_…", "kind": "exam" or "chat" (since 2026-10-27), "title": "Pr
 "score": null or {"points": 22.75, "max": 30, "right": 24, "wrong": 5, "blank": 1, "topics": [{"id": "t_…", "title":
 "…", "right": 1, "wrong": 2, "blank": 0}] (weakest first)}, "questions": [{"n": 1, "topic": {"id": "t_…", "title":
 "…"}, "text": "markdown", "options": [{"letter": "A", "text": "…"}]}]}`. Once finished, each question also has
-`"answer": "B" or null, "key": "C", "correct": false, "explanation": "markdown"`. The notes' LaTeX comes as plain
+`"answer": "B" or null, "key": "C", "correct": false, "explanation": "markdown"`. A practice round's question (below,
+Mock exams) also has `"hint": "markdown"` from the start, before it's answered: the passage of the notes it turns on,
+shown folded under the question (since 2026-12-01; absent otherwise). The notes' LaTeX comes as plain
 Unicode in `text`, `options` and `explanation` ($\pi_{t-1}$ as πₜ₋₁).
 
 Since 2026-10-31 a practice exam can mix kinds, in this order: the multiple-choice questions (shuffled), then the

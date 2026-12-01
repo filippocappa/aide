@@ -2362,6 +2362,8 @@ struct QuizQuestion: Decodable, Identifiable, Hashable {
     var points: Double?
     /// Where it comes from: the course's own material, or written by Professor. Nil on quizzes from before.
     var source: QuizSource?
+    /// A practice round's: the passage of the notes it turns on, there from the start, shown folded.
+    var hint: String?
     // Once finished:
     var answer: String?
     var key: String?
