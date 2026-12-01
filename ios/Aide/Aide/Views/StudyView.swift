@@ -82,7 +82,7 @@ struct StudyView: View {
                             if let course = courses.first(where: { $0.id == session.course }) { path = NavigationPath([course]) }
                         }
                     }
-                    if let plan, !(plan.today.isEmpty && plan.targets.isEmpty) {
+                    if let plan = unplanned, !(plan.today.isEmpty && plan.targets.isEmpty) {
                         TodayPlanCard(plan: plan) { block in
                             start(block)
                         } focus: { block in
@@ -102,7 +102,20 @@ struct StudyView: View {
                             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.row).frame(height: 116)
                         }
                     } else if !courses.isEmpty {
-                        Text("Courses").font(.title3.weight(.bold)).padding(.horizontal, 4).padding(.top, 8)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Courses").font(.title3.weight(.bold))
+                            Spacer()
+                            if plan != nil {
+                                Button { path.append(ExamPlanPage()) } label: {
+                                    HStack(spacing: 3) {
+                                        Text("Exam plan"); Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                                    }
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 4).padding(.top, 8)
                         ForEach(courses) { course in
                             NavigationLink(value: course) {
                                 CourseCard(course: course, next: reviews.first { $0.course == course.id })
@@ -144,6 +157,7 @@ struct StudyView: View {
             .sheet(item: Binding(get: { result.map(QuizID.init) }, set: { result = $0?.id })) { QuizResultSheet(id: $0.id) }
             .sheet(item: $focusing, onDismiss: { Task { await env.refreshFocus() } }) { FocusStartSheet(target: $0) }
             .task {
+                seed()
                 await env.refreshFocus()
                 await load()
                 openPreview()
@@ -209,6 +223,16 @@ struct StudyView: View {
         return parts.joined(separator: " ")
     }
 
+    /// The exam plan less the courses with a study plan of their own: those say what to do in their own card (and
+    /// Study now follows them), and the hours' "Practise · Business law 2 h 38" beside them said something else.
+    private var unplanned: ExamPlan? {
+        guard var plan else { return nil }
+        let planned = Set(studyPlans.map(\.course))
+        plan.today.removeAll { planned.contains($0.course) }
+        plan.targets.removeAll { planned.contains($0.course) }
+        return plan
+    }
+
     /// Courses with something in today's Due today deck, the most due first.
     private var dueCourses: [StudyCourse] {
         courses.filter { ($0.notebook?.deck ?? 0) > 0 }
@@ -219,17 +243,34 @@ struct StudyView: View {
         courses.first { $0.id == course }?.title ?? reviews.first { $0.course == course }?.name ?? "Course"
     }
 
+    /// The page as the server last had it, kept on the device: shown at once (the tab is made anew each time it
+    /// opens), then `load` brings it up to date.
+    private func seed() {
+        guard overview == nil, let (kept, _) = env.api.cached("study", as: StudyOverview.self) else { return }
+        overview = kept
+        reviews = env.api.cached("study-reviews", as: ReviewSessionList.self)?.0.sessions ?? []
+        plan = env.api.cached("study-plan", as: ExamPlan.self)?.0
+        studyPlans = env.api.cached("study-plans", as: StudyPlans.self)?.0.plans ?? []
+        nowRound = env.api.cached("study-now", as: StudyRound.self)?.0
+    }
+
+    /// The five asked at once; only the overview's failure says so (the page keeps what it had).
     private func load() async {
+        async let fresh = env.api.study()
+        async let freshReviews = try? env.api.reviewSessions()
+        async let freshPlan = try? env.api.examPlan() // an older server has none
+        async let freshPlans = try? env.api.studyPlans()
+        async let freshRound = try? env.api.studyNow()
         do {
-            overview = try await env.api.study()
-            reviews = (try? await env.api.reviewSessions()) ?? []
-            plan = try? await env.api.examPlan() // an older server has none
-            studyPlans = (try? await env.api.studyPlans()) ?? []
-            nowRound = try? await env.api.studyNow()
+            overview = try await fresh
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            if overview == nil { self.error = error.localizedDescription }
         }
+        if let r = await freshReviews { reviews = r }
+        if let p = await freshPlan { plan = p }
+        if let p = await freshPlans { studyPlans = p }
+        if let r = await freshRound { nowRound = r }
     }
 
 
@@ -460,9 +501,9 @@ private struct DueTodayCard: View {
                     .font(.title3.weight(.semibold)).foregroundStyle(Theme.study)
                     .frame(width: 44, height: 44).background(Theme.study.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Due today").font(.headline)
+                    Text("Review").font(.headline)
                     Text(courses.count == 1 ? Self.counts(courses[0]) + " · " + courses[0].title
-                         : "Before you forget them, a few minutes each")
+                         : "What you've learnt, back before you forget it")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -470,18 +511,12 @@ private struct DueTodayCard: View {
                     Chip(title: "Start", style: .prominent, tint: Theme.study) { start(courses[0]) }
                 }
             }
-            if courses.count == 1, let exam = Self.exam(courses[0]) {
-                Label(exam, systemImage: "calendar.badge.clock").font(.footnote).foregroundStyle(Theme.study)
-            }
             if courses.count > 1 {
                 ForEach(courses) { course in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(course.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(Self.counts(course)).font(.footnote).foregroundStyle(.secondary)
-                            if let exam = Self.exam(course) {
-                                Text(exam).font(.footnote).foregroundStyle(Theme.study)
-                            }
                         }
                         Spacer(minLength: 0)
                         Chip(title: "Start", tint: Theme.study) { start(course) }
@@ -492,16 +527,10 @@ private struct DueTodayCard: View {
         .card()
     }
 
-    /// "Exam on Friday 28: shorter gaps until then", in the three weeks before it.
-    static func exam(_ course: StudyCourse) -> String? {
-        guard let day = course.notebook?.beforeExam.flatMap(Wire.day) else { return nil }
-        return "Exam \(StudyDay.phrase(day)): shorter gaps until then"
-    }
-
-    /// "12 due · 3 new".
+    /// "12 to go over, 3 new" (new ones only come from topics already started: docs/API.md, "Due today").
     static func counts(_ course: StudyCourse) -> String {
         let due = course.notebook?.due ?? 0, new = course.notebook?.new ?? 0
-        return [due > 0 ? "\(due) due" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }.joined(separator: " · ")
+        return [due > 0 ? "\(due) to go over" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -806,7 +835,7 @@ struct CourseView: View {
     /// The course's study plan, or the offer to make one while an exam is ahead.
     @ViewBuilder private var planCard: some View {
         if let studyPlan {
-            StudyPlanCard(plan: studyPlan) { self.studyPlan = $0 }
+            StudyPlanCard(plan: studyPlan, startsOpen: true) { self.studyPlan = $0 }
         } else if planLoaded, course.nextExam != nil, !written.isEmpty {
             MakeStudyPlanCard(course: course.id) { studyPlan = $0 }
         }

@@ -25,7 +25,8 @@ multiple choice shown right or wrong at once, and flashcards or the course's exe
 once by the fast model (`mark`). Untimed, scored by nothing; each answer is recorded as it's checked, and a question
 can be checked again (a missed one comes back in the next round). Not a practice exam: no objectives, no post.
 The Due today deck (`deck` "due") is a study session of what the schedule says is due, then new ones up to
-NEW_PER_DAY a day.
+NEW_PER_DAY a day, only from topics already met (something in them answered: a lesson's recall, a practice): a
+topic not yet learnt isn't quizzed cold (2026-12-01: every course said "15 new" before a single lesson).
 
 Prerequisites (#66, notebook.py's `builds_on`): a missed question names a topic it builds on that isn't retained
 (`weak_prerequisite`), and picking puts the weak topics others build on first, new ones after what they build on.
@@ -329,11 +330,19 @@ class QuizStore:
             (public_id, course_id, minutes, json.dumps(questions), utcnow().isoformat(), "study" if study else "exam"))
         return self.quiz(public_id)
 
+    def _fresh(self, course_id: int, items: list[dict]) -> list[dict]:
+        """Never answered, in topics already met (something in them answered) and in the next exam's topics when
+        it covers some, in the notebook's order (a topic after the ones it builds on)."""
+        met = {q["topic"] for q in items if q["last"]}
+        order = {t["public_id"]: n for n, t in enumerate(self.notebook.in_order(course_id))}
+        scope = self.scope(course_id)
+        return sorted((q for q in items if q["last"] is None and q["topic"] in met
+                       and (scope is None or q["topic"] in scope)), key=lambda q: order[q["topic"]])
+
     def start_due(self, course_id: int, new: bool = True, limit: int = MOST) -> dict:
         """The Due today deck: a study session of the course's questions and flashcards due today (the least likely
-        to be recalled first), then ones never answered, in the notebook's order (the next exam's topics only, when
-        it covers some), up to what's left of NEW_PER_DAY; at most `limit` (MOST). `new` False: only what's due.
-        Flashcards are turned and marked, questions answered."""
+        to be recalled first), then new ones (`_fresh`), up to what's left of NEW_PER_DAY; at most `limit` (MOST).
+        `new` False: only what's due. Flashcards are turned and marked, questions answered."""
         limit = max(1, min(limit, MOST))
         bank, flash = self.bank(course_id), self.cards(course_id)
         if not bank and not flash:
@@ -342,11 +351,7 @@ class QuizStore:
         first = self.weak_bases(course_id)  # weak topics others build on
         due = sorted((q for q in items if q["last"] and q["last"]["is_due"]),
                      key=lambda q: (q["topic"] not in first, q["last"]["retention"], self.rng.random()))
-        # New ones in the notebook's order, a topic after the ones it builds on.
-        order = {t["public_id"]: n for n, t in enumerate(self.notebook.in_order(course_id))}
-        scope = self.scope(course_id)
-        fresh = sorted((q for q in items if q["last"] is None and (scope is None or q["topic"] in scope)),
-                       key=lambda q: order[q["topic"]]) if new else []  # topics in order
+        fresh = self._fresh(course_id, items) if new else []
         picked = due[:limit] + fresh[:min(self.new_left(course_id), limit - min(len(due), limit))]
         if not picked:
             raise ValueError("Nothing due today.")
@@ -718,8 +723,8 @@ class QuizStore:
                 for t in self.progress(course_id)]
 
     def due_json(self, course_id: int) -> dict:
-        """What the Due today deck has for the course: `due`, `new` (never answered, what's left of today's
-        NEW_PER_DAY), `next_due` (the first day something is due after today, a local date, or null) and
+        """What the Due today deck has for the course: `due`, `new` (never answered in topics already met, up to
+        what's left of today's NEW_PER_DAY), `next_due` (the first day something is due after today, a local date, or null) and
         `before_exam` (the next exam's date while the schedule is tighter for it, srs.EXAM_WINDOW days before, or null)."""
         last = self._last(course_id)
         items = self.bank(course_id) + self.cards(course_id)
@@ -728,7 +733,7 @@ class QuizStore:
         exam = self.exam(course_id)
         near = exam and (exam[0] - self.today()).days <= srs.EXAM_WINDOW
         return {"due": sum(e["is_due"] for e in seen),
-                "new": min(len(items) - len(seen), self.new_left(course_id, last)),
+                "new": min(len(self._fresh(course_id, items)), self.new_left(course_id, last)),
                 "next_due": min(later) if later else None,
                 "before_exam": exam[0].isoformat() if near else None}
 

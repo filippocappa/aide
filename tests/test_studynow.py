@@ -106,6 +106,9 @@ def test_the_path_and_the_new_ones_keep_to_the_next_exams_topics(now):
     now.quizzes.targets = {now.cid: (datetime.now().date() + timedelta(days=4), {pc["public_id"]})}
     assert now.lessons.next_topic(now.cid)["id"] == pc["id"]
     assert now.lessons.next_topic(now.cid, after=pc["id"])["id"] == islm["id"]  # then the rest
+    for t in (islm, pc):  # both met: new ones come only from the exam's
+        q = now.quizzes.bank(now.cid, [t["public_id"]])[0]
+        now.quizzes._record(now.cid, q, q["key"], (datetime.now(timezone.utc) - timedelta(days=2)).isoformat())
     deck = now.quizzes.start_due(now.cid)
     assert {q["topic"] for q in deck["questions"]} == {pc["public_id"]}
     ahead = now.lessons.ahead(now.cid)

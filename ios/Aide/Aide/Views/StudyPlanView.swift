@@ -1,44 +1,94 @@
 import SwiftUI
 
 /// A course's study plan (docs/API.md, "Study plans"): what to do each day until the exam, ticked from what was done.
-/// Study now follows it; this shows where it stands: late items, today, tomorrow, and every day when opened up.
+/// Study now follows it. Folded (the Study tab, 2026-12-01: every late and today's item listed was too much), it's
+/// the next thing to do and a line for the rest; open, the late days, today and tomorrow, and every day on request.
 struct StudyPlanCard: View {
     let plan: StudyPlan
+    /// Open from the start (the course page); folded on the Study tab.
+    var startsOpen = false
     /// The plan as it is after a change here (nil: deleted).
     var changed: (StudyPlan?) -> Void
     @EnvironmentObject private var env: AppEnvironment
+    @State private var open: Bool?
     @State private var all = false
     @State private var busy = false
     @State private var error: String?
     @State private var confirmDelete = false
+
+    private var isOpen: Bool { open ?? startsOpen }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(14)
             ProgressView(value: Double(plan.done), total: Double(max(plan.of, 1)))
                 .tint(Theme.study).padding(.horizontal, 14).padding(.bottom, 10)
-            if plan.late > 0 { catchUp }
-            ForEach(shown) { day in
-                dayHeader(day)
-                ForEach(day.items.filter { all || !$0.done || day.date == plan.today }) { item in
-                    row(item)
-                }
-            }
+            if isOpen { days } else { folded }
             if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(14) }
-            if hidden > 0 || all {
-                Button { withAnimation { all.toggle() } } label: {
-                    Text(all ? "Show less" : "Show all \(plan.days.count) days")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
-                        .frame(maxWidth: .infinity).padding(12)
-                }
-                .buttonStyle(.plain)
-            }
         }
         .card(padding: 0)
         .confirmationDialog("Delete this plan?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete plan", role: .destructive) { act { try await env.api.deleteStudyPlan(plan.id); return nil } }
         } message: {
             Text("What you've done stays done. Study now goes back to the exam plan.")
+        }
+    }
+
+    // MARK: Folded
+
+    /// The next thing to do, then one line for the rest of today (and what's late), Catch up beside it.
+    @ViewBuilder private var folded: some View {
+        if let next = plan.items.first(where: { $0.key == plan.next }) {
+            row(next, day: next.late ? "Late" : next.day == plan.today ? nil : Self.dayName(next.day, today: plan.today))
+        }
+        HStack(spacing: 10) {
+            Text(rest).font(.footnote).foregroundStyle(plan.late > 0 ? Color.orange : .secondary)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            if plan.late > 0 {
+                Chip(title: "Catch up", systemImage: "arrow.uturn.forward", iconColor: .orange) {
+                    act { try await env.api.catchUpPlan(plan.id) }
+                }
+                .disabled(busy)
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12)
+    }
+
+    /// "11 more today, 6 late · 9 h 30"; with nothing more today, "Then 4 on Wed 9 Dec".
+    private var rest: String {
+        let now = plan.items.filter { !$0.done && $0.day <= plan.today && $0.key != plan.next }
+        if now.isEmpty {
+            let ahead = plan.days.first { $0.date > plan.today && !$0.done }
+            return ahead.map { day in
+                let n = day.items.filter { !$0.done }.count
+                let when = Self.day.date(from: day.date)?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                return "Then \(n) on \(when ?? day.date)"
+            } ?? "Nothing else before the exam"
+        }
+        let minutes = now.reduce(0) { $0 + $1.minutes }
+        var text = "\(now.count) more today"
+        if plan.late > 0 { text += ", \(plan.late) late" }
+        return text + " · " + PlanTime.text(Double(minutes))
+    }
+
+    // MARK: Open
+
+    @ViewBuilder private var days: some View {
+        if plan.late > 0 { catchUp }
+        ForEach(shown) { day in
+            dayHeader(day)
+            ForEach(day.items.filter { all || !$0.done || day.date == plan.today }) { item in
+                row(item)
+            }
+        }
+        if hidden > 0 || all {
+            Button { withAnimation { all.toggle() } } label: {
+                Text(all ? "Show less" : "Show all \(plan.days.count) days")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
+                    .frame(maxWidth: .infinity).padding(12)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -49,11 +99,21 @@ struct StudyPlanCard: View {
             Image(systemName: "list.bullet.clipboard")
                 .font(.headline).foregroundStyle(Theme.study)
                 .frame(width: 36, height: 36).background(Theme.study.opacity(0.15), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Plan for the \(plan.what)").font(.headline)
-                Text(subtitle).font(.subheadline).foregroundStyle(plan.late > 0 ? Color.orange : .secondary)
+            Button { withAnimation(.snappy) { open = !isOpen; all = false } } label: {
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Plan for the \(plan.what)").font(.headline).foregroundStyle(.primary)
+                        Text(subtitle).font(.subheadline).foregroundStyle(plan.late > 0 ? Color.orange : .secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0)).padding(.top, 4)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
+            .accessibilityLabel(isOpen ? "Fold the plan" : "Open the plan")
             if busy { ProgressView() }
             Menu {
                 if plan.late > 0 {
@@ -79,6 +139,9 @@ struct StudyPlanCard: View {
 
     private var subtitle: String {
         let when = plan.daysLeft == 0 ? "today" : plan.daysLeft == 1 ? "tomorrow" : "in \(plan.daysLeft) days"
+        if plan.done == 0, let first = plan.days.first?.date, first > plan.today {
+            return "Starts \(Self.dayName(first, today: plan.today)) · \(plan.of) things · exam \(when)"
+        }
         var parts = ["\(plan.done) of \(plan.of) done"]
         if plan.late > 0 { parts.append("\(plan.late) late") }
         parts.append("exam \(when)")
@@ -126,7 +189,8 @@ struct StudyPlanCard: View {
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
     }
 
-    private func row(_ item: StudyPlan.Item) -> some View {
+    /// `day`: said before the detail, for the folded card's next item when it isn't today's.
+    private func row(_ item: StudyPlan.Item, day: String? = nil) -> some View {
         let isNext = item.key == plan.next
         return HStack(spacing: 12) {
             Menu {
@@ -151,7 +215,7 @@ struct StudyPlanCard: View {
                     .foregroundStyle(item.done ? .secondary : .primary)
                     .strikethrough(item.done, color: .secondary)
                     .multilineTextAlignment(.leading)
-                Text(isNext ? "Next · " + item.detail : item.detail).font(.footnote)
+                Text((isNext ? "Next · " : "") + (day.map { $0 + " · " } ?? "") + item.detail).font(.footnote)
                     .foregroundStyle(isNext ? Theme.study : .secondary)
                     .multilineTextAlignment(.leading)
             }

@@ -1781,7 +1781,8 @@ the day. Picking for a practice exam, a chat quiz or a study session takes what'
 (`<!--SR:…-->`) are the plugin's own: Aide neither reads nor writes them.
 
 Bank adds (since 2026-11-07) `"due": 12` (questions and flashcards due today), `"new": 15` (never answered that
-today's Due today deck can still bring in: 15 a day per course, less those first answered today) and `"next_due":
+today's Due today deck can still bring in: 15 a day per course, less those first answered today; since 2026-12-01 only
+from topics already met, something in them answered, so a course not yet started has none) and `"next_due":
 "2026-11-09"` or null (the first local day after today something is due, for "Nothing due until Monday") and
 `"before_exam": "2026-11-28"` or null (the next exam's date while the 95% bar holds, from 21 days before); the topics'
 `known` and `learning` follow the schedule, with `due` and `retention` as on `/v1/study`.
@@ -1834,8 +1835,8 @@ turned and written. A study session is untimed (`minutes` ignored, null), its qu
 
 The Due today deck (since 2026-11-07): `POST /v1/quizzes` `{"course": 2, "kind": "study", "due": true}` (`count`,
 `cards`, `exercises`, `write`, `topics` unused): a study session of what's due (the least likely recalled first),
-then never-answered ones in the notebook's order up to the bank's `new`, 60 at most (since 2026-11-29: only the next
-exam's topics among the new ones, when a mid-term covers some; `"new": false` for what's due alone, `"limit": 1–60`
+then never-answered ones in the notebook's order up to the bank's `new`, 60 at most (since 2026-12-01 only from
+topics already met; since 2026-11-29: only the next exam's topics among the new ones, when a mid-term covers some; `"new": false` for what's due alone, `"limit": 1–60`
 for fewer); questions and flashcards (turned), no exercises. The Quiz has `"deck": "due"` (null on every other quiz) and title "Due today". `409` "Nothing due
 today." when nothing is due and no new ones are left. A question missed and asked again in the next round is due again
 tomorrow.

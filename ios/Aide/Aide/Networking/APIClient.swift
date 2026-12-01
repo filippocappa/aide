@@ -1140,8 +1140,10 @@ final class APIClient {
         try await send("PATCH", "/v1/moodle/courses/\(id)", body: MoodleMatch(course: course))
     }
 
+    /// The Study tab's answers are kept ("study", "study-reviews", "study-plan", "study-plans", "study-now"), so the
+    /// tab opens on the last ones while it asks again (`StudyView.seed`).
     func study() async throws -> StudyOverview {
-        try await send("GET", "/v1/study")
+        try await remembered("study", "/v1/study")
     }
 
     func notebook(course: Int) async throws -> NotebookStatus {
@@ -1320,13 +1322,18 @@ final class APIClient {
     /// Review sessions not yet over, soonest first.
     /// Not yet over, soonest first; every course's without one.
     func reviewSessions(course: Int? = nil) async throws -> [ReviewSession] {
+        if course == nil {
+            let list: ReviewSessionList = try await remembered("study-reviews", "/v1/reviews")
+            return list.sessions
+        }
         let list: ReviewSessionList = try await send("GET", "/v1/reviews",
                                                      query: course.map { [URLQueryItem(name: "course", value: String($0))] } ?? [])
         return list.sessions
     }
 
     func examPlan(fresh: Bool = false) async throws -> ExamPlan {
-        try await send("GET", "/v1/study/plan", query: fresh ? [URLQueryItem(name: "fresh", value: "true")] : [])
+        if !fresh { return try await remembered("study-plan", "/v1/study/plan") }
+        return try await send("GET", "/v1/study/plan", query: [URLQueryItem(name: "fresh", value: "true")])
     }
 
     func changePlan(course: Int, _ change: PlanCourseChange) async throws -> ExamPlan {
@@ -1453,6 +1460,7 @@ final class APIClient {
 
     /// Study now: one round for the nearest exam's course, or this one (409 when there are no notes to study).
     func studyNow(course: Int? = nil) async throws -> StudyRound {
+        if course == nil { return try await remembered("study-now", "/v1/study/now") }
         var query: [URLQueryItem] = []
         if let course { query.append(URLQueryItem(name: "course", value: "\(course)")) }
         return try await send("GET", "/v1/study/now", query: query)
@@ -1462,6 +1470,10 @@ final class APIClient {
 
     /// The courses' study plans (or this course's), the nearest exam first.
     func studyPlans(course: Int? = nil) async throws -> [StudyPlan] {
+        if course == nil {
+            let r: StudyPlans = try await remembered("study-plans", "/v1/study/plans")
+            return r.plans
+        }
         var query: [URLQueryItem] = []
         if let course { query.append(URLQueryItem(name: "course", value: "\(course)")) }
         let r: StudyPlans = try await send("GET", "/v1/study/plans", query: query)

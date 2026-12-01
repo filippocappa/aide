@@ -69,11 +69,14 @@ def test_the_schedule_comes_from_the_answers_and_the_due_deck_starts_with_whats_
     assert last[q1["qkey"]]["retention"] < 0.9 and last[q2["qkey"]]["retention"] == 1
 
     bank = nb.api.get(f"/v1/quizzes?course={cid}", headers=AUTH).json()
-    assert (bank["due"], bank["new"]) == (2, 3)  # 3 never answered, today's allowance less the one started today
+    assert (bank["due"], bank["new"]) == (2, 0)  # the Phillips curve's 3 never answered, but it isn't met yet
+    quizzes._record(cid, rest[0], rest[0]["key"], ago(2))  # met two days ago: its other two are new ones now
+    bank = nb.api.get(f"/v1/quizzes?course={cid}", headers=AUTH).json()
+    assert (bank["due"], bank["new"]) == (2, 2)
     assert bank["next_due"] > datetime.now(ROME).date().isoformat()
     brief = next(t for t in nb.api.get("/v1/study", headers=AUTH).json()["courses"] if t["id"] == cid)["notebook"]
     assert brief["due"] == 2 and {k for k in brief["mastery"][0]} >= {"known", "learning", "unseen", "due", "retention"}
-    assert sum(t["known"] for t in brief["mastery"]) == 1 and sum(t["learning"] for t in brief["mastery"]) == 2
+    assert sum(t["known"] for t in brief["mastery"]) == 2 and sum(t["learning"] for t in brief["mastery"]) == 2
 
     # Practice picks what's due first, the least likely to be recalled first.
     islm = [q for q in quizzes.bank(cid) if q["topic"] == q1["topic"]]
@@ -84,8 +87,8 @@ def test_the_schedule_comes_from_the_answers_and_the_due_deck_starts_with_whats_
     deck = r.json()
     assert (deck["kind"], deck["deck"], deck["title"]) == ("study", "due", "Due today")
     keys = [q["qkey"] for q in quizzes.quiz(deck["id"])["questions"]]
-    assert set(keys[:2]) == {q1["qkey"], q3["qkey"]} and len(keys) == 5 and q2["qkey"] not in keys
-    assert set(keys[2:]) == {q["qkey"] for q in rest}
+    assert set(keys[:2]) == {q1["qkey"], q3["qkey"]} and len(keys) == 4 and q2["qkey"] not in keys
+    assert set(keys[2:]) == {q["qkey"] for q in rest[1:]}
 
 
 def test_the_due_deck_brings_in_only_so_many_new_ones_a_day_cards_too(nb):
@@ -94,13 +97,19 @@ def test_the_due_deck_brings_in_only_so_many_new_ones_a_day_cards_too(nb):
     cid = nb.macro["id"]
     quizzes = QuizStore(nb.notebook)
     items = quizzes.bank(cid) + quizzes.cards(cid)
-    assert quizzes.due_json(cid) == {"due": 0, "new": 8, "next_due": None, "before_exam": None}
+    # Nothing answered yet: no topic is met, so nothing new is quizzed cold.
+    assert quizzes.due_json(cid) == {"due": 0, "new": 0, "next_due": None, "before_exam": None}
+    first = {t: next(q for q in items if q["topic"] == t) for t in {q["topic"] for q in items}}
+    for q in first.values():  # each topic met two days ago (a lesson's recall)
+        quizzes._record(cid, q, q["key"], ago(2))
+    fresh = [q for q in items if q not in first.values()]
+    assert quizzes.due_json(cid)["new"] == len(fresh) == 6
     deck = quizzes.start_due(cid)
-    assert {q.get("type") for q in deck["questions"]} == {None, "card"} and len(deck["questions"]) == 8
+    assert {q.get("type") for q in deck["questions"]} == {None, "card"} and len(deck["questions"]) == 6
 
-    for q in items:  # all met today: no new ones left for today, nothing due
+    for q in fresh:  # all met today: no new ones left for today, nothing due
         quizzes._record(cid, q, q["key"] if q.get("type") != "card" else "right", ago(0))
-    assert quizzes.new_left(cid) == NEW_PER_DAY - 8
+    assert quizzes.new_left(cid) == NEW_PER_DAY - 6
     assert quizzes.due_json(cid)["due"] == 0
     try:
         quizzes.start_due(cid)
@@ -147,6 +156,8 @@ def test_the_users_grades_space_a_card_apart_and_a_slow_right_answer_is_hard(nb)
     with_cards(nb, t)
     cid = nb.macro["id"]
     quizzes = QuizStore(nb.notebook)
+    met = quizzes.bank(cid, [t["islm"]["public_id"]])[0]
+    quizzes._record(cid, met, met["key"], ago(2))  # IS-LM met: its other questions and its cards are new ones
     deck = quizzes.start_due(cid)
     by = {q["qkey"]: n for n, q in enumerate(deck["questions"], 1)}
     cards = [q for q in deck["questions"] if q.get("type") == "card"]
