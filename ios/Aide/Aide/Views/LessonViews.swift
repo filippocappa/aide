@@ -172,8 +172,6 @@ private struct LessonRun: View {
 
     // The end.
     @State private var explanation = ""
-    /// The steps whose key idea is shown under Explain it back (the titles are the cues).
-    @State private var cuesOpen: Set<Int> = []
 
     // The language: the one chosen for lessons; translating while it's being done.
     @AppStorage("lessonLang") private var lessonLang = "en"
@@ -792,54 +790,24 @@ private struct LessonRun: View {
         }
     }
 
-    /// The lesson's steps as cues, for a lesson read over an hour or two: the titles to jog the memory, a tap for the
-    /// step's key idea (or all of them), to say more about each or just read again.
+    /// The lesson's key points under Explain it back, for a lesson read over an hour or two: each step's title and
+    /// its key idea, all shown, to say more about each or just read again.
     private var cues: some View {
-        let all = cuesOpen.count == steps.count
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("To jog your memory").font(.title3.weight(.bold))
-                Spacer()
-                Button(all ? "Hide all" : "Show all") {
-                    withAnimation(.snappy) { cuesOpen = all ? [] : Set(steps.map(\.n)) }
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study).buttonStyle(.plain)
-            }
-            .padding(.horizontal, 4)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(steps) { s in
-                    if s.n > 1 { RowDivider(leading: 16) }
-                    let open = cuesOpen.contains(s.n)
-                    Button {
-                        withAnimation(.snappy) {
-                            if open { cuesOpen.remove(s.n) } else { cuesOpen.insert(s.n) }
-                        }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(s.n)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(s.title).foregroundStyle(.primary)
-                                if open {
-                                    MathText.text(s.keyIdea).font(.subheadline).foregroundStyle(.secondary)
-                                        .lineSpacing(2)
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .multilineTextAlignment(.leading)
-                            Image(systemName: open ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .contentShape(Rectangle())
+        DetailCard("The key points", padding: 0) {
+            ForEach(steps) { s in
+                if s.n > 1 { RowDivider(leading: 16) }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(s.n)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(s.title).font(.subheadline.weight(.semibold))
+                        MathText.text(s.keyIdea).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
                     }
-                    .buttonStyle(RowPress())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
                 }
+                .padding(.horizontal, 16).padding(.vertical, 12)
             }
-            .card(padding: 0)
-            Text("Tap a step for its key idea. Try to recall it first; reading it is still worth it.")
-                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
         }
     }
 
