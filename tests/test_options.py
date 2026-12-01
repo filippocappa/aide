@@ -111,3 +111,14 @@ def test_a_lesson_check_that_gives_itself_away_is_evened_out(ls):
     assert after["answers"]["1.1"]["answer"] == new["key"] and after["answers"]["1.1"]["correct"]
     assert after["content"]["steps"][0]["checks"][1] == content["steps"][0]["checks"][1]
     assert asyncio.run(ls.store.even_out(lesson["id"])) == 0  # nothing left: no call
+
+
+async def test_a_mock_question_keeps_its_topic_when_evened_out(nb, monkeypatch):
+    monkeypatch.setattr("aide.notebook.deal", lambda counts, rng: [0])
+    mock = ("**1.** What is the minimum capital of an S.p.A.?\n- A) €10,000\n- B) €50,000\n- C) €120,000\n"
+            "> [!success]- Answer\n> **B**. Art. 2327 C.C.\n> Topic: [[S.p.A.]]")
+    block = ("**1.** What is the minimum capital of an S.p.A.?\n- A) €50,000\n- B) €10,000\n- C) €120,000\n"
+             "> [!success]- Answer\n> **A**. Art. 2327 C.C.")
+    nb.client.responses += [done(json.dumps([{"n": 1, "block": block}]))]
+    out = await nb.worker.even_options({"title": "mock", "public_id": "m_1"}, mock, every=True)
+    assert out.endswith("> **A**. Art. 2327 C.C.\n> Topic: [[S.p.A.]]")

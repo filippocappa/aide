@@ -2768,6 +2768,8 @@ class NotebookWorker:
             content[-1]["text"] += ("\n\nThe earlier mock exams' questions (ask other things):\n"
                                     + "\n".join(f"- {_line(q['text'], 120)}" for q in earlier))
         rules, body = _paper_head(await self._ask(MOCK_PROMPT, content, 24000))
+        body = await self.even_options({"title": f"{course['name']}, mock exam", "public_id": f"mock {cid}"}, body,
+                                       every=True)
         body = await self.check_answers({"title": f"{course['name']}, mock exam", "public_id": f"mock {cid}"}, body,
                                         notes=notes)
         questions = mock_questions(body, {t["title"].casefold(): t for t in topics})
@@ -2950,6 +2952,9 @@ class NotebookWorker:
             if new is None or new["key"] != letter or len(new["options"]) != len(p["options"]) \
                     or " ".join(new["text"].split()).casefold() != " ".join(p["text"].split()).casefold():
                 continue  # the question's text is its history in quiz_answers: it stays the same
+            # a mock's "> Topic: [[…]]" line stays with its question
+            block += "".join("\n" + line for line in q["block"].splitlines()
+                             if _TOPIC_LINE.match(line) and line not in block)
             body = body.replace(q["block"], re.sub(r"^\*\*\d+\.\*\*", f"**{n}.**", block, count=1), 1)
             changed += 1
         log.info("topic %s: %d of %d questions evened out", topic.get("public_id"), changed, len(todo))

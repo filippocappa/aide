@@ -4,12 +4,14 @@ prompt's example said **B**). `tell` finds a right option that stands out by its
 (`NotebookWorker.even_options`) and the lessons (`LessonStore._even`) have the smart model rewrite those, and a page's
 keys are dealt over the letters (`deal`) like cards, so none runs on.
 
-`python -m aide.options "business law"` (`--lessons`: only the lessons' checks) evens out one course's pages and lessons as they stand: every question on
+`python -m aide.options "business law"` (`--lessons`: only the lessons' checks; `--mocks`: only the mock exams Aide
+wrote, done for macroeconomics 2026-12-01) evens out one course's pages and lessons as they stand: every question on
 its pages dealt a letter and rewritten where it needs it (then checked blind, like new ones), every lesson check that
 gives itself away rewritten. A page changed so isn't new notes: no change logged, and its lessons stay as fresh as
 they were."""
 
 import asyncio
+import json
 import random
 import re
 
@@ -46,7 +48,7 @@ def deal(counts: list[int], rng: random.Random) -> list[int]:
     return out
 
 
-async def _even_course(name: str, pages: bool = True) -> None:
+async def _even_course(name: str, pages: bool = True, lessons_too: bool = True, mocks: bool = False) -> None:
     import logging
     from types import SimpleNamespace
 
@@ -57,7 +59,8 @@ async def _even_course(name: str, pages: bool = True) -> None:
     from .db import Database
     from .engine import Engine
     from .lessons import LessonStore, _hash
-    from .notebook import NotebookStore, NotebookWorker
+    from .notebook import MOCK_NOTES
+    from .notebook import NotebookStore, NotebookWorker, _without_questions, mock_questions
     from .study import StudyStore
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -105,6 +108,30 @@ async def _even_course(name: str, pages: bool = True) -> None:
                 logging.exception("page %s not evened out", row["title"])
     if pages:
         await asyncio.gather(*(page(row) for row in notebook.topics(course["id"]) if row["body"]))
+    if mocks:  # the mocks Aide wrote, not a course's own papers (their keys are the real ones)
+        topics = [t for t in notebook.topics(course["id"]) if t["body"]]
+        notes = "\n\n".join(f"## {t['title']}\n{_without_questions(t['body'])[:MOCK_NOTES // len(topics)]}"
+                             for t in topics)
+        titles = {t["title"].casefold(): t for t in topics}
+
+        async def paper(m: dict) -> None:
+            async with gate:
+                stub = {"title": f"{name}, mock exam", "public_id": m["public_id"]}
+                body = await worker.even_options(stub, m["body"], every=True)
+                if body == m["body"]:
+                    return
+                body = await worker.check_answers(stub, body, m["body"], notes=notes)
+                questions = mock_questions(body, titles)
+                if len(questions) != len(m["questions"]):
+                    logging.warning("mock %s: %d questions read back, not %d: left as it was", m["public_id"],
+                                    len(questions), len(m["questions"]))
+                    return
+                db.conn.execute("UPDATE mock_exams SET body = ?, questions = ? WHERE id = ?",
+                                (body, json.dumps(questions), m["id"]))
+                logging.info("mock %s: questions evened out", m["public_id"])
+        await asyncio.gather(*(paper(m) for m in notebook.mocks(course["id"]) if not m["source"]))
+    if not lessons_too:
+        return
     # then the lessons, the last opened first
     rows = db.conn.execute("SELECT public_id FROM lessons WHERE course_id = ? AND status = 'ready' "
                            "ORDER BY started_at IS NULL, updated_at DESC", (course["id"],)).fetchall()
@@ -121,5 +148,9 @@ async def _even_course(name: str, pages: bool = True) -> None:
 if __name__ == "__main__":
     import sys
 
-    args = [a for a in sys.argv[1:] if a != "--lessons"]
-    asyncio.run(_even_course(" ".join(args) or "business law", pages="--lessons" not in sys.argv))
+    flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    name = " ".join(a for a in sys.argv[1:] if not a.startswith("--")) or "business law"
+    if "--mocks" in flags:  # only the mocks Aide wrote
+        asyncio.run(_even_course(name, pages=False, lessons_too=False, mocks=True))
+    else:
+        asyncio.run(_even_course(name, pages="--lessons" not in flags))
