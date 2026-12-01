@@ -29,6 +29,12 @@ struct PracticeExamView: View {
         if let coverClose { coverClose() } else { dismiss() }
     }
 
+    /// Each answer shown as it's given: a practice exam when Settings says so, and always a practice round (a mock
+    /// whose questions have hints: it's for learning, not a dress rehearsal); a mock exam at the end, as the exam.
+    private func revealsEach(_ quiz: Quiz) -> Bool {
+        quiz.kind == "mock" ? quiz.questions.contains { $0.hint != nil } : settings.studyRevealNow
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -37,7 +43,7 @@ struct PracticeExamView: View {
                         .toolbar { if coverClose == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { close() } } } }
                         .task(id: result.id) { await followMarking() }
                 } else if let quiz {
-                    PracticeTaking(quiz: quiz, revealNow: settings.studyRevealNow && quiz.kind != "mock", error: error,
+                    PracticeTaking(quiz: quiz, revealNow: revealsEach(quiz), error: error,
                                    check: { n, answer in try await env.api.checkQuiz(quiz.id, n: n, answer: answer) },
                                    finish: finish, quit: { close() })
                 } else {
