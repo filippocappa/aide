@@ -44,8 +44,11 @@ MAX_CHARS = 5_000  # a step is far shorter; more is cut at a sentence
 ALOUD = 2  # aloud.py's version, in a whole lesson's key: a change there makes the lessons again
 PAUSE_S = 4  # after a check's question, to think before the answer
 AT_ONCE = 4  # pieces made at once for a whole lesson (the Creator plan takes 5)
-WORDS = {"en": {"question": "Question", "option": "Option", "answer": "The answer is", "model": "A good answer"},
-         "it": {"question": "Domanda", "option": "Opzione", "answer": "La risposta è", "model": "Una buona risposta"}}
+WORDS = {"en": {"question": "Question", "option": "Option", "answer": "The answer is", "model": "A good answer",
+                "right": "Right.", "wrong": "Not quite.",
+                "unclear": "I didn't catch that. Say the letter, or I don't know."},
+         "it": {"question": "Domanda", "option": "Opzione", "answer": "La risposta è", "model": "Una buona risposta",
+                "right": "Esatto.", "wrong": "No.", "unclear": "Non ho capito. Dimmi la lettera, oppure non lo so."}}
 
 
 class SpeechError(Exception):
@@ -242,6 +245,22 @@ def spoken(title: str, markdown: str, say: str | None = None) -> str:
         cut = out[:MAX_CHARS]
         out = cut[:cut.rfind(". ") + 1] or cut
     return out
+
+
+def round_text(check: dict, part: str, lang: str) -> str:
+    """What a voice round (the app's hands-free lesson) says about a multiple-choice `check`: "check" its question
+    and options; "right", "wrong" or "blank" (I don't know) the right answer and why; "unclear" asks again."""
+    w = WORDS.get(lang, WORDS["en"])
+    if part == "unclear":
+        return w["unclear"]
+    if part == "check":
+        return spoken(w["question"], "\n".join([check["question"]] + [f"{w['option']} {o['letter']}: {o['text']}"
+                                                                       for o in check["options"]]))
+    right = next(o for o in check["options"] if o["letter"] == check["key"])
+    if part == "right":
+        return spoken("", f"{w['right']} {right['why']}")
+    answer = f"{w['answer']} {right['letter']}: {right['text']}\n\n{right['why']}"
+    return spoken("", f"{w['wrong']} {answer}" if part == "wrong" else answer)
 
 
 def lesson_script(content: dict, title: str, lang_of: Callable[[str], str]) -> list[dict]:

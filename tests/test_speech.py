@@ -82,7 +82,8 @@ def api(nb, tmp_path):
                                    notebook=nb.notebook, lessons=store, speech=speech))
     lesson = client.post(f"/v1/topics/{t['public_id']}/lesson", headers=AUTH).json()
     build(SimpleNamespace(store=store))
-    return SimpleNamespace(client=client, eleven=eleven, speech=speech, lesson=lesson["id"])
+    return SimpleNamespace(client=client, eleven=eleven, speech=speech, lesson=lesson["id"],
+                           topic=t["public_id"])
 
 
 def test_a_step_read_aloud(api):
@@ -158,3 +159,30 @@ def test_the_whole_lesson_read_aloud(api, monkeypatch):
     assert api.client.get(f"/v1/lessons/{api.lesson}/audio/{'0' * 20}", headers=AUTH).status_code == 404
     api.speech.api_key = None
     assert api.client.get(f"/v1/lessons/{api.lesson}/audio", headers=AUTH).status_code == 503
+
+
+def test_a_voice_round(api):
+    """The app's hands-free lesson: a check read out, a spoken answer marked in code, what's said after it."""
+    lesson = api.client.get(f"/v1/topics/{api.topic}/lesson", headers=AUTH).json()
+    c = next(c for c in lesson["steps"][0]["checks"] if c["type"] == "choice")
+    key = next(o["letter"] for o in c["options"] if o["text"] == "Demand")
+    url = f"/v1/lessons/{api.lesson}/speech"
+    r = api.client.get(url, params={"step": 1, "part": "check", "check": c["n"]}, headers=AUTH)
+    assert r.status_code == 200 and api.eleven.calls[-1]["text"].startswith("Question.")
+    assert f"Option {key}: Demand" in api.eleven.calls[-1]["text"]
+    said = api.client.post(f"/v1/lessons/{api.lesson}/check/spoken", headers=AUTH,
+                           json={"step": 1, "check": c["n"], "spoken": "I think it's demand"}).json()
+    assert said["correct"] and said["answer"] == key and not said["blank"]
+    api.client.get(url, params={"step": 1, "part": "right", "check": c["n"]}, headers=AUTH)
+    assert api.eleven.calls[-1]["text"] == "Right. Firms make what's bought."
+    api.client.get(url, params={"step": 1, "part": "wrong", "check": c["n"]}, headers=AUTH)
+    assert api.eleven.calls[-1]["text"].startswith(f"Not quite. The answer is {key}: Demand")
+    blank = api.client.post(f"/v1/lessons/{api.lesson}/check/spoken", headers=AUTH,
+                            json={"step": 1, "check": c["n"], "spoken": "non lo so"}).json()
+    assert blank["blank"] and blank["key"] == key
+    unclear = api.client.post(f"/v1/lessons/{api.lesson}/check/spoken", headers=AUTH,
+                              json={"step": 1, "check": c["n"], "spoken": "wait, what was the question?"})
+    assert unclear.status_code == 422
+    assert api.client.get(url, params={"step": 1, "part": "unclear"}, headers=AUTH).status_code == 200
+    assert api.client.get(url, params={"step": 1, "part": "check"}, headers=AUTH).status_code == 400
+    assert api.client.get(url, params={"step": 1, "part": "check", "check": 9}, headers=AUTH).status_code == 404

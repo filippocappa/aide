@@ -55,7 +55,8 @@ from ..moodle import MoodleError, MoodleSync
 from ..passwords import MAX_NAME, MAX_PASSWORD, MAX_SITES, MAX_USERNAME, Locked, PasswordError, PasswordStore, TooMany
 from ..lessons import LessonStore
 from ..lang import language
-from ..speech import Speech, SpeechError, lesson_script, spoken
+from ..speech import Speech, SpeechError, lesson_script, round_text, spoken
+from ..voicequiz import match_answer
 from ..notebook import NotebookStore
 from ..objectives import ObjectivePlanner, ObjectiveStore
 from ..quiz import MOST as MOST_QUESTIONS, QuizStore, mark as mark_answer, plain_math
@@ -277,6 +278,12 @@ class LessonCheck(BaseModel):
     step: int
     check: int
     answer: str  # a choice's letter, or the words
+
+
+class LessonSpoken(BaseModel):
+    step: int
+    check: int
+    spoken: str  # what was said, written down ("B", "la seconda", the option's words, "non lo so")
 
 
 class LessonProgress(BaseModel):
@@ -2567,10 +2574,24 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                     out[k] = readable(out[k], latex, inline)
         return out
 
+    def choice_check(content: dict, step: int, check: int | None) -> dict:
+        if check is None or check < 1 or step < 1:
+            raise HTTPException(400, "which step and check")
+        try:
+            c = content["steps"][step - 1]["checks"][check - 1]
+        except (IndexError, KeyError, TypeError):
+            raise HTTPException(404, f"no check {step}.{check}")
+        if c["type"] != "choice":
+            raise HTTPException(400, "a voice round asks only multiple choice")
+        return c
+
     @app.get("/v1/lessons/{lesson_id}/speech", dependencies=[Depends(auth)])
-    async def lesson_speech(lesson_id: str, step: int, part: Literal["body", "again"] = "body",
-                            lang: str | None = None):
-        """A step read aloud by ElevenLabs, an MP3 (speech.py): made the first time, then kept."""
+    async def lesson_speech(lesson_id: str, step: int,
+                            part: Literal["body", "again", "check", "right", "wrong", "blank", "unclear"] = "body",
+                            check: int | None = None, lang: str | None = None):
+        """A step read aloud by ElevenLabs, an MP3 (speech.py): made the first time, then kept. A voice round's
+        parts too: a check's question ("check"), what's said after its answer ("right", "wrong", "blank"), and
+        "unclear"."""
         lesson = lesson_or_404(lesson_id)
         if speech is None or not speech.enabled:
             raise HTTPException(503, "ElevenLabs isn't set up: the app reads with the device's voice")
@@ -2581,14 +2602,44 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if not 1 <= step <= len(steps):
             raise HTTPException(404, f"no step {step}")
         s = steps[step - 1]
-        text = spoken(s["title"], s["body"], s.get("say")) if part == "body" else spoken("", s["again"])
         translated = lessons.translated(lesson, lang)
-        said = "it" if translated else language(text)  # as written: the notes' language
+        if part in ("body", "again"):
+            text = spoken(s["title"], s["body"], s.get("say")) if part == "body" else spoken("", s["again"])
+            said = "it" if translated else language(text)  # as written: the notes' language
+        else:
+            said = "it" if translated else language(s["body"])
+            text = round_text({} if part == "unclear" else choice_check(content, step, check), part, said)
         try:
             path = await speech.audio(text, said, json.dumps(lesson["content"]) if translated else "")
         except SpeechError as e:
             raise HTTPException(e.status, str(e))
         return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})  # a step's text can change under the same address
+
+    @app.post("/v1/lessons/{lesson_id}/check/spoken", dependencies=[Depends(auth)])
+    async def lesson_check_spoken(lesson_id: str, body: LessonSpoken, lang: str | None = None):
+        """A voice round's answer, as said: matched to an option in code (voicequiz.py, no model call), then marked
+        like a tap. 422 when it isn't clear which option it was; "I don't know" is `blank`, not kept."""
+        lesson = lesson_or_404(lesson_id)
+        content = lessons.translated(lesson, lang) or lesson["content"]
+        if not content:
+            raise HTTPException(409, "the lesson isn't written yet")
+        c = choice_check(content, body.step, body.check)
+        picked = match_answer(c["options"], body.spoken)
+        if picked is None:
+            raise HTTPException(422, "unclear")
+        if picked == "blank":
+            right = next(o for o in c["options"] if o["letter"] == c["key"])
+            return {"step": body.step, "check": body.check, "type": "choice", "answer": "", "correct": False,
+                    "awarded": None, "key": c["key"], "feedback": None, "key_why": right["why"],
+                    "key_text": right["text"], "explanation": c.get("explain") or None, "expected": None,
+                    "blank": True}
+        try:
+            out = await lessons.answer(lesson_id, body.step, body.check, picked, lang)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return out | {"blank": False}
 
     @app.get("/v1/lessons/{lesson_id}/audio", dependencies=[Depends(auth)])
     async def lesson_audio(lesson_id: str, lang: str | None = None):
