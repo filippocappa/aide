@@ -87,7 +87,7 @@ struct StudyView: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.toggle).card()
                     }
                     #endif
-                    studyNowCard
+                    if roundsCourses.isEmpty { studyNowCard }
                     plansCards
                     if !reviews.isEmpty {
                         UpNextCard(sessions: Array(reviews.prefix(3)), name: name) { session in
@@ -193,8 +193,13 @@ struct StudyView: View {
     private struct QuizID: Identifiable { let id: String }
 
     /// The courses' own study plans, the nearest exam first.
+    /// Courses whose practice rounds aren't all done: the card at the top is what to do for them.
+    private var roundsCourses: Set<Int> {
+        Set(rounds.filter { $0.value.contains { ($0.taken ?? 0) == 0 } }.keys)
+    }
+
     @ViewBuilder private var plansCards: some View {
-        ForEach(studyPlans) { p in
+        ForEach(studyPlans.filter { !roundsCourses.contains($0.course) }) { p in
             StudyPlanCard(plan: p) { fresh in
                 if let fresh { studyPlans = studyPlans.map { $0.id == p.id ? fresh : $0 } }
                 else { studyPlans.removeAll { $0.id == p.id } }
@@ -1905,12 +1910,21 @@ struct PracticeRoundsCard: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
                 Text(course.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text("\(done) of \(rounds.count) done")
+                Button {
+                    withAnimation(.snappy) { showAll.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(done) of \(rounds.count) done")
+                        Image(systemName: showAll ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                    }
                     .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             HStack(spacing: 3) {
                 ForEach(rounds) { r in
-                    Capsule().fill(isDone(r) ? Theme.study : r.going != nil ? Theme.study.opacity(0.45) : Theme.chip)
+                    Capsule().fill(isDone(r) ? Theme.study : r.going != nil ? Theme.study.opacity(0.55) : Theme.study.opacity(0.18))
                         .frame(height: r.id == next?.id ? 7 : 5)
                 }
             }
@@ -1921,15 +1935,9 @@ struct PracticeRoundsCard: View {
                 Label("Every round done. The mistakes are what's left to go over.", systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
             }
-            HStack(spacing: 8) {
-                if let misses, misses.answers > 0 {
-                    chip(misses.stillWrong > 0 ? "Mistakes · \(misses.stillWrong) to fix" : "Mistakes",
-                         symbol: "xmark.circle", action: mistakes)
-                }
-                Spacer(minLength: 0)
-                chip(showAll ? "Hide the rounds" : "All rounds", symbol: showAll ? "chevron.up" : "list.bullet") {
-                    withAnimation(.snappy) { showAll.toggle() }
-                }
+            if let misses, misses.answers > 0 {
+                chip(misses.stillWrong > 0 ? "Mistakes · \(misses.stillWrong) to fix" : "Mistakes",
+                     symbol: "xmark.circle", action: mistakes)
             }
             if showAll {
                 VStack(spacing: 0) {
