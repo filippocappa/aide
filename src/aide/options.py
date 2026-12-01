@@ -83,23 +83,31 @@ async def _even_course(name: str, pages: bool = True) -> None:
     if found is None:
         raise SystemExit(f"no course called {name!r}")
     course = {"id": found[0]}
-    for row in notebook.topics(course["id"]) if pages else []:
-        if not row["body"]:
-            continue
-        body = await worker.even_options(row, row["body"], every=True)
-        if body != row["body"]:
-            body = await worker.check_answers(row, body, row["body"])
-            before = _hash(row["body"])
-            notebook.set_body(row["id"], body, study=False)
-            after = _hash(notebook._row(row["id"])["body"])
-            # the notes are the same: a lesson written from this page stays as fresh as it was
-            db.conn.execute("UPDATE lessons SET notes_hash = ? WHERE topic_id = ? AND notes_hash = ?",
-                            (after, row["id"], before))
-            logging.info("page %s: questions evened out", row["title"])
-    # the lesson last opened first, a few at a time
+    gate = asyncio.Semaphore(4)  # a few at a time
+
+    async def page(row: dict) -> None:
+        async with gate:
+            try:
+                body = await worker.even_options(row, row["body"], every=True)
+                if body == row["body"]:
+                    return
+                body = await worker.check_answers(row, body, row["body"])
+                if notebook._row(row["id"])["body"] != row["body"]:  # written again meanwhile
+                    return
+                before = _hash(row["body"])
+                notebook.set_body(row["id"], body, study=False)
+                after = _hash(notebook._row(row["id"])["body"])
+                # the notes are the same: a lesson written from this page stays as fresh as it was
+                db.conn.execute("UPDATE lessons SET notes_hash = ? WHERE topic_id = ? AND notes_hash = ?",
+                                (after, row["id"], before))
+                logging.info("page %s: questions evened out", row["title"])
+            except Exception:
+                logging.exception("page %s not evened out", row["title"])
+    if pages:
+        await asyncio.gather(*(page(row) for row in notebook.topics(course["id"]) if row["body"]))
+    # then the lessons, the last opened first
     rows = db.conn.execute("SELECT public_id FROM lessons WHERE course_id = ? AND status = 'ready' "
                            "ORDER BY started_at IS NULL, updated_at DESC", (course["id"],)).fetchall()
-    gate = asyncio.Semaphore(4)
 
     async def one(public_id: str) -> None:
         async with gate:
