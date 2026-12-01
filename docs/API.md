@@ -1723,6 +1723,16 @@ from the course's rounds finished in the last 48 hours whose last answer was wro
 most missed first, each `"redo": true` (since 2026-12-01): answered and recorded like the rest, left out of the
 round's score, 2 more minutes each on the clock. The app asks a question answered wrong (shown as it goes) again four
 pages on, marked on the device against the key `check` returned, until it's right; only the first answer counts.
+A round started and not handed in is carried on (since 2026-12-01): `POST /v1/quizzes` with its `mock` within 24 hours
+returns that quiz, its `checked` answers revealed as they were, `minutes` 2 for each question still to answer (at least
+5); in `GET /v1/notebook/mocks` such a round has `"going": {"answered": 3, "count": 10}` (null otherwise). A mock exam
+like the real one (no hints) still starts afresh.
+
+`GET /v1/quizzes/misses?course=4`: what the course's finished practice rounds show (since 2026-12-01).
+`{"answers": 40, "right": 25, "questions": 33, "still_wrong": 6, "topics": [{"id", "title", "answers", "right",
+"questions", "still_wrong"}] (weakest first), "missed": [{"topic": {"id", "title"}, "text", "key": "B", "key_text",
+"explanation", "hint", "asked": 3, "missed": 2, "last_right": false}]}` (most missed first, at most 20). Counts are
+answers recorded at hand-in: first answers and "Missed before" ones, not the app's "Again" pages.
 
 In the vault: `Mock exams/Mock exam 1.md` (a copied paper: `Past exams/Mock exam 2026.md`) in the course's folder, linked from the Introduction's Practice list: the
 time, points and scoring, the paper as it would be printed, then `## Answers` (each question's key or model answer,

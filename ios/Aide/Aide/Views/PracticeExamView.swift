@@ -474,11 +474,14 @@ private struct PracticeTaking: View {
         .confirmationDialog("Quit the practice exam?", isPresented: $confirmQuit, titleVisibility: .visible) {
             Button("Quit", role: .destructive) { quit() }
         } message: {
-            Text("Your answers aren't kept.")
+            Text(quiz.kind == "mock" && quiz.questions.contains { $0.hint != nil }
+                 ? "Your answers so far are kept: open the round again, here or on another device, to carry on."
+                 : "Your answers aren't kept.")
         }
         .onChange(of: page) { checkError = nil }
         .task { await previewFill() }
         .onAppear {
+            restore()
             if deadline == nil, let minutes = quiz.minutes { deadline = Date().addingTimeInterval(Double(minutes) * 60) }
         }
         .task(id: deadline) {
@@ -647,6 +650,17 @@ private struct PracticeTaking: View {
 
     private func uploadingPhotos(_ question: QuizQuestion) -> Bool {
         canCheck && question.isOpen && (drafts[question.n]?.uploading ?? 0) > 0
+    }
+
+    /// A practice round opened again: the answers checked before as they were, on at the first one still to answer.
+    private func restore() {
+        guard revealed.isEmpty, !quiz.checked.isEmpty else { return }
+        for n in quiz.checked where quiz.questions.indices.contains(n - 1) {
+            let question = quiz.questions[n - 1]
+            revealed[n] = question
+            if !question.isOpen, let given = question.answer { answers[n] = given }
+        }
+        page = quiz.questions.firstIndex { revealed[$0.n] == nil } ?? quiz.questions.count - 1
     }
 
     /// Hands in this one answer: it's final, and comes back with its key (or the course's solution).

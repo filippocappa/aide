@@ -1391,6 +1391,7 @@ struct MockExamsView: View {
     let course: StudyCourse
     @EnvironmentObject private var env: AppEnvironment
     @State private var mocks: [MockExam]?
+    @State private var misses: QuizMisses?
     @State private var taking: MockExam?
     @State private var error: String?
     @State private var note: String?
@@ -1402,6 +1403,21 @@ struct MockExamsView: View {
             }
             if let note {
                 Label(note, systemImage: "doc.text.magnifyingglass").font(.footnote).foregroundStyle(.secondary)
+            }
+            if let misses, misses.answers > 0 {
+                Section {
+                    NavigationLink {
+                        MissesView(course: course)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Mistakes", systemImage: "xmark.circle")
+                            Text("\(misses.right) of \(misses.answers) right · \(misses.stillWrong) still to get right")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("From the practice rounds: the topics and the questions you miss most.")
+                }
             }
             if let mocks {
                 let papers = mocks.filter { $0.source != nil }, written = mocks.filter { $0.source == nil }
@@ -1464,12 +1480,14 @@ struct MockExamsView: View {
         var parts = [mock.open > 0 ? "\(mock.mcq) multiple choice, \(mock.open) open" : "\(mock.count) questions"]
         if let minutes = mock.minutes { parts.append("\(minutes) min") }
         if let taken = mock.taken, taken > 0 { parts.append(taken == 1 ? "taken once" : "taken \(taken) times") }
+        if let going = mock.going { parts.append("going: \(going.answered) of \(going.count) answered") }
         return parts.joined(separator: " · ")
     }
 
     private func load() async {
         do {
             mocks = try await env.api.mocks(course: course.id)
+            misses = try? await env.api.quizMisses(course: course.id)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -1720,5 +1738,107 @@ struct WriterPauseCard: View {
         busy = true
         defer { busy = false }
         do { answered(try await env.api.decideWriter(use)) } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// What a course's practice rounds show: each topic's answers right, weakest first, and the questions missed most,
+/// each opening to its answer, why, and the hint (docs/API.md, "Practice rounds").
+struct MissesView: View {
+    let course: StudyCourse
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var misses: QuizMisses?
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
+            }
+            if let misses {
+                Section {
+                    LabeledContent("Answers right", value: "\(misses.right) of \(misses.answers)")
+                    LabeledContent("Questions still to get right", value: "\(misses.stillWrong)")
+                }
+                Section("By topic, weakest first") {
+                    ForEach(misses.topics) { topic in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(topic.title)
+                                Spacer()
+                                Text("\(topic.right) of \(topic.answers)").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: Double(topic.right), total: Double(max(1, topic.answers)))
+                                .tint(rate(topic) >= 0.75 ? Theme.study : rate(topic) >= 0.5 ? .yellow : .orange)
+                        }
+                    }
+                }
+                if !misses.missed.isEmpty {
+                    Section {
+                        ForEach(misses.missed) { MissedRow(item: $0) }
+                    } header: {
+                        Text("Missed most")
+                    } footer: {
+                        Text("A question missed comes back at the start of the next rounds until you get it right.")
+                    }
+                }
+            } else if error == nil {
+                SkeletonSections(sections: 2, rows: 3, mark: false)
+            }
+        }
+        .navigationTitle("Mistakes")
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func rate(_ topic: QuizMisses.Topic) -> Double { Double(topic.right) / Double(max(1, topic.answers)) }
+
+    private func load() async {
+        do {
+            misses = try await env.api.quizMisses(course: course.id)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct MissedRow: View {
+    let item: QuizMisses.Missed
+    @State private var open = false
+    @State private var hintOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.text.markdown).foregroundStyle(.primary).lineLimit(open ? nil : 3)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        Text("Missed \(item.missed) of \(item.asked)").foregroundStyle(.orange)
+                        if item.lastRight { Label("right last time", systemImage: "checkmark").foregroundStyle(Theme.study) }
+                        Text("· \(item.topic.title)").foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .font(.caption.weight(.medium))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(item.key)) \(item.keyText)".markdown).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.study)
+                    if !item.explanation.isEmpty {
+                        Text(item.explanation.markdown).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    HintFold(hint: item.hint, open: $hintOpen)
+                }
+                .multilineTextAlignment(.leading)
+                .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }

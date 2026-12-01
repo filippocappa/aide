@@ -2457,12 +2457,50 @@ struct MockExam: Decodable, Identifiable, Hashable {
     var createdAt: String?
     var taken: Int?
     var best: Double?
+    /// A practice round started and not handed in: opened again, it carries on.
+    var going: MockGoing?
 
-    static func == (a: MockExam, b: MockExam) -> Bool { a.id == b.id && a.taken == b.taken && a.best == b.best }
+    static func == (a: MockExam, b: MockExam) -> Bool {
+        a.id == b.id && a.taken == b.taken && a.best == b.best && a.going == b.going
+    }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 struct MockSource: Decodable { let id: String; let name: String }
+
+struct MockGoing: Decodable, Hashable { let answered: Int; let count: Int }
+
+/// What a course's practice rounds show (docs/API.md, "Practice rounds").
+struct QuizMisses: Decodable {
+    var answers = 0
+    var right = 0
+    var questions = 0
+    var stillWrong = 0
+    var topics: [Topic] = []
+    var missed: [Missed] = []
+
+    struct Topic: Decodable, Identifiable {
+        let id: String
+        let title: String
+        let answers: Int
+        let right: Int
+        let questions: Int
+        let stillWrong: Int
+    }
+
+    struct Missed: Decodable, Identifiable {
+        let topic: QuizTopicRef
+        let text: String
+        let key: String
+        let keyText: String
+        let explanation: String
+        let hint: String
+        let asked: Int
+        let missed: Int
+        let lastRight: Bool
+        var id: String { text }
+    }
+}
 
 struct MockExamList: Decodable { let mocks: [MockExam] }
 

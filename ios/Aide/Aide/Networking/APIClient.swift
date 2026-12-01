@@ -1401,6 +1401,11 @@ final class APIClient {
         let _: OKResponse = try await send("DELETE", "/v1/reviews/\(id)", body: EmptyBody())
     }
 
+    /// What the course's practice rounds show: by topic, and the questions missed most.
+    func quizMisses(course: Int) async throws -> QuizMisses {
+        try await send("GET", "/v1/quizzes/misses", query: [URLQueryItem(name: "course", value: String(course))])
+    }
+
     func quizBank(course: Int) async throws -> QuizBank {
         try await send("GET", "/v1/quizzes", query: [URLQueryItem(name: "course", value: String(course))])
     }
