@@ -42,6 +42,7 @@ from . import usage
 from .db import utcnow
 from .engine import course_var
 from .notebook import NotebookStore, _sentences, parse_json
+from .options import tell
 from .decide import Decider
 from .quiz import WEAK
 from .quiz import mark as mark_answer
@@ -107,6 +108,7 @@ equals C plus I plus G"); it's read in its place, the rest of the step as writte
 - Two multiple-choice checks on the step's idea, testing understanding, not the wording. The first asks the idea \
 itself; the second makes them use it from another angle (a short case, an example, a number to work out), never \
 the first one reworded. Each has 3–4 options, one right ([x]) and the others the mistakes students really make, \
+each as long, specific and careful as the right one (never pickable for being the longest or the most detailed), \
 each with why after " :: " (one or two sentences: why it's right; for a wrong one, the mistake behind it and what's \
 actually so). Then "Explain:" and 2–4 sentences teaching the right answer to a student who picked a wrong one: the \
 reasoning from the step, in order, with the notes' terms (the rule or article, the number worked through), not the \
@@ -148,9 +150,10 @@ the reasoning from the step, in order, with its terms (the rule or article, the 
 option repeated.
 - In place of its question in words (when it has one; else a new one on the step's idea): a second multiple choice \
 that makes them use the idea from another angle than the first (a short case, an example, a number to work out), \
-never the first one reworded. 3–4 options, one right ([x]) and the others the mistakes students really make, each \
-with why after " :: " (one or two sentences: why it's right; for a wrong one, the mistake behind it and what's \
-actually so), then "Explain:" as above.
+never the first one reworded. 3–4 options, one right ([x]) and the others the mistakes students really make (each \
+as long and specific as the right one, never pickable for being the longest), each with why after " :: " (one or \
+two sentences: why it's right; for a wrong one, the mistake behind it and what's actually so), then "Explain:" as \
+above.
 Only what the step supports. Formulas in $…$. In the language of the lesson. Answer in exactly this form, a block \
 per step in order, nothing before or after:
 
@@ -165,6 +168,22 @@ Explain: …
 # Step 2
 …"""
 UPGRADE_TOKENS = 16_000
+
+EVEN_PROMPT = """You are Professor, a university tutor. In these multiple-choice checks from a lesson the right \
+option ([x]) gives itself away: it's clearly the longest, the most detailed or the most careful. Rewrite the wrong \
+options so each is as long, specific and well-made as the right one (the mistakes students really make, still \
+clearly wrong from the step), or trim the right one, never changing what's right or wrong, nor the facts; each \
+option's why after " :: " to match. The question and the Explain stay word for word. Answer in exactly this form, a \
+block per check, nothing before or after:
+
+@@ check <id>
+<the question>
+- [ ] <an option> :: <why it's wrong>
+- [x] <the right option> :: <why it's right>
+- [ ] <an option> :: <why it's wrong>
+Explain: <as it was>
+@@ check …"""
+EVEN_TOKENS = 12_000
 
 BLIND_PROMPT = """You are a strong student taking a multiple-choice test on the notes below. For each question pick \
 the one option the notes support. Answer with JSON only: {"<question id>": "<letter>", …}, every question once."""
@@ -333,6 +352,7 @@ class LessonStore:
             log.warning("lesson for %s failed: %s", topic["title"], e)
             self._save(lesson["id"], status="failed", error=str(e)[:300])
             return self.lesson(public_id)
+        content = (await self._even(content, topic))[0]
         current = self.lesson(public_id)
         if current is None or current["status"] != "building":  # asked again meanwhile: that one's queued
             return current
@@ -558,9 +578,77 @@ class LessonStore:
                 answers.pop(f"{n}.2", None)
             changed += 1
         if changed:
+            content, answers, _ = await self._even(content, topic, answers)
             self._save(lesson["id"], content=content, answers=answers)
             for lang in lesson.get("translations") or {}:
                 await self.translate(public_id, lang)
+        return changed
+
+    # -- no option that gives the answer away ---------------------------------------------
+
+    async def _even(self, content: dict, topic: dict, answers: dict | None = None) -> tuple[dict, dict, int]:
+        """The lesson's multiple choices whose right option gives itself away by its length (options.tell) given
+        new wrong options by the smart model, once a lesson, and shuffled again; the question and Explain stay. A
+        check that doesn't come back whole stays as it was, and so does the lesson when the call fails. An answer
+        to a changed check: a right one moves to the new key, a wrong one is dropped (its option is gone). The
+        content, the answers and how many checks changed."""
+        answers = dict(answers or {})
+        todo: dict[str, dict] = {}
+        for n, s in enumerate(content["steps"], 1):
+            for i, c in enumerate(s["checks"], 1):
+                if c["type"] == "choice" and tell([o["text"] for o in c["options"]],
+                                                  [o["letter"] for o in c["options"]].index(c["key"])):
+                    todo[f"{n}.{i}"] = c
+        if not todo:
+            return content, answers, 0
+        parts = []
+        for n, s in enumerate(content["steps"], 1):
+            mine = [(k, c) for k, c in todo.items() if k.partition(".")[0] == str(n)]
+            if mine:
+                parts.append(f"# Step {n}: {s['title']}\n{s['body']}\n\n" + "\n\n".join(
+                    f"@@ check {k}\n{c['question']}\n" + "\n".join(
+                        f"- [{'x' if o['letter'] == c['key'] else ' '}] {o['text']} :: {o['why']}" for o in c["options"])
+                    + (f"\nExplain: {c['explain']}" if c.get("explain") else "") for k, c in mine))
+        try:
+            with usage.labels(purpose="lesson"):
+                text = await self.ask(EVEN_PROMPT, [{"type": "text", "text": f"Topic: {topic['title']}\n\n"
+                                                     + "\n\n".join(parts)}], EVEN_TOKENS, False, False)
+        except Exception as e:
+            log.warning("lesson checks for %s not evened out: %s", topic["title"], e)
+            return content, answers, 0
+        content, changed = copy.deepcopy(content), 0
+        for k, block in re.findall(r"(?ms)^@@\s*check\s+(\d+\.\d+)\s*$\n(.*?)(?=^@@\s*check|\Z)", text):
+            old = todo.get(k)
+            new = _choice(block, self.rng) if old else None
+            if new is None or len(new["options"]) != len(old["options"]):
+                continue
+            n, i = (int(x) for x in k.split("."))
+            content["steps"][n - 1]["checks"][i - 1] = old | {"options": new["options"], "key": new["key"]}
+            if (a := answers.get(k)) is not None:
+                if a.get("correct"):
+                    answers[k] = a | {"answer": new["key"]}
+                else:
+                    answers.pop(k)
+            changed += 1
+        log.info("lesson for %s: %d of %d checks evened out", topic["title"], changed, len(todo))
+        return content, answers, changed
+
+    async def even_out(self, public_id: str) -> int:
+        """`_even` on a ready lesson, saved (still reviewed when it was: only the wrong options changed) and
+        translated again. How many checks changed."""
+        lesson = self._get(public_id, ready=True)
+        topic = self.notebook._row(lesson["topic_id"])
+        course_var.set(topic["course_id"])
+        content, answers, changed = await self._even(lesson["content"], topic, lesson["answers"])
+        current = self._get(public_id, ready=True)
+        if not changed or current["content"] != lesson["content"]:  # written again meanwhile
+            return 0
+        fields = {"content": content, "answers": answers}
+        if lesson.get("reviewed") == _content_hash(lesson["content"]):
+            fields["reviewed"] = _content_hash(content)
+        self._save(lesson["id"], **fields)
+        for lang in lesson.get("translations") or {}:
+            await self.translate(public_id, lang)
         return changed
 
     # -- reviewed before an exam ----------------------------------------------------------
@@ -612,6 +700,7 @@ class LessonStore:
             answers = {k: v for k, v in answers.items() if k.partition(".")[0] != str(n)}
             changed.append(n)
         if changed:
+            new, answers, _ = await self._even(new, topic, answers)
             self._save(current["id"], content=new, answers=answers, reviewed=_content_hash(new))
             for lang in current.get("translations") or {}:
                 await self.translate(public_id, lang)

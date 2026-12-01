@@ -1,0 +1,110 @@
+"""Multiple-choice options that don't give the answer away (2026-12-01). The right option was the longest one in two
+thirds of the questions, in topic pages and lessons alike, and a topic page's key was B over half the time (its
+prompt's example said **B**). `tell` finds a right option that stands out by its length; the notebook
+(`NotebookWorker.even_options`) and the lessons (`LessonStore._even`) have the smart model rewrite those, and a page's
+keys are dealt over the letters (`deal`) like cards, so none runs on.
+
+`python -m aide.options "business law"` evens out one course's pages and lessons as they stand: every question on
+its pages dealt a letter and rewritten where it needs it (then checked blind, like new ones), every lesson check that
+gives itself away rewritten. A page changed so isn't new notes: no change logged, and its lessons stay as fresh as
+they were."""
+
+import random
+import re
+
+TELL = 1.1  # the right option longer than every other by a tenth: a student picks it without knowing
+
+
+def tell(texts: list[str], right: int) -> bool:
+    """Whether the right option (its index) gives itself away by its length."""
+    others = [len(t) for i, t in enumerate(texts) if i != right]
+    return bool(others) and len(texts[right]) > TELL * max(others)
+
+
+# An option that points at others ("Both A and B", "All of the above") must keep its place among them.
+_POINTS_AT = re.compile(r"\b(?:[A-E]\s+(?:and|or|e|o)\s+[A-E]\b|[A-E]\)|above|below|sopra|precedenti)|"
+                        r"\b(?:all|none|tutte|nessuna)\s+(?:of\s+the|delle|le)\b", re.I)
+
+
+def points_at_others(texts: list[str]) -> bool:
+    return any(_POINTS_AT.search(t) for t in texts)
+
+
+def deal(counts: list[int], rng: random.Random) -> list[int]:
+    """A right option's index for each question (of so many options), spread evenly: drawn from shuffled decks of
+    the indices, so a letter can't come up many times in a row."""
+    out, deck = [], []
+    for n in counts:
+        if not deck:
+            deck = list(range(max(counts)))
+            rng.shuffle(deck)
+        pick = next((i for i in deck if i < n), rng.randrange(n))
+        if pick in deck:
+            deck.remove(pick)
+        out.append(pick)
+    return out
+
+
+async def _even_course(name: str) -> None:
+    import logging
+    from types import SimpleNamespace
+
+    import anthropic
+
+    from . import usage
+    from .config import OPENROUTER_BASE_URL, load_settings
+    from .db import Database
+    from .engine import Engine
+    from .lessons import LessonStore, _hash
+    from .notebook import NotebookStore, NotebookWorker
+    from .study import StudyStore
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    settings = load_settings()
+    client = anthropic.AsyncAnthropic(base_url=OPENROUTER_BASE_URL, auth_token=settings.openrouter_api_key,
+                                      api_key=None) if settings.openrouter_api_key else \
+        anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+    db = Database(settings.db_path)
+    usage.setup(db.conn)
+    usage.watch(client)
+    notebook = NotebookStore(StudyStore(db, settings.timezone))
+    engine = Engine(db.conn, client, settings.model, settings.smart_model, workdir=settings.db_path.parent / "claude")
+    worker = NotebookWorker(notebook, SimpleNamespace(client=client, model=settings.model,
+                                                      smart_model=settings.smart_model), push=None)
+    worker.engine = engine
+
+    async def ask(system, content, max_tokens, fast, live):
+        return await engine.ask(system, content, max_tokens, fast=fast, wait=not live)
+    lessons = LessonStore(notebook, ask)
+
+    found = db.conn.execute("SELECT id FROM courses WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    if found is None:
+        raise SystemExit(f"no course called {name!r}")
+    course = {"id": found[0]}
+    for row in notebook.topics(course["id"]):
+        if not row["body"]:
+            continue
+        body = await worker.even_options(row, row["body"], every=True)
+        if body != row["body"]:
+            body = await worker.check_answers(row, body, row["body"])
+            before = _hash(row["body"])
+            notebook.set_body(row["id"], body, study=False)
+            after = _hash(notebook._row(row["id"])["body"])
+            # the notes are the same: a lesson written from this page stays as fresh as it was
+            db.conn.execute("UPDATE lessons SET notes_hash = ? WHERE topic_id = ? AND notes_hash = ?",
+                            (after, row["id"], before))
+            logging.info("page %s: questions evened out", row["title"])
+    for (public_id,) in db.conn.execute("SELECT public_id FROM lessons WHERE course_id = ? AND status = 'ready'",
+                                        (course["id"],)).fetchall():
+        try:
+            logging.info("lesson %s: %d checks evened out", public_id, await lessons.even_out(public_id))
+        except Exception:
+            logging.exception("lesson %s not evened out", public_id)
+
+
+if __name__ == "__main__":
+    import asyncio
+    import sys
+
+    asyncio.run(_even_course(" ".join(sys.argv[1:]) or "business law"))

@@ -39,7 +39,7 @@ Explain: In the short run prices don't move, so firms make
 what's bought: output follows demand.
 ## Choice
 G rises by 10. What happens to Y at first?
-- [ ] Nothing :: Spending is someone's income.
+- [ ] It rises by exactly 10 :: Spending is someone's income, spent again.
 - [x] It rises by more than 10 :: The multiplier.
 Explain: Y rises by 10 times $\frac{1}{1-c_1}$.
 # Step: The multiplier
