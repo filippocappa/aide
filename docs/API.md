@@ -1718,7 +1718,7 @@ Mock exam: `{"id": "m_…", "course": 2, "number": 1, "title": "Mock exam 1", "s
 Practice rounds (since 2026-12-01): a mock exam on a few topics only, written when Professor's `write_mock_exam` is
 given `topics` (a few chapters at a time, then a mix of those done so far): `count` multiple-choice questions, each a
 short case with four options (whatever the real exam has) and a `hint`; its `title` is the round's name ("Round 1:
-Incorporation, shares, bonds"). Otherwise a Mock exam like any other. Started, a round opens with up to 6 questions
+Incorporation, shares, bonds"). Otherwise a Mock exam like any other. Started, a round opens with up to 10 questions
 from the course's rounds finished in the last 48 hours whose last answer was wrong and is at least 10 minutes old,
 most missed first, each `"redo": true` (since 2026-12-01): answered and recorded like the rest, left out of the
 round's score, 2 more minutes each on the clock. The app asks a question answered wrong (shown as it goes) again four
