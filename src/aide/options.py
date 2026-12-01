@@ -4,11 +4,12 @@ prompt's example said **B**). `tell` finds a right option that stands out by its
 (`NotebookWorker.even_options`) and the lessons (`LessonStore._even`) have the smart model rewrite those, and a page's
 keys are dealt over the letters (`deal`) like cards, so none runs on.
 
-`python -m aide.options "business law"` evens out one course's pages and lessons as they stand: every question on
+`python -m aide.options "business law"` (`--lessons`: only the lessons' checks) evens out one course's pages and lessons as they stand: every question on
 its pages dealt a letter and rewritten where it needs it (then checked blind, like new ones), every lesson check that
 gives itself away rewritten. A page changed so isn't new notes: no change logged, and its lessons stay as fresh as
 they were."""
 
+import asyncio
 import random
 import re
 
@@ -45,7 +46,7 @@ def deal(counts: list[int], rng: random.Random) -> list[int]:
     return out
 
 
-async def _even_course(name: str) -> None:
+async def _even_course(name: str, pages: bool = True) -> None:
     import logging
     from types import SimpleNamespace
 
@@ -82,7 +83,7 @@ async def _even_course(name: str) -> None:
     if found is None:
         raise SystemExit(f"no course called {name!r}")
     course = {"id": found[0]}
-    for row in notebook.topics(course["id"]):
+    for row in notebook.topics(course["id"]) if pages else []:
         if not row["body"]:
             continue
         body = await worker.even_options(row, row["body"], every=True)
@@ -95,16 +96,22 @@ async def _even_course(name: str) -> None:
             db.conn.execute("UPDATE lessons SET notes_hash = ? WHERE topic_id = ? AND notes_hash = ?",
                             (after, row["id"], before))
             logging.info("page %s: questions evened out", row["title"])
-    for (public_id,) in db.conn.execute("SELECT public_id FROM lessons WHERE course_id = ? AND status = 'ready'",
-                                        (course["id"],)).fetchall():
-        try:
-            logging.info("lesson %s: %d checks evened out", public_id, await lessons.even_out(public_id))
-        except Exception:
-            logging.exception("lesson %s not evened out", public_id)
+    # the lesson last opened first, a few at a time
+    rows = db.conn.execute("SELECT public_id FROM lessons WHERE course_id = ? AND status = 'ready' "
+                           "ORDER BY started_at IS NULL, updated_at DESC", (course["id"],)).fetchall()
+    gate = asyncio.Semaphore(4)
+
+    async def one(public_id: str) -> None:
+        async with gate:
+            try:
+                logging.info("lesson %s: %d checks evened out", public_id, await lessons.even_out(public_id))
+            except Exception:
+                logging.exception("lesson %s not evened out", public_id)
+    await asyncio.gather(*(one(public_id) for (public_id,) in rows))
 
 
 if __name__ == "__main__":
-    import asyncio
     import sys
 
-    asyncio.run(_even_course(" ".join(sys.argv[1:]) or "business law"))
+    args = [a for a in sys.argv[1:] if a != "--lessons"]
+    asyncio.run(_even_course(" ".join(args) or "business law", pages="--lessons" not in sys.argv))
