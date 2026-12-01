@@ -97,6 +97,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   voice turns and every other chat stay on OpenRouter's Haiku; if the plan fails before a tool ran, OpenRouter answers).
 - `notebook.py`: course notebooks (an Introduction on the exam, a page per topic with questions and flashcards),
   built and grown from the study material, each change proposed in the course chat first; the worker that writes them.
+  Practice rounds (2026-12-01): a mock on a few topics only (`write_mock_exam` with `topics`, `count`, `title`),
+  every question a short case with four options and a `hint` (the passage it turns on, folded in the app); a plan
+  of rounds goes a few chapters at a time, then a mix of those so far (the user learns this way, not from lessons).
   Prerequisites (#66): `builds_on` per topic (the cheap model, at most 3, no cycles), `in_order` (a topic after what it
   builds on: the Learn path's order); `quiz.weak_prerequisites` (retained below `WEAK`) under a missed answer, and weak
   bases first in practice exams and Due today.
