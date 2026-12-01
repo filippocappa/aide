@@ -1725,7 +1725,7 @@ round's score, 2 more minutes each on the clock. The app asks a question answere
 pages on, marked on the device against the key `check` returned, until it's right; only the first answer counts.
 A round started and not handed in is carried on (since 2026-12-01): `POST /v1/quizzes` with its `mock` within 24 hours
 returns that quiz, its `checked` answers revealed as they were, `minutes` 2 for each question still to answer (at least
-5); in `GET /v1/notebook/mocks` such a round has `"going": {"answered": 3, "count": 10}` (null otherwise). A mock exam
+5); in `GET /v1/notebook/mocks` every mock exam has `"round": true` when it's a practice round, and such a round has `"going": {"answered": 3, "count": 10}` (null otherwise). A mock exam
 like the real one (no hints) still starts afresh.
 
 `GET /v1/quizzes/misses?course=4`: what the course's finished practice rounds show (since 2026-12-01).

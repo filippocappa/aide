@@ -2459,6 +2459,10 @@ struct MockExam: Decodable, Identifiable, Hashable {
     var best: Double?
     /// A practice round started and not handed in: opened again, it carries on.
     var going: MockGoing?
+    /// A practice round (a few topics, cases with hints), not a paper like the real exam.
+    var round: Bool?
+    /// The last time it was handed in, with its score.
+    var last: Quiz?
 
     static func == (a: MockExam, b: MockExam) -> Bool {
         a.id == b.id && a.taken == b.taken && a.best == b.best && a.going == b.going

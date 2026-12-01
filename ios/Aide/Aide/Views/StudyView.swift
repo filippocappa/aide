@@ -27,6 +27,17 @@ struct StudyView: View {
     @State private var studyPlans: [StudyPlan] = []
     /// Study now's round as it stands, for the card's minutes and what it starts with.
     @State private var nowRound: StudyRound?
+    /// Each course's practice rounds (those with any), and what they show of the mistakes.
+    @State private var rounds: [Int: [MockExam]] = [:]
+    @State private var roundMisses: [Int: QuizMisses] = [:]
+    /// A practice round being taken.
+    @State private var takingRound: RoundTarget?
+
+    private struct RoundTarget: Identifiable {
+        let course: StudyCourse
+        let mock: MockExam
+        var id: String { mock.id }
+    }
 
     private struct LinkedLesson: Identifiable {
         let course: StudyCourse
@@ -49,6 +60,13 @@ struct StudyView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Moodle")
                         #endif
+                    }
+                    ForEach(courses.filter { !(rounds[$0.id] ?? []).isEmpty }) { course in
+                        PracticeRoundsCard(course: course, rounds: rounds[course.id] ?? [], misses: roundMisses[course.id]) {
+                            takingRound = RoundTarget(course: course, mock: $0)
+                        } mistakes: {
+                            path.append(MistakesPage(course: course))
+                        }
                     }
                     if overview != nil {
                         AgentLine(agent: professor, text: line) { push.route = .agent(professor.id) }
@@ -132,6 +150,7 @@ struct StudyView: View {
             .navigationDestination(for: StudyCourse.self) { CourseView(course: $0).macPageBack() }
             .navigationDestination(for: ExamPlanPage.self) { _ in ExamPlanView().macPageBack() }
             .navigationDestination(for: PlanMocksPage.self) { MockExamsView(course: $0.course).macPageBack() }
+            .navigationDestination(for: MistakesPage.self) { MissesView(course: $0.course).macPageBack() }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar) // Moodle sits on the title's line
             #else
@@ -141,6 +160,9 @@ struct StudyView: View {
                 }
             }
             #endif
+            .macWindowCover(item: $takingRound, onDismiss: { Task { await load() } }) { t in
+                PracticeExamView(course: t.course.id, courseName: t.course.name, mock: t.mock)
+            }
             .macWindowCover(item: $practice, onDismiss: { Task { await load() } }) { course in
                 PracticeExamView(course: course.id, courseName: course.name)
             }
@@ -271,6 +293,17 @@ struct StudyView: View {
         if let p = await freshPlan { plan = p }
         if let p = await freshPlans { studyPlans = p }
         if let r = await freshRound { nowRound = r }
+        await loadRounds()
+    }
+
+    /// The courses' practice rounds, for the card at the top.
+    private func loadRounds() async {
+        for course in courses {
+            guard let mocks = try? await env.api.mocks(course: course.id) else { continue }
+            let list = mocks.filter { $0.round == true }
+            rounds[course.id] = list
+            if !list.isEmpty { roundMisses[course.id] = try? await env.api.quizMisses(course: course.id) }
+        }
     }
 
 
@@ -1840,5 +1873,139 @@ private struct MissedRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+struct MistakesPage: Hashable { let course: StudyCourse }
+
+/// A course's practice rounds, first on the Study page: the next one to start (or carry on) a tap away, how many are
+/// done, every round with how it went, and the Mistakes page.
+struct PracticeRoundsCard: View {
+    let course: StudyCourse
+    let rounds: [MockExam]
+    let misses: QuizMisses?
+    let open: (MockExam) -> Void
+    let mistakes: () -> Void
+    @State private var showAll = false
+
+    private var done: Int { rounds.filter(isDone).count }
+    private var next: MockExam? { rounds.first { $0.going != nil } ?? rounds.first { !isDone($0) } }
+    private func isDone(_ r: MockExam) -> Bool { (r.taken ?? 0) > 0 }
+
+    /// "Round 1: Incorporation, shares, bonds" as "Round 1" and the rest.
+    private func parts(_ r: MockExam) -> (String, String?) {
+        guard let cut = r.title.range(of: ": ") else { return (r.title, nil) }
+        return (String(r.title[..<cut.lowerBound]), String(r.title[cut.upperBound...]))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Label("Practice rounds", systemImage: "target")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
+                Text(course.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(done) of \(rounds.count) done")
+                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+            }
+            HStack(spacing: 3) {
+                ForEach(rounds) { r in
+                    Capsule().fill(isDone(r) ? Theme.study : r.going != nil ? Theme.study.opacity(0.45) : Theme.chip)
+                        .frame(height: r.id == next?.id ? 7 : 5)
+                }
+            }
+            .frame(height: 7)
+            if let next {
+                upNext(next)
+            } else {
+                Label("Every round done. The mistakes are what's left to go over.", systemImage: "checkmark.seal.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
+            }
+            HStack(spacing: 8) {
+                if let misses, misses.answers > 0 {
+                    chip(misses.stillWrong > 0 ? "Mistakes · \(misses.stillWrong) to fix" : "Mistakes",
+                         symbol: "xmark.circle", action: mistakes)
+                }
+                Spacer(minLength: 0)
+                chip(showAll ? "Hide the rounds" : "All rounds", symbol: showAll ? "chevron.up" : "list.bullet") {
+                    withAnimation(.snappy) { showAll.toggle() }
+                }
+            }
+            if showAll {
+                VStack(spacing: 0) {
+                    ForEach(Array(rounds.enumerated()), id: \.element.id) { index, r in
+                        if index > 0 { Divider().opacity(0.5) }
+                        row(r)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .card()
+    }
+
+    private func upNext(_ r: MockExam) -> some View {
+        let (head, rest) = parts(r)
+        return HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(r.going != nil ? "CARRY ON" : "NEXT")
+                    .font(.caption2.weight(.bold)).tracking(0.8).foregroundStyle(.secondary)
+                Text(head).font(.title2.weight(.bold))
+                if let rest { Text(rest).font(.subheadline.weight(.medium)).foregroundStyle(.secondary) }
+                Text(detail(r)).font(.caption).foregroundStyle(.tertiary).padding(.top, 2)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Button { open(r) } label: {
+                Label(r.going != nil ? "Carry on" : "Start", systemImage: "play.fill")
+                    .font(.body.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 22).frame(height: 46)
+                    .background(Theme.study, in: Capsule())
+            }
+            .buttonStyle(CardPress())
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func detail(_ r: MockExam) -> String {
+        if let going = r.going { return "\(going.answered) of \(going.count) answered" }
+        var bits = ["\(r.count) questions"]
+        if let minutes = r.minutes { bits.append("\(minutes) min") }
+        return bits.joined(separator: " · ")
+    }
+
+    private func row(_ r: MockExam) -> some View {
+        let (head, rest) = parts(r)
+        return Button { open(r) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: isDone(r) ? "checkmark.circle.fill" : r.going != nil ? "circle.lefthalf.filled"
+                      : r.id == next?.id ? "play.circle" : "circle")
+                    .foregroundStyle(isDone(r) || r.going != nil || r.id == next?.id ? Theme.study : .secondary)
+                    .frame(width: 20)
+                Text(head).fontWeight(.semibold).foregroundStyle(.primary)
+                if let rest { Text(rest).foregroundStyle(.secondary).lineLimit(1) }
+                Spacer(minLength: 8)
+                if let going = r.going {
+                    Text("\(going.answered)/\(going.count)").foregroundStyle(Theme.study)
+                } else if let s = r.last?.score {
+                    Text("\(s.right)/\(s.right + s.wrong + s.blank)").foregroundStyle(.secondary)
+                }
+            }
+            .font(.subheadline).monospacedDigit()
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chip(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                .padding(.horizontal, 14).frame(height: 34)
+                .background(Theme.chip, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

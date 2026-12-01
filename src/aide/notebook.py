@@ -582,7 +582,8 @@ class NotebookStore:
         out = {"id": m["public_id"], "course": m["course_id"], "number": m["number"], "title": mock_title(m),
                "source": {"id": m["source"], "name": source["name"] if source else None} if m.get("source") else None,
                "minutes": m["minutes"], "scoring": m["scoring"], "count": len(qs), "mcq": mcq, "open": len(qs) - mcq,
-               "points": max_points(qs, m["scoring"]), "created_at": self.study.local(m["created_at"])}
+               "points": max_points(qs, m["scoring"]), "created_at": self.study.local(m["created_at"]),
+               "round": any(q.get("hint") for q in qs)}
         if paper:
             out |= {"questions": [{"n": n, "type": q["type"], "points": q["points"] if q["type"] == "open" else None,
                                    "text": q["text"], "options": q.get("options", [])} for n, q in enumerate(qs, 1)],
