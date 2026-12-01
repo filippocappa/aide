@@ -2046,9 +2046,11 @@ an answer starts with "> ". Maths in LaTeX, $…$ inline or $$…$$ on its own l
 
 ROUND_RULES = """This paper is a practice round, not the whole exam: it overrides the format above. Write exactly \
 {count} multiple-choice questions, no open ones, only on the topics named, spread over them, with the exam's scoring \
-for a multiple-choice answer and about two minutes a question. Every question is a short concrete case (a company, \
-people, dates, amounts, what happened) asking what the rule says about it: which is valid, who decides, by when, \
-what happens next; never a definition asked bare. Four options, A to D, always (even if the real exam has three). \
+for a multiple-choice answer and about two minutes a question. About two in three questions are a short concrete \
+case (a company, people, dates, amounts, what happened) asking what the rule says about it: which is valid, who \
+decides, by when, what happens next; the rest ask a precise rule as the exam does (a threshold, a deadline, a \
+majority, who is competent, an exception), never a definition asked bare. Four options, A to D, always (even if the \
+real exam has three). \
 After each question's Topic line, a blank line, then its hint: the one passage of the notes the question turns on, \
 quoted or closely paraphrased in one to three sentences, that doesn't say which option is right:
 
