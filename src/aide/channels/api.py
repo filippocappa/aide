@@ -2824,6 +2824,11 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     async def quiz_bank(course: int):
         return quizzes.bank_json(course_or_404(course))
 
+    @app.get("/v1/quizzes/misses", dependencies=[Depends(auth)])
+    async def quiz_misses(course: int):
+        """What the course's practice rounds show: by topic, and the questions missed most."""
+        return quizzes.misses(course_or_404(course))
+
     @app.post("/v1/quizzes", dependencies=[Depends(auth)])
     async def start_quiz(body: QuizStart):
         cid = course_or_404(body.course)

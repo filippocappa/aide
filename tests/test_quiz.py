@@ -675,6 +675,7 @@ def test_a_question_missed_in_a_practice_round_comes_back_first_in_the_next(nb):
     quizzes.finish(q["public_id"], {"1": "A", "2": "C"})  # 1 wrong
 
     assert quizzes.start_mock(second["public_id"])["minutes"] == 4  # not 10 minutes yet
+    quizzes.conn.execute("DELETE FROM quizzes WHERE finished_at IS NULL")  # else carried on, as it was started
     quiz_mod.REDO_AFTER, after = -1, quiz_mod.REDO_AFTER
     try:
         q = quizzes.start_mock(second["public_id"])
@@ -685,3 +686,32 @@ def test_a_question_missed_in_a_practice_round_comes_back_first_in_the_next(nb):
         assert quizzes.start_mock(third["public_id"])["questions"][0]["text"] == "Gamma one?"  # it dropped out
     finally:
         quiz_mod.REDO_AFTER = after
+
+    mi = quizzes.misses(cid)
+    assert (mi["answers"], mi["right"], mi["questions"], mi["still_wrong"]) == (5, 4, 4, 0)
+    [alfa] = mi["missed"]
+    assert (alfa["text"], alfa["missed"], alfa["asked"], alfa["last_right"], alfa["key"]) == ("Alfa one?", 1, 2, True, "B")
+    assert alfa["key_text"] == "b" and alfa["hint"] == "Look."
+    assert nb.api.get(f"/v1/quizzes/misses?course={cid}", headers=AUTH).json()["answers"] == 5
+
+
+def test_a_practice_round_left_halfway_is_carried_on(nb):
+    from aide.notebook import mock_questions
+    cid = nb.macro["id"]
+    quizzes = QuizStore(nb.notebook)
+    body = "\n\n".join(f"**{n}.** Q{n}?\n- A) a\n- B) b\n- C) c\n- D) d\n\n> Topic: [[X]]\n> [!hint]- Hint\n> Look.\n\n"
+                       f"> [!success]- Answer\n> **A**. Why." for n in range(1, 5))
+    m = nb.notebook.add_mock(cid, 8, {"right": 1, "wrong": -0.25, "blank": 0}, mock_questions(body, {}), body)
+    q = quizzes.start_mock(m["public_id"])
+    quizzes.check(q["public_id"], 1, "A")
+    [listed] = quizzes.mocks_json(cid)
+    assert listed["going"] == {"answered": 1, "count": 4}
+    again = quizzes.start_mock(m["public_id"])
+    assert again["public_id"] == q["public_id"] and again["minutes"] == 6 and again["checked"] == {"1": "A"}
+    assert quizzes.quiz_json(again)["questions"][0]["correct"] is True
+    quizzes.finish(q["public_id"], {})
+    assert quizzes.start_mock(m["public_id"])["public_id"] != q["public_id"]  # handed in: a new one
+    plain = nb.notebook.add_mock(cid, 8, {"right": 1, "wrong": -0.25, "blank": 0},
+                                 mock_questions(body.replace("> [!hint]- Hint\n> Look.\n", ""), {}), body)
+    first = quizzes.start_mock(plain["public_id"])
+    assert quizzes.start_mock(plain["public_id"])["public_id"] != first["public_id"]  # a real mock starts afresh

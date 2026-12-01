@@ -122,6 +122,15 @@ def quiz_tools(quizzes: QuizStore, reviews: ReviewStore | None, study: StudyStor
             else:
                 line += "not taken yet"
             out.append(line)
+        mi = quizzes.misses(c["id"], most=8)
+        if mi["answers"]:
+            out.append(f"Practice rounds: {mi['right']} of {mi['answers']} answers right, {mi['still_wrong']} questions "
+                       "wrong the last time. By topic, weakest first: "
+                       + "; ".join(f"{t['title']} {t['right']}/{t['answers']}" for t in mi["topics"]) + ".")
+            if mi["missed"]:
+                out.append("Missed most (the app's Mistakes page has them all):\n" + "\n".join(
+                    f"- {q['missed']}× of {q['asked']}{', right the last time' if q['last_right'] else ''}, "
+                    f"{q['topic']['title']}: {q['text'][:200]} → {q['key']}) {q['key_text']}" for q in mi["missed"]))
         if focus is not None:
             week = focus.totals(datetime.now(timezone.utc) - timedelta(days=7))
             if t := next((t for t in week if t["course_id"] == c["id"]), None):

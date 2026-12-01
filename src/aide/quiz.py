@@ -92,6 +92,7 @@ QUIZ_MOST = 30  # in a quiz
 REDO_MOST = 10  # missed questions from earlier practice rounds brought back at the start of the next one
 REDO_AFTER = 600  # seconds: one missed comes back in a later round only after this long
 REDO_WITHIN = 48 * 3600  # seconds: rounds looked back over for missed questions
+RESUME_WITHIN = 24 * 3600  # seconds: a practice round left unfinished is carried on when it's opened again
 NEW_PER_DAY = 15  # items never answered that the Due today deck brings in a day, per course
 CARD_GRADES = {"again": srs.AGAIN, "hard": srs.HARD, "good": srs.GOOD, "easy": srs.EASY,
                "wrong": srs.AGAIN, "right": srs.GOOD}  # a flashcard's answer: how well the user knew it
@@ -388,6 +389,8 @@ class QuizStore:
         m = self.notebook.mock(mock_id)
         if m is None:
             raise LookupError(f"no mock exam {mock_id}")
+        if (left := self.unfinished(m)) is not None:
+            return left
         source = {"kind": "course", "name": mock_title(m)} if m.get("source") else PROFESSOR
         questions = [q | {"qkey": qkey(q["text"]), "topic": q["topic"] or "", "topic_title": q["topic_title"] or
                           "The course", "source": source} for q in m["questions"]]
@@ -403,6 +406,67 @@ class QuizStore:
             "VALUES (?, ?, ?, ?, ?, 'mock', ?, ?)", (public_id, m["course_id"], minutes, json.dumps(questions),
                                                     utcnow().isoformat(), m["public_id"], json.dumps(m["scoring"])))
         return self.quiz(public_id)
+
+    def unfinished(self, m: dict, resume: bool = True) -> dict | None:
+        """The practice round `m` started in the last RESUME_WITHIN and not handed in: carried on where it was left,
+        its checked answers kept, the clock 2 minutes for each question still to answer (at least 5); `resume` False
+        only looks. A mock exam like the real one starts afresh."""
+        if not any(q.get("hint") for q in m["questions"]):
+            return None
+        since = (utcnow() - timedelta(seconds=RESUME_WITHIN)).isoformat()
+        row = self.conn.execute("SELECT public_id FROM quizzes WHERE mock = ? AND kind = 'mock' AND finished_at IS NULL "
+                                "AND started_at >= ? ORDER BY id DESC LIMIT 1", (m["public_id"], since)).fetchone()
+        if row is None:
+            return None
+        quiz = self.quiz(row[0])
+        if resume and quiz["minutes"]:
+            quiz["minutes"] = max(5, 2 * (len(quiz["questions"]) - len(quiz["checked"])))
+            self.conn.execute("UPDATE quizzes SET minutes = ? WHERE id = ?", (quiz["minutes"], quiz["id"]))
+        return quiz
+
+    def misses(self, course_id: int, most: int = 20) -> dict:
+        """What the practice rounds show: each topic's answers and how many right, and the questions missed most
+        (`missed` times out of `asked`, whether the last answer was right), each with its key and why."""
+        asked: dict[str, dict] = {}
+        for row in self.conn.execute("SELECT questions FROM quizzes WHERE course_id = ? AND kind = 'mock' AND "
+                                     "finished_at IS NOT NULL ORDER BY finished_at", (course_id,)):
+            for q in json.loads(row[0]):
+                if q.get("hint") and q.get("options"):
+                    asked[q["qkey"]] = q
+        stats: dict[str, dict] = {}
+        if asked:
+            marks = ",".join("?" * len(asked))
+            for key, right in self.conn.execute(
+                    f"SELECT qkey, correct FROM quiz_answers WHERE course_id = ? AND qkey IN ({marks}) "
+                    "ORDER BY answered_at", (course_id, *asked)):
+                s = stats.setdefault(key, {"asked": 0, "missed": 0, "last_right": False})
+                s["asked"] += 1
+                s["missed"] += not right
+                s["last_right"] = bool(right)
+        topics: dict[str, dict] = {}
+        for key, s in stats.items():
+            q = asked[key]
+            t = topics.setdefault(q["topic"], {"id": q["topic"], "title": q["topic_title"], "answers": 0, "right": 0,
+                                               "questions": 0, "still_wrong": 0})
+            t["answers"] += s["asked"]
+            t["right"] += s["asked"] - s["missed"]
+            t["questions"] += 1
+            t["still_wrong"] += not s["last_right"]
+        missed = sorted((k for k, s in stats.items() if s["missed"]),
+                        key=lambda k: (-stats[k]["missed"], stats[k]["last_right"]))[:most]
+
+        def item(k: str) -> dict:
+            q = asked[k]
+            key = next((o["text"] for o in q["options"] if o["letter"] == q["key"]), "")
+            return {"topic": {"id": q["topic"], "title": q["topic_title"]}, "text": plain_math(q["text"]),
+                    "key": q["key"], "key_text": plain_math(key), "explanation": plain_math(q.get("explanation") or ""),
+                    "hint": plain_math(q["hint"]), **stats[k]}
+
+        answers = sum(s["asked"] for s in stats.values())
+        return {"answers": answers, "right": answers - sum(s["missed"] for s in stats.values()),
+                "questions": len(stats), "still_wrong": sum(not s["last_right"] for s in stats.values()),
+                "topics": sorted(topics.values(), key=lambda t: t["right"] / t["answers"]),
+                "missed": [item(k) for k in missed]}
 
     def redos(self, course_id: int, skip: set[str] = frozenset(), most: int = REDO_MOST) -> list[dict]:
         """Practice rounds' questions whose last answer was wrong (or blank), at least REDO_AFTER ago, from rounds
@@ -749,9 +813,11 @@ class QuizStore:
             taken = [self.quiz(r[0]) for r in self.conn.execute(
                 "SELECT public_id FROM quizzes WHERE mock = ? AND finished_at IS NOT NULL ORDER BY finished_at DESC",
                 (m["public_id"],))]
+            left = self.unfinished(m, resume=False)
             out.append(self.notebook.mock_json(m) | {
                 "taken": len(taken), "best": max((self.score(q)["points"] for q in taken), default=None),
-                "last": self.quiz_json(taken[0], brief=True) if taken else None})
+                "last": self.quiz_json(taken[0], brief=True) if taken else None,
+                "going": {"answered": len(left["checked"]), "count": len(left["questions"])} if left else None})
         return out
 
     # -- JSON for the API --------------------------------------------------------------
