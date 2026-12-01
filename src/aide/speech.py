@@ -24,6 +24,7 @@ from pathlib import Path
 import httpx
 
 from . import usage
+from .aloud import aloud
 from .quiz import plain_math
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ LANGUAGE_MODELS = ("eleven_flash_v2_5", "eleven_turbo_v2_5")  # the ones told th
 CREDITS = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5}  # a character; 1 for the rest
 USD_PER_CREDIT = 22 / 100_000  # the Creator plan's, for usage.py: an estimate
 MAX_CHARS = 5_000  # a step is far shorter; more is cut at a sentence
+ALOUD = 1  # aloud.py's version, in a whole lesson's key: a change there makes the lessons again
 PAUSE_S = 4  # after a check's question, to think before the answer
 AT_ONCE = 4  # pieces made at once for a whole lesson (the Creator plan takes 5)
 WORDS = {"en": {"question": "Question", "option": "Option", "answer": "The answer is", "model": "A good answer"},
@@ -68,12 +70,14 @@ class Speech:
         key = hashlib.sha1(f"{self.model}|{voice}|{lang}|{text}".encode()).hexdigest()
         return self.folder / f"{key}.mp3"
 
-    async def audio(self, text: str, lang: str) -> Path:
+    async def audio(self, text: str, lang: str, source: str = "") -> Path:
         """The MP3 of `text` read in `lang` ("en" or "it"): from the folder when it was made before, else made now
-        (a second or two for a step). Two asks for the same text share one call. SpeechError when it can't be."""
+        (a second or two for a step). Two asks for the same text share one call. SpeechError when it can't be.
+        Read as it's said (aloud.py: numbers, articles, abbreviations; in a translation, `source` the English it came
+        from, its glosses in brackets dropped)."""
         if not self.enabled:
             raise SpeechError("ElevenLabs isn't set up (ELEVENLABS_API_KEY)", 503)
-        text = text.strip()
+        text = aloud(text, lang, source)
         if not text:
             raise SpeechError("nothing to read", 400)
         out = self.path(text, lang)
@@ -116,18 +120,18 @@ class Speech:
         log.info("speech made: %d characters (%g credits), %d ms", chars, credits, ms)
         return out
 
-    async def lesson(self, chapters: list[dict]) -> dict:
+    async def lesson(self, chapters: list[dict], source: str = "") -> dict:
         """The whole lesson as one MP3 (`lesson_script`'s chapters): {"id", "duration_s", "chapters": [{"title",
         "step", "start_s"}]}, the file `lesson_file(id)`. Made the first time (the pieces not made yet, then ffmpeg),
         then kept; two asks share the making. SpeechError when a piece can't be made (the ones made are kept)."""
         if not self.enabled:
             raise SpeechError("ElevenLabs isn't set up (ELEVENLABS_API_KEY)", 503)
-        key = hashlib.sha1(json.dumps([self.model, self.voices, PAUSE_S, chapters]).encode()).hexdigest()[:20]
+        key = hashlib.sha1(json.dumps([self.model, self.voices, PAUSE_S, ALOUD, chapters]).encode()).hexdigest()[:20]
         meta = self.folder / f"lesson-{key}.json"
         if meta.exists() and self.lesson_file(key).exists():
             return json.loads(meta.read_text())
         if meta.name not in self._making:
-            task = asyncio.ensure_future(self._lesson(key, chapters))
+            task = asyncio.ensure_future(self._lesson(key, chapters, source))
             task.add_done_callback(lambda _: self._making.pop(meta.name, None))
             self._making[meta.name] = task
         return await asyncio.shield(self._making[meta.name])
@@ -135,7 +139,7 @@ class Speech:
     def lesson_file(self, key: str) -> Path:
         return self.folder / f"lesson-{key}.mp3"
 
-    async def _lesson(self, key: str, chapters: list[dict]) -> dict:
+    async def _lesson(self, key: str, chapters: list[dict], source: str = "") -> dict:
         at_once = asyncio.Semaphore(AT_ONCE)
         pauses = {p for c in chapters for p in c["pieces"] if isinstance(p, (int, float))}
         silences = {p: await self._silence(p) for p in sorted(pauses)}
@@ -144,7 +148,7 @@ class Speech:
             if isinstance(p, (int, float)):
                 return silences[p]
             async with at_once:
-                return await self.audio(*p)
+                return await self.audio(*p, source)
 
         files = await asyncio.gather(*(asyncio.gather(*(piece(p) for p in c["pieces"])) for c in chapters))
         flat = [f for fs in files for f in fs]

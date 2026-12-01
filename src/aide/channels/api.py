@@ -2582,9 +2582,10 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, f"no step {step}")
         s = steps[step - 1]
         text = spoken(s["title"], s["body"], s.get("say")) if part == "body" else spoken("", s["again"])
-        said = "it" if lessons.translated(lesson, lang) else language(text)  # as written: the notes' language
+        translated = lessons.translated(lesson, lang)
+        said = "it" if translated else language(text)  # as written: the notes' language
         try:
-            path = await speech.audio(text, said)
+            path = await speech.audio(text, said, json.dumps(lesson["content"]) if translated else "")
         except SpeechError as e:
             raise HTTPException(e.status, str(e))
         return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})  # a step's text can change under the same address
@@ -2603,7 +2604,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         title = lessons.notebook._row(lesson["topic_id"])["title"]
         chapters = lesson_script(content, title, lambda text: "it" if translated else language(text))
         try:
-            info = await speech.lesson(chapters)
+            info = await speech.lesson(chapters, json.dumps(lesson["content"]) if translated else "")
         except SpeechError as e:
             raise HTTPException(e.status, str(e))
         return info | {"url": f"/v1/lessons/{lesson_id}/audio/{info['id']}"}
