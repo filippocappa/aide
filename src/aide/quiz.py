@@ -43,7 +43,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from . import srs
 from .db import utcnow
@@ -89,6 +89,9 @@ MOST = 60  # questions in one practice exam
 ANSWER_CHARS = 20_000  # an open answer's text, at most
 ANSWER_PHOTOS = 10  # photos of the work on paper, at most, for an open answer
 QUIZ_MOST = 30  # in a quiz
+REDO_MOST = 6  # missed questions from earlier practice rounds brought back at the start of the next one
+REDO_AFTER = 600  # seconds: one missed comes back in a later round only after this long
+REDO_WITHIN = 48 * 3600  # seconds: rounds looked back over for missed questions
 NEW_PER_DAY = 15  # items never answered that the Due today deck brings in a day, per course
 CARD_GRADES = {"again": srs.AGAIN, "hard": srs.HARD, "good": srs.GOOD, "easy": srs.EASY,
                "wrong": srs.AGAIN, "right": srs.GOOD}  # a flashcard's answer: how well the user knew it
@@ -388,12 +391,47 @@ class QuizStore:
         source = {"kind": "course", "name": mock_title(m)} if m.get("source") else PROFESSOR
         questions = [q | {"qkey": qkey(q["text"]), "topic": q["topic"] or "", "topic_title": q["topic_title"] or
                           "The course", "source": source} for q in m["questions"]]
+        minutes = m["minutes"]
+        if any(q.get("hint") for q in questions):  # a practice round: what was missed in the last ones comes first
+            redos = self.redos(m["course_id"], {q["qkey"] for q in questions})
+            questions = redos + questions
+            if minutes and redos:
+                minutes += 2 * len(redos)
         public_id = "x_" + secrets.token_hex(6)
         self.conn.execute(
             "INSERT INTO quizzes (public_id, course_id, minutes, questions, started_at, kind, mock, scoring) "
-            "VALUES (?, ?, ?, ?, ?, 'mock', ?, ?)", (public_id, m["course_id"], m["minutes"], json.dumps(questions),
+            "VALUES (?, ?, ?, ?, ?, 'mock', ?, ?)", (public_id, m["course_id"], minutes, json.dumps(questions),
                                                     utcnow().isoformat(), m["public_id"], json.dumps(m["scoring"])))
         return self.quiz(public_id)
+
+    def redos(self, course_id: int, skip: set[str] = frozenset(), most: int = REDO_MOST) -> list[dict]:
+        """Practice rounds' questions whose last answer was wrong (or blank), at least REDO_AFTER ago, from rounds
+        finished in the last REDO_WITHIN, most missed first: asked again at the start of the next round (`redo`,
+        left out of its score, recorded as any answer, so one got right drops out)."""
+        now = utcnow()
+        since = (now - timedelta(seconds=REDO_WITHIN)).isoformat()
+        asked: dict[str, dict] = {}
+        for row in self.conn.execute(
+                "SELECT questions FROM quizzes WHERE course_id = ? AND kind = 'mock' AND finished_at >= ? "
+                "ORDER BY finished_at", (course_id, since)):
+            for q in json.loads(row[0]):
+                if q.get("hint") and q.get("options") and q["qkey"] not in skip:
+                    asked[q["qkey"]] = {k: v for k, v in q.items() if k != "redo"}
+        if not asked:
+            return []
+        marks = ",".join("?" * len(asked))
+        rows = self.conn.execute(
+            f"SELECT qkey, correct, answered_at FROM quiz_answers WHERE course_id = ? AND qkey IN ({marks}) "
+            "ORDER BY answered_at", (course_id, *asked)).fetchall()
+        last: dict[str, tuple[int, str]] = {}
+        missed: dict[str, int] = {}
+        for key, right, at in rows:
+            last[key] = (right, at)
+            missed[key] = missed.get(key, 0) + (not right)
+        late = (now - timedelta(seconds=REDO_AFTER)).isoformat()
+        due = [k for k, (right, at) in last.items() if not right and at <= late]
+        due.sort(key=lambda k: (-missed[k], last[k][1]))
+        return [asked[k] | {"redo": True} for k in due[:most]]
 
     def finish(self, public_id: str, answers: dict[str, str | dict | None]) -> dict:
         """Scores it and records each answer for the next pick. Answers are by question number, "1" on; a number
@@ -625,6 +663,8 @@ class QuizStore:
         points = most = 0.0
         topics: dict[str, dict] = {}
         for n, q in enumerate(quiz["questions"], 1):
+            if q.get("redo"):  # asked again from an earlier round: practice, not this round's score
+                continue
             a = (quiz["answers"] or {}).get(str(n))
             t = topics.setdefault(q["topic"], {"id": q["topic"], "title": q["topic_title"],
                                                "right": 0, "wrong": 0, "blank": 0})
@@ -782,6 +822,8 @@ class QuizStore:
         item = {"n": n, "topic": {"id": q["topic"], "title": q["topic_title"]}, "text": plain_math(q["text"]),
                 "options": [{"letter": o["letter"], "text": plain_math(o["text"])} for o in q.get("options", [])],
                 "source": q.get("source")}
+        if q.get("redo"):  # missed in an earlier round, asked again first
+            item["redo"] = True
         if q.get("hint"):  # a practice round's: the passage it turns on, there before it's answered
             item["hint"] = plain_math(q["hint"])
         if q.get("type") == "card":  # its back from the start: it's turned before it's marked, and marked by the user

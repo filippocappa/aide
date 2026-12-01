@@ -353,6 +353,11 @@ private struct PracticeTaking: View {
     let finish: ([Int: QuizAnswer]) async -> Void
     let quit: () -> Void
     @State private var page = 0
+    /// The pages once a question has been asked again (empty until then: one page per question).
+    @State private var slots: [Slot] = []
+    /// Asked again: the letter chosen, and the answer marked here against the key `check` gave the first time.
+    @State private var retries: [Slot: String] = [:]
+    @State private var retried: [Slot: QuizQuestion] = [:]
     /// A multiple-choice question's letter, a flashcard's "right" or "wrong".
     @State private var answers: [Int: String] = [:]
     /// Open questions' answers, kept as they're written.
@@ -368,8 +373,15 @@ private struct PracticeTaking: View {
     @State private var confirmFinish = false
     @State private var confirmQuit = false
 
-    private var isLast: Bool { page == quiz.questions.count - 1 }
-    private var current: QuizQuestion? { quiz.questions.indices.contains(page) ? quiz.questions[page] : nil }
+    /// A page: question `index` as first asked (`again` 0), or asked again after a wrong answer (1, 2, …).
+    private struct Slot: Hashable { let index: Int; var again = 0 }
+    /// Questions answered wrong while answers show as they go come back this many pages later, until right.
+    private static let againAfter = 4
+
+    private var pages: [Slot] { slots.isEmpty ? quiz.questions.indices.map { Slot(index: $0) } : slots }
+    private var slot: Slot? { pages.indices.contains(page) ? pages[page] : nil }
+    private var isLast: Bool { page == pages.count - 1 }
+    private var current: QuizQuestion? { slot.map { quiz.questions[$0.index] } }
     private var blanks: Int { quiz.questions.filter { !answered($0) }.count }
     private var uploading: Bool { drafts.values.contains { $0.uploading > 0 } }
 
@@ -389,8 +401,17 @@ private struct PracticeTaking: View {
 
     /// The question can be checked now: answered, not checked yet, and not a flashcard (it marks itself).
     private var canCheck: Bool {
-        guard revealNow, let q = current, !q.isCard, revealed[q.n] == nil else { return false }
-        return answer(q) != nil
+        guard revealNow, let slot, let q = current, !q.isCard else { return false }
+        if slot.again > 0 { return retried[slot] == nil && retries[slot] != nil }
+        return revealed[q.n] == nil && answer(q) != nil
+    }
+
+    /// Asks question `index` again a few pages on (the end, when there aren't that many).
+    private func askAgain(_ index: Int) {
+        var all = pages
+        let next = (all.filter { $0.index == index }.map(\.again).max() ?? 0) + 1
+        all.insert(Slot(index: index, again: next), at: min(page + Self.againAfter, all.count))
+        slots = all
     }
 
     var body: some View {
@@ -402,9 +423,9 @@ private struct PracticeTaking: View {
             tally
             #if os(iOS)
             TabView(selection: $page) {
-                ForEach(Array(quiz.questions.enumerated()), id: \.element.id) { index, question in
+                ForEach(Array(pages.enumerated()), id: \.element) { index, slot in
                     ScrollView {
-                        pageView(question)
+                        pageView(slot)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
                     }
@@ -416,8 +437,8 @@ private struct PracticeTaking: View {
             #else
             // No swiping between pages on the Mac: the current question, moved on with the buttons.
             ScrollView {
-                if quiz.questions.indices.contains(page) {
-                    pageView(quiz.questions[page])
+                if let slot {
+                    pageView(slot)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                 }
@@ -432,7 +453,7 @@ private struct PracticeTaking: View {
         }
         .pageGlow(Theme.study)
         #if os(iOS)
-        .navigationTitle("\(page + 1) of \(quiz.questions.count)")
+        .navigationTitle("\(page + 1) of \(pages.count)")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Quit") { confirmQuit = true } }
             ToolbarItem(placement: .primaryAction) {
@@ -468,8 +489,14 @@ private struct PracticeTaking: View {
         }
     }
 
-    @ViewBuilder private func pageView(_ question: QuizQuestion) -> some View {
-        if question.isCard {
+    @ViewBuilder private func pageView(_ slot: Slot) -> some View {
+        let question = quiz.questions[slot.index]
+        if slot.again > 0 {
+            QuestionPage(question: question, chosen: retries[slot], checked: retried[slot], revealNow: true,
+                         note: "Again") { letter in
+                retries[slot] = retries[slot] == letter ? nil : letter
+            }
+        } else if question.isCard {
             CardPage(question: question, turned: turned.contains(question.n), mark: answers[question.n]) {
                 withAnimation(.snappy) { _ = turned.insert(question.n) }
             } judge: { verdict in
@@ -488,9 +515,9 @@ private struct PracticeTaking: View {
 
     private var progress: some View {
         HStack(spacing: 3) {
-            ForEach(Array(quiz.questions.enumerated()), id: \.element.id) { index, question in
+            ForEach(Array(pages.enumerated()), id: \.element) { index, slot in
                 Capsule()
-                    .fill(color(question))
+                    .fill(color(slot))
                     .frame(height: index == page ? 6 : 4)
                     .onTapGesture { withAnimation { page = index } }
             }
@@ -502,7 +529,12 @@ private struct PracticeTaking: View {
     }
 
     /// Checked: right in Professor's colour, wrong in orange; answered but not checked, half of it.
-    private func color(_ question: QuizQuestion) -> Color {
+    private func color(_ slot: Slot) -> Color {
+        let question = quiz.questions[slot.index]
+        if slot.again > 0 {
+            if let checked = retried[slot] { return checked.correct == true ? Theme.study : .orange }
+            return retries[slot] != nil ? Theme.study.opacity(0.5) : Theme.chip
+        }
         if let checked = revealed[question.n], !question.isOpen { return checked.correct == true ? Theme.study : .orange }
         if question.isCard, let mark = answers[question.n] { return mark == "right" ? Theme.study : .orange }
         return answered(question) ? Theme.study.opacity(0.5) : Theme.chip
@@ -513,6 +545,7 @@ private struct PracticeTaking: View {
     private var tally: some View {
         let done = quiz.questions.count - blanks
         let marked = quiz.questions.compactMap { q -> Bool? in
+            if q.redo == true { return nil }  // from an earlier round: not this one's score
             if q.isCard { return answers[q.n].map { $0 == "right" } }
             guard !q.isOpen, let checked = revealed[q.n], answers[q.n] != nil else { return nil }
             return checked.correct == true
@@ -520,7 +553,7 @@ private struct PracticeTaking: View {
         let right = marked.filter { $0 }.count, wrong = marked.count - right
         let scoring = quiz.scoring ?? QuizScoring(right: 1, wrong: -0.25)
         // Flashcards are marked by hand with no penalty: a wrong one is 0.
-        let cardsWrong = quiz.questions.filter { $0.isCard && answers[$0.n] == "wrong" }.count
+        let cardsWrong = quiz.questions.filter { $0.isCard && $0.redo != true && answers[$0.n] == "wrong" }.count
         let points = Double(right) * scoring.right + Double(wrong - cardsWrong) * scoring.wrong
         return HStack(spacing: 12) {
             Text("\(done) of \(quiz.questions.count) answered")
@@ -547,7 +580,7 @@ private struct PracticeTaking: View {
             // Like every sheet's close button, but it asks first: the answers would be lost.
             MacGlassButton(symbol: "xmark", help: "Quit (Esc)") { confirmQuit = true }
                 .keyboardShortcut(.cancelAction)
-            Text("\(page + 1) of \(quiz.questions.count)").font(.headline).monospacedDigit()
+            Text("\(page + 1) of \(pages.count)").font(.headline).monospacedDigit()
             Spacer()
             if let deadline {
                 Label { Clock(deadline: deadline) } icon: { Image(systemName: "timer").foregroundStyle(.secondary) }
@@ -618,13 +651,24 @@ private struct PracticeTaking: View {
 
     /// Hands in this one answer: it's final, and comes back with its key (or the course's solution).
     private func checkCurrent() async {
-        guard let question = current else { return }
+        guard let slot, let question = current else { return }
+        if slot.again > 0 {
+            // Marked here, against the key it came back with the first time: the first answer is the one that counts.
+            guard var marked = revealed[question.n] else { return }
+            marked.answer = retries[slot]
+            marked.correct = retries[slot] == marked.key
+            marked.weakPrerequisite = nil
+            withAnimation(.snappy) { retried[slot] = marked }
+            if marked.correct != true { askAgain(slot.index) }
+            return
+        }
         checking = true
         defer { checking = false }
         do {
             let back = try await check(question.n, answer(question))
             withAnimation(.snappy) { revealed[question.n] = back }
             checkError = nil
+            if back.correct == false, !question.isOpen, !question.isCard, back.answer != nil { askAgain(slot.index) }
         } catch {
             checkError = error.localizedDescription
         }
@@ -650,7 +694,7 @@ private struct PracticeTaking: View {
             }
             if revealNow, let back = try? await check(question.n, answer(question)) { revealed[question.n] = back }
         }
-        page = min(defaults.integer(forKey: "previewPage"), quiz.questions.count - 1)
+        page = min(defaults.integer(forKey: "previewPage"), pages.count - 1)
         if defaults.bool(forKey: "previewFinish") { submit() }
         #endif
     }
@@ -722,7 +766,12 @@ struct QuestionHeader: View {
             HStack {
                 Text(question.topic.title).font(.caption.weight(.semibold)).foregroundStyle(Theme.study)
                 Spacer()
-                if let trailing { Text(trailing).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                if let trailing {
+                    Text(trailing).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                } else if question.redo == true {
+                    Label("Missed before", systemImage: "arrow.counterclockwise")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                }
             }
             QuestionSource(source: question.source)
         }
@@ -735,13 +784,15 @@ private struct QuestionPage: View {
     /// Came back from `check`: its key, whether it was right, why.
     let checked: QuizQuestion?
     let revealNow: Bool
+    /// Over the question on the right: "Again" when it's asked again after a wrong answer.
+    var note: String? = nil
     let choose: (String) -> Void
     /// The question whose hint is open (by number: the page is reused from one question to the next).
     @State private var hintOpen: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            QuestionHeader(question: question)
+            QuestionHeader(question: question, trailing: note)
             Text(question.text.markdown).font(.title3.weight(.medium)).lineSpacing(3)
             if let hint = question.hint, !hint.isEmpty {
                 HintFold(hint: hint, open: Binding(get: { hintOpen == question.n },

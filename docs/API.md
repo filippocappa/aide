@@ -1718,7 +1718,11 @@ Mock exam: `{"id": "m_…", "course": 2, "number": 1, "title": "Mock exam 1", "s
 Practice rounds (since 2026-12-01): a mock exam on a few topics only, written when Professor's `write_mock_exam` is
 given `topics` (a few chapters at a time, then a mix of those done so far): `count` multiple-choice questions, each a
 short case with four options (whatever the real exam has) and a `hint`; its `title` is the round's name ("Round 1:
-Incorporation, shares, bonds"). Otherwise a Mock exam like any other.
+Incorporation, shares, bonds"). Otherwise a Mock exam like any other. Started, a round opens with up to 6 questions
+from the course's rounds finished in the last 48 hours whose last answer was wrong and is at least 10 minutes old,
+most missed first, each `"redo": true` (since 2026-12-01): answered and recorded like the rest, left out of the
+round's score, 2 more minutes each on the clock. The app asks a question answered wrong (shown as it goes) again four
+pages on, marked on the device against the key `check` returned, until it's right; only the first answer counts.
 
 In the vault: `Mock exams/Mock exam 1.md` (a copied paper: `Past exams/Mock exam 2026.md`) in the course's folder, linked from the Introduction's Practice list: the
 time, points and scoring, the paper as it would be printed, then `## Answers` (each question's key or model answer,
@@ -1803,7 +1807,8 @@ Quiz: `{"id": "x_…", "kind": "exam" or "chat" (since 2026-10-27), "title": "Pr
 "…"}, "text": "markdown", "options": [{"letter": "A", "text": "…"}]}]}`. Once finished, each question also has
 `"answer": "B" or null, "key": "C", "correct": false, "explanation": "markdown"`. A practice round's question (below,
 Mock exams) also has `"hint": "markdown"` from the start, before it's answered: the passage of the notes it turns on,
-shown folded under the question (since 2026-12-01; absent otherwise). The notes' LaTeX comes as plain
+shown folded under the question (since 2026-12-01; absent otherwise), and `"redo": true` when it's one missed in an
+earlier round, asked again first (absent otherwise). The notes' LaTeX comes as plain
 Unicode in `text`, `options` and `explanation` ($\pi_{t-1}$ as πₜ₋₁).
 
 Since 2026-10-31 a practice exam can mix kinds, in this order: the multiple-choice questions (shuffled), then the

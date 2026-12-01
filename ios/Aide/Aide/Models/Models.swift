@@ -2364,6 +2364,8 @@ struct QuizQuestion: Decodable, Identifiable, Hashable {
     var source: QuizSource?
     /// A practice round's: the passage of the notes it turns on, there from the start, shown folded.
     var hint: String?
+    /// Missed in an earlier practice round and asked again first; not in this one's score.
+    var redo: Bool?
     // Once finished:
     var answer: String?
     var key: String?

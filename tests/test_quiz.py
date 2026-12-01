@@ -655,3 +655,33 @@ def test_round_hints_kept_apart_from_the_answer():
     bare, hints = take_hints(ROUND)
     assert "[!hint]" not in bare and hints == {1: first["hint"]}
     assert mock_questions(put_hints(bare, hints), titles) == [first, second]
+
+
+def test_a_question_missed_in_a_practice_round_comes_back_first_in_the_next(nb):
+    from aide.notebook import mock_questions
+    import aide.quiz as quiz_mod
+    cid = nb.macro["id"]
+    quizzes = QuizStore(nb.notebook)
+
+    def round_(text: str) -> dict:
+        body = (f"**1.** {text} one?\n- A) a\n- B) b\n- C) c\n- D) d\n\n> Topic: [[X]]\n> [!hint]- Hint\n> Look.\n\n"
+                f"> [!success]- Answer\n> **B**. Why.\n\n**2.** {text} two?\n- A) a\n- B) b\n- C) c\n- D) d\n\n"
+                f"> Topic: [[X]]\n> [!hint]- Hint\n> Look.\n\n> [!success]- Answer\n> **C**. Why.")
+        return nb.notebook.add_mock(cid, 4, {"right": 1, "wrong": -0.25, "blank": 0}, mock_questions(body, {}), body)
+
+    first, second, third = round_("Alfa"), round_("Beta"), round_("Gamma")
+    q = quizzes.start_mock(first["public_id"])
+    assert not any(x.get("redo") for x in q["questions"])
+    quizzes.finish(q["public_id"], {"1": "A", "2": "C"})  # 1 wrong
+
+    assert quizzes.start_mock(second["public_id"])["minutes"] == 4  # not 10 minutes yet
+    quiz_mod.REDO_AFTER, after = -1, quiz_mod.REDO_AFTER
+    try:
+        q = quizzes.start_mock(second["public_id"])
+        assert [x["text"] for x in q["questions"]][:1] == ["Alfa one?"] and len(q["questions"]) == 3
+        assert q["minutes"] == 6 and QuizStore.question_json(q, 1, reveal=False)["redo"] is True
+        done = quizzes.finish(q["public_id"], {"1": "B", "2": "B", "3": "C"})  # the redo right now
+        assert {k: quizzes.score(done)[k] for k in ("right", "wrong", "max")} == {"right": 2, "wrong": 0, "max": 2.0}
+        assert quizzes.start_mock(third["public_id"])["questions"][0]["text"] == "Gamma one?"  # it dropped out
+    finally:
+        quiz_mod.REDO_AFTER = after
