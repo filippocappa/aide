@@ -354,6 +354,9 @@ async def test_a_mock_exam_like_the_real_one_taken_and_its_open_answer_marked(nb
     nb.notebook.set_intro(cid, "15 multiple-choice questions, no penalty, and one open question of 15 points",
                           "## The exam\nMultiple choice and one open question.")
     add_pdf(nb.api, data=make_pdf(None, ["Esame 2025: explain the multiplier"]), name="Esame 2025-01", course=cid)
+    async def as_written(topic, body, old="", every=False):  # the options' dealing has its own tests (test_options)
+        return body
+    nb.worker.even_options = as_written
     before = len(nb.client.requests)
     nb.client.responses += [done(MOCK), done('{"1": "A", "2": "A"}')]
     r = nb.api.post(f"/v1/notebook/mocks?course={cid}", headers=AUTH)
