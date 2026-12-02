@@ -23,23 +23,25 @@ Aide is a Python server that runs on a home machine and an app for iPhone and Ma
 | **Secretary** | calendar (iCloud), reminders (Apple Reminders), mail (Gmail), trams and buses (GTT, Turin) |
 | **Professor** | courses, lectures, study files, course notebooks, quizzes and practice exams, focus sessions |
 | **Coach** | Apple Health, sleep and recovery, habits, food, Screen Time locks |
-| **Finance** | money: linked bank accounts (balances, money in, every payment), Apple Pay taps, budget, subscriptions, the orders Aide placed |
+| **Finance** | money: linked bank accounts, Apple Pay taps, budget, subscriptions. **Off since 2026-11-29** (see [Banks](#banks)) |
 
 Anything destructive or outward-facing (sending mail, deleting an event, moving a reminder, placing an order) is
 queued in code and runs only after you tap **Confirm** in the app. The model never runs it directly.
 
-On the phone the app has four tabs, one per area, each opening with a line from its agent:
+On the phone the app has five tabs:
 
 - **Team:** the chats with Aide and the specialists, the briefing, what's waiting for you, and Today (habits and
-  objectives). Settings is behind the gear in the corner.
-- **Study:** Professor's courses, with notebooks, lessons, quizzes and practice exams, and focus sessions that
-  lock the phone and the Mac while you study (see [Focus sessions](#focus-sessions)).
-- **Health:** Coach's Body, Food and Screen. Body has the Strain, Recovery and Sleep scores, last night's numbers
-  against your usual (see [Health scores](#health-scores)) and weight against its goal; Coach works out tonight's
-  bedtime back from a steady wake time and nudges you in the evening. Food has meals from a photo, a description or a
-  barcode. Screen has screen time and its locks and limits.
-- **Money:** Finance's month: what's left of the budget (or this month against last), categories, payments by day,
-  subscriptions, and the accounts with their balances from your bank (see [Banks](#banks)).
+  objectives).
+- **Study:** Professor's courses, with Study now, practice rounds, notebooks, lessons and quizzes, and focus
+  sessions that lock the phone and the Mac while you study (see [Studying](#studying) and
+  [Focus sessions](#focus-sessions)).
+- **Health:** Coach's Body and Food. Body has the Strain, Recovery and Sleep scores, last night's numbers against
+  your usual (see [Health scores](#health-scores)) and weight against its goal; Coach works out tonight's bedtime
+  back from a steady wake time and nudges you in the evening. Food has meals from a photo, a description or a
+  barcode.
+- **Screen:** Usage (screen time by day, week or month) and Rules: the locks, on a schedule or for now, and the
+  daily limits (see [Screen Time](#screen-time)).
+- **Settings.**
 
 The briefings (the wake-up one, evening, week, month) bring the day's calendar, reminders, mail, sleep and the
 weather where you are; Secretary drafts replies to mail that asks something of you, sent only from the app.
@@ -50,7 +52,7 @@ agent at work, a focus session's round, the time to bedtime).
 
 Study is planned for you. From each course's next exam, the free days before it and what you already know, the **exam
 plan** works out the hours still needed and the study week (no model call; the hours are a ceiling, not a target). At
-21:00 Secretary asks what else tomorrow holds, in its Tomorrow chat, in the same notification as the evening digest,
+21:00 Aide asks what else tomorrow holds, in its Tomorrow chat and its own notification beside the evening digest's,
 and proposes the day as one card: what you said first, then the study blocks in whole quarter hours around it,
 lunch and dinner left free. Nothing is in the calendar until you tap Add; with no answer in 90 minutes it proposes the
 study around the calendar alone. A study session you move earlier is announced at its new time.
@@ -60,10 +62,10 @@ drift off the Work list during a study or `#focus` event. The phone and the Mac 
 you're there; the server keeps what was shown and the answers, and Coach mentions them kindly in the evening digest.
 Bedtime's own lock is never touched by them.
 
-The **Mac app** is the same app in a window. It has the sections in a sidebar, the day at a glance under them, and
-Pebble in the menu bar for a quick look. Hold **fn ⌥** anywhere for [Peek](#peek-on-the-mac), Aide's board over
+The **Mac app** is the same app in a window. It has the sections in a sidebar, and Pebble in the menu bar for a quick
+look (the day at a glance, the week, what's waiting). Hold **fn ⌥** anywhere for [Peek](#peek-on-the-mac), Aide's board over
 whatever is on screen. It also has its own screen time: the Mac counts its apps and websites and enforces the phone's
-locks itself. That part runs in a small helper, **Aide Guard**, which launchd starts at login and restarts if it stops,
+locks itself, websites included, through Aide's browser extension (see [Screen Time](#screen-time)). That part runs in a small helper, **Aide Guard**, which launchd starts at login and restarts if it stops,
 so a quit Aide doesn't leave Bedtime unenforced.
 
 Chats are kept on the device, so you can read them, and write in them, offline: what you write waits and is sent when
@@ -76,7 +78,7 @@ The API is in [docs/API.md](docs/API.md), the contract between the server and th
 
 ## Screenshots
 
-**iPhone:** Study, a course, Health (Body, Food, Screen) and Money.
+**iPhone:** Study, a course, Health (Body, Food) and Screen.
 
 <p align="center">
   <img src="brand/screenshots/iphone/study.webp" width="32%" alt="Study: Professor's line, what's up next, the courses">
@@ -86,10 +88,9 @@ The API is in [docs/API.md](docs/API.md), the contract between the server and th
 <p align="center">
   <img src="brand/screenshots/iphone/food.webp" width="32%" alt="Health, Food: the week, the day's score, macros, Log a meal">
   <img src="brand/screenshots/iphone/screen.webp" width="32%" alt="Health, Screen: time a day, focus, the apps">
-  <img src="brand/screenshots/iphone/money.webp" width="32%" alt="Money: Finance's placeholder">
 </p>
 
-**Mac:** Study, Health, Food and Screen, with the sidebar and the day at a glance.
+**Mac:** Study, Health, Food and Screen, with the sidebar.
 
 <p align="center">
   <img src="brand/screenshots/mac/study.webp" width="49%" alt="Mac, Study">
@@ -328,6 +329,32 @@ these are guesses. Check `/usage` in Claude Code on the server for the real pict
 The plan is shared with your own Claude use: a notebook written while you code in Claude Code takes from the
 same window.
 
+## Studying
+
+The Study tab opens on what to do now, built from each course's next exam and the exam plan (no model call):
+
+- **Study now** is one ~25-minute round for the nearest exam: what's due for review, then the next item of that
+  course's **study plan** (a topic to learn, practice, a mock, a review, one a day up to the exam; Professor lays it
+  out or changes it when you ask). Late items stay in order, and what you finish ticks itself.
+- **Practice rounds** are the main way in: a few chapters at a time, then a mix of those so far. Most questions are
+  a short case, the rest a precise rule (a threshold, a deadline), each with four options and a folded hint (the
+  passage of the notes it turns on). Each answer shows at once, right or wrong and why; a missed question comes back
+  a few pages on until it's right, and first in the next round. A round left halfway goes on from any device, and
+  **Mistakes** lists the questions missed most. EN | IT switches a round's language.
+- **Offline:** each course's rounds come down with their keys whenever the app comes forward, so with Aide
+  unreachable a round is taken and scored on the device, and sent when Aide answers again.
+- **Lessons** go a topic at a time: steps you move through with ← →, each ending with two multiple-choice checks
+  explained for a wrong pick, then *explain it back*. A lesson is read aloud by ElevenLabs a step at a time, or
+  whole as one MP3 the app keeps for offline and plays in the background (Italian in its own voice); a voice round
+  asks the checks out loud and marks the spoken answer. Without an ElevenLabs key the device's voice reads.
+- **Spaced repetition** (FSRS) over every question and flashcard picks what's due; in the three weeks before an exam
+  items come due sooner.
+- **Ask Professor** about a passage, a lesson's step or text selected in a PDF, with the course file open beside him.
+
+ElevenLabs, optional: `ELEVENLABS_API_KEY` in `.env` (`ELEVENLABS_MODEL`, default Flash v2.5; `ELEVENLABS_VOICE_EN`
+and `ELEVENLABS_VOICE_IT` to change the voices). Each step is made once per language and voice and kept in
+`data/speech/`; `uv run python -m aide.speech credits` says what's left this month.
+
 ## Focus sessions
 
 A focus session is study in rounds with breaks between them: 25/5 × 4, 50/10 × 2, or your own (rounds of 15–120 min,
@@ -335,11 +362,10 @@ up to 8). Start one with **Focus** on a course or topic page, from a review sess
 ("focus on chapter 3 for an hour").
 
 - **Rounds lock.** Each round is a strict Screen Time lock over everything except what you study with. On the phone
-  that's the apps picked in Settings → Screen Time → During focus (pick Aide, so the Study page stays open). On the
+  that's the apps picked in Screen → Rules → During focus (pick Aide, so the Study page stays open). On the
   Mac, Aide closes every app you switch to except its focus apps (Notes, Preview, Obsidian… in Settings → This Mac →
   Screen Time). Breaks unlock both.
-- **Ending early** a strict round takes an emergency pass (3 a month), else a reason that Professor and Coach see.
-  A break ends freely.
+- **A round holds to its end**: it's strict, so the app has no way to end it early. A break ends freely.
 - **On the Lock Screen and in the Dynamic Island**, a Live Activity shows the round or break, the time left and the
   topic, with a sound at each switch.
 - **At the end**, Professor posts the session in the course chat (rounds, minutes, why it ended early if it did), and
@@ -347,6 +373,24 @@ up to 8). Start one with **Focus** on a course or topic page, from a review sess
   went.
 - **It counts.** Minutes per course go into Professor's study progress and plans, the `focus` objectives measure, and
   what Coach sees of your day.
+
+## Screen Time
+
+Locks and daily limits are set on either device and kept on the server, so the phone and the Mac hold the same ones.
+A lock is a window on the week (painted on a grid: "Mornings", weekdays 09:00–12:00) or one for now or until a day and
+time, over a list of apps and sites. A list can close what's on it, or keep open only what's on it. A lock can be
+**strict** (no ending it early in the app), take a **way out** (typing a long random text, a restart first, a
+friend's password, or set hours), allow **breaks** (minutes of free time, or breaks of a set length that ask why), and
+warn before it starts.
+
+- **The phone** uses Apple's Screen Time (Family Controls): shields over the picked apps, the usage report, and
+  nudges as notifications.
+- **The Mac** enforces them itself, in **Aide Guard**: it quits a covered app as it comes forward (Pebble pops up
+  asleep over its Dock icon), counts the Mac's own apps and websites, and holds limits until midnight. Websites,
+  parts of them (`youtube.com/shorts`, a channel) and exceptions go through **Aide's browser extension** for Safari
+  and the Chromium browsers (Chrome, Arc, Brave), which stops a held page before it loads. While a lock holds
+  websites, a browser without the extension is closed. Locks → Browsers on the Mac shows each browser and how to
+  turn it on.
 
 ## Peek on the Mac
 
@@ -358,10 +402,11 @@ This Mac has the button, and switches Peek off).
 - **Ask.** Typing goes to the ask box, and the reply is written under it on the board: the step it's on, the team's
   talk, the words and the chat's cards, with Confirm for anything that needs your OK. Continue in Aide opens the chat.
 - **Hand off.** Right-click a tile to open its section in Aide or ask its agent about it (Secretary for the week,
-  Coach for the body and food, Professor for study, Finance for money).
+  Coach for the body and food, Professor for study).
 - **Make it yours.** Arrange (in the corner) lets you drag tiles to move them, drag their ↔ to span up to four
   columns, and remove or add them: the week, the glance, the team, what's waiting, Body's three rings, habits (ticked
-  there), food today, today's study plan, money, weather, bedtime, trams near you, and web pages.
+  there), food today, today's study plan, weather, bedtime, trams near you, and web pages (and money, while Finance
+  is on).
 - **Web pages** stay live in their tile (log in once, follow links) and are read again every 5 min, 15 min, an hour,
   or only by hand. Their menu opens the page in Safari.
 
@@ -407,7 +452,7 @@ src/aide/
   lockwatch.py           a Screen Time lock's Live Activity while it holds
   plans.py               events an agent proposes together, added on a tap
   videos.py              YouTube videos: captions or Whisper, the brief, the frames
-  finance.py, banks.py   payments, categories, budget, subscriptions; bank accounts through Enable Banking
+  finance.py, banks.py   payments, categories, budget, subscriptions; bank accounts through Enable Banking (off)
   usage.py               what every model call and paid API call cost
   shapes.py              JSON shapes the API and the digest both send
   activity.py            the feed of what the agents did
@@ -417,6 +462,9 @@ src/aide/
   consent.py             a spoken yes or no to queued actions, decided in code
   livecall.py            live voice calls; localvoice.py, voicemodels.py, gptlive.py, voicequiz.py: the voice behind them
   srs.py, examplan.py    spaced repetition (FSRS); the exam plan: the hours each exam still needs, against the free days
+  studynow.py            Study now: one ~25-min round for the nearest exam; studyplans.py: a course's plan for its exam
+  speech.py, aloud.py    lessons read aloud (ElevenLabs), a step or the whole lesson; text written as it's said
+  options.py             multiple choices that don't give the answer away (python -m aide.options "<course>")
   dayplan.py             tomorrow's plan, asked the evening before and proposed as one card
   nudges.py              what the devices need for their nudges (bedtime, off task) and what they showed
   pageedits.py           what you write into Aide's pages in Obsidian, tidied and its questions answered
@@ -713,6 +761,10 @@ often and old yt-dlp versions stop working: when videos start failing to load, u
 
 ## Banks
 
+**Off since 2026-11-29**, with Finance: `OFF_AGENTS` in `src/aide/agents.py` takes it off the team, the bank reads
+stop and the phone has no Money tab. The code stays; take Finance out of `OFF_AGENTS` (and put the tab back in
+`AideApp.swift`) to bring it back. What follows is how it works when on.
+
 Finance reads your bank accounts through [Enable Banking](https://enablebanking.com), a licensed PSD2
 account-information provider: balances, money in, transfers and direct debits, every transaction sorted into the
 month. It's read-only; nothing can move money. You log in on your bank's own page (Money → Banks → Link a bank), and
@@ -844,6 +896,8 @@ back with it.
 - Live calls can be turned off for every device in Settings → Voice; the voice models are then let go and nothing loads
   at the next start (`AIDE_LIVE=off` does it from `.env`). While another project claims the machine with `host-claim`,
   Aide takes no new calls and holds Whisper.
+- Professor's typed chat turns run on the Claude plan with Sonnet whenever the notes do (Settings → Claude plan);
+  voice turns and the other agents stay on OpenRouter.
 - Each turn is saved to SQLite only after it completes. A crash mid-turn loses that turn but never corrupts history.
 - Every tool call is written to `audit_log`.
 
@@ -871,6 +925,7 @@ back with it.
 - **Models:**
   - Claude (Anthropic), through [OpenRouter](https://openrouter.ai) or the Claude plan in Claude Code.
   - Gemini for voice and meal photos.
+  - [ElevenLabs](https://elevenlabs.io) reads lessons aloud.
   - [Whisper](https://github.com/openai/whisper) (through
     [faster-whisper](https://github.com/SYSTRAN/faster-whisper)) and NVIDIA's
     [Parakeet](https://github.com/NVIDIA/NeMo) for lectures.
