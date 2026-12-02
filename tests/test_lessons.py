@@ -465,10 +465,12 @@ def test_a_translation_out_of_step_is_asked_again(ls):
     async def translate(system, content, max_tokens, fast, live):
         seen.append(content[0]["text"])
         blocks = [part.partition("\n") for part in content[0]["text"].split("@@ ")[1:]]
-        keys, texts = [k for k, _, _ in blocks], [f"IT {t.strip()}" for _, _, t in blocks]
-        if len(seen) == 1:  # the first text's second paragraph as a block of its own, the rest a block late
-            texts = [texts[0].split("\n\n")[0], "IT Second part."] + texts[1:-1]
-        return "\n\n".join(f"@@ {k}\n{t}" for k, t in zip(keys, texts))
+        out = []
+        for k, _, t in blocks:  # the first time, the explanation's second paragraph as a block of its own
+            first, _, rest = t.strip().partition("\n\n")
+            out.append(f"@@ {k}\nIT {first}" + (f"\n\n@@ 7\nIT {rest}" if rest and len(seen) == 1 else
+                                                (f"\n\nIT {rest}" if rest else "")))
+        return "\n\n".join(out)
 
     ls.store.ask = translate
     got = ls.api.post(f"/v1/quizzes/{quiz['id']}/translate", json={"lang": "it"}, headers=AUTH).json()
