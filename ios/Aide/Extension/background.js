@@ -121,6 +121,8 @@
     try { return await api.extension.isAllowedIncognitoAccess(); } catch { return undefined; }
   }
 
+  let refreshed = 0; // when a page last asked for a beat
+
   async function message(type, extra = {}) {
     const body = { type, version: VERSION, incognito: await incognito(), ...(front === null ? {} : { front }), ...extra };
     if (SAFARI) {
@@ -318,7 +320,10 @@
       return false;
     }
     if (m && m.type === "close" && sender.tab && sender.tab.id != null) api.tabs.remove(sender.tab.id).catch(() => {});
-    if (m && m.type === "refresh") message("beat");
+    if (m && m.type === "refresh" && Date.now() - refreshed > 15000) { // a page in view: at most a beat each 15 s
+      refreshed = Date.now();
+      message("beat");
+    }
     return false;
   });
 

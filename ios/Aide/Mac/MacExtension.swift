@@ -106,6 +106,7 @@ enum MacExtension {
     }
 
     static func state(of app: NSRunningApplication, beats: [String: ExtensionFiles.Beat], now: Date = Date()) -> State {
+        watchWakes()
         guard let id = app.bundleIdentifier else { return .fine }
         if others.contains(id) { return .cantHave }
         guard takesExtension(id) else { return .fine }
@@ -114,12 +115,20 @@ enum MacExtension {
             // A browser just opened: its extension starts with it (Safari's takes longer).
             return now.timeIntervalSince(launched) < (id == safari ? 40 : 25) ? .starting : .missing
         }
-        // Chromium's host beats every 10 s while the extension runs; Safari's side wakes at least every minute.
-        let age = now.timeIntervalSince1970 - beat.at
+        // Chromium's host beats every 10 s while the extension runs; Safari's side wakes at least every minute. A
+        // Mac asleep stopped them all: counted from when it woke, or every beat looked minutes old on waking.
+        let age = now.timeIntervalSince1970 - max(beat.at, woke.timeIntervalSince1970)
         if age > (id == safari ? 150 : 45) { return .missing }
         if id != safari, let pid = beat.pid, pid != app.processIdentifier { return .missing }
         return beat.incognito == false ? .noPrivate : .fine
     }
+
+    /// When this Mac last woke from sleep (or this process started): beats aren't missed before it.
+    nonisolated(unsafe) static var woke = Date()
+    private static let wakeWatch = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in woke = Date() }
+    /// Starts watching for wakes (once; the check itself starts it too).
+    static func watchWakes() { _ = wakeWatch }
 
     /// The first hour after this Mac first had the extension: time to turn it on before browsers without it close.
     static var settingUp: Bool {

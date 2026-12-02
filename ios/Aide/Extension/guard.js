@@ -130,5 +130,13 @@
   });
   api.storage.onChanged.addListener((changes) => { if (changes.rules && ours) look(); });
   setInterval(() => { if (ours) look(); }, 15000);
+  // While a page is in view Aide hears the extension is here: Safari's alarms alone lapsed for minutes (a page read
+  // a while, the Mac just awake), and Aide took the extension for off ("Safari closes in a minute").
+  function stillHere() {
+    if (document.visibilityState !== "visible") return;
+    try { Promise.resolve(api.runtime.sendMessage({ type: "refresh" })).catch(() => {}); } catch {}
+  }
+  setInterval(stillHere, 30000);
+  document.addEventListener("visibilitychange", stillHere);
   look();
 })();
