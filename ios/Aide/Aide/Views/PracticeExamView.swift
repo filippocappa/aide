@@ -8,7 +8,13 @@ import SwiftUI
 struct PracticeExamView: View {
     let course: Int
     var courseName: String?
-    var mock: MockExam?
+    /// The mock or practice round it was opened on.
+    private let opened: MockExam?
+    /// The round after it, once the results' Next round was tapped: the cover carries on with that one.
+    @State private var chosen: MockExam?
+    /// The course's next round not done yet, offered under a round's results.
+    @State private var nextRound: MockExam?
+    private var mock: MockExam? { chosen ?? opened }
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.coverClose) private var coverClose
@@ -37,6 +43,12 @@ struct PracticeExamView: View {
     /// Handed in on this device: it goes to Aide when Aide answers.
     @State private var handedHere = false
 
+    init(course: Int, courseName: String? = nil, mock: MockExam? = nil) {
+        self.course = course
+        self.courseName = courseName
+        self.opened = mock
+    }
+
     /// Out of the exam: on the Mac it's a card in Aide's window, which `dismiss` doesn't close (`coverClose`).
     private func close() {
         if let coverClose { coverClose() } else { dismiss() }
@@ -52,10 +64,12 @@ struct PracticeExamView: View {
         NavigationStack {
             Group {
                 if let result {
-                    PracticeResults(quiz: result, translation: shownTranslation, again: mock == nil ? { again() } : nil)
+                    PracticeResults(quiz: result, translation: shownTranslation, again: mock == nil ? { again() } : nil,
+                                    next: nextRound, goNext: { Task { await goNext() } })
                         .safeAreaInset(edge: .top) { if handedHere { offlineNote(handed: true) } }
                         .toolbar { if coverClose == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { close() } } } }
                         .task(id: result.id) { await followMarking() }
+                        .task(id: result.id) { await findNextRound() }
                 } else if let quiz {
                     PracticeTaking(quiz: quiz, revealNow: revealsEach(quiz), error: error,
                                    translation: shownTranslation,
@@ -303,6 +317,34 @@ struct PracticeExamView: View {
             bank = nil
         }
         Task { await load() }
+    }
+
+    /// After a practice round, the course's next one: a round already started, else the first not taken (as the
+    /// Study page's rounds card picks it), never the one just done. As they last came down when Aide can't be reached.
+    private func findNextRound() async {
+        guard let current = mock, current.round == true else { return }
+        let all = (try? await env.api.mocks(course: course))
+            ?? env.api.cached("mocks-\(course)", as: MockExamList.self)?.0.mocks ?? []
+        let rounds = all.filter { $0.round == true && $0.id != current.id && $0.id != opened?.id }
+        withAnimation { nextRound = rounds.first { $0.going != nil } ?? rounds.first { ($0.taken ?? 0) == 0 } }
+    }
+
+    /// Straight into the next round, in the same card: no going back to the Study page between rounds.
+    private func goNext() async {
+        guard let next = nextRound else { return }
+        withAnimation {
+            chosen = next
+            nextRound = nil
+            result = nil
+            quiz = nil
+            italian = nil
+            keys = [:]
+            onDevice = false
+            localSeconds = [:]
+            handedHere = false
+            error = nil
+        }
+        await start()
     }
 
     /// Open answers are marked in the background: the result is fetched again until they are.
@@ -1316,6 +1358,9 @@ private struct PracticeResults: View {
     var fromChat = false
     /// Another practice exam, back on the setup page.
     var again: (() -> Void)?
+    /// After a practice round, the course's next one, and going straight into it.
+    var next: MockExam? = nil
+    var goNext: (() -> Void)? = nil
     @State private var onlyMissed = true
 
     private var questions: [QuizQuestion] { quiz.questions.map { translation?.apply($0) ?? $0 } }
@@ -1387,6 +1432,21 @@ private struct PracticeResults: View {
                         .font(.body.weight(.semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 48)
                         .background(Theme.study, in: Capsule())
+                }
+                .buttonStyle(CardPress())
+                .padding(.top, 4)
+            }
+            if let next, let goNext, score.grading != true {
+                Button(action: goNext) {
+                    VStack(spacing: 2) {
+                        Label("Next round", systemImage: "arrow.right")
+                            .font(.body.weight(.semibold))
+                        Text(next.title).font(.caption).lineLimit(1).opacity(0.85)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity).frame(height: 56)
+                    .background(Theme.study, in: Capsule())
                 }
                 .buttonStyle(CardPress())
                 .padding(.top, 4)
