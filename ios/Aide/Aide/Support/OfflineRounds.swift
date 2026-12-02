@@ -88,6 +88,7 @@ final class OfflineRounds: ObservableObject {
         quiz.finishedAt = nil
         quiz.score = nil
         quiz.checked = []
+        quiz.it?.id = quiz.id
         quiz.questions = round.questions.map { q in
             var bare = q
             bare.key = nil

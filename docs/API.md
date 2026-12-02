@@ -1733,6 +1733,9 @@ and no model. `GET /v1/quizzes/offline?course=2` gives `{"course": 2, "rounds": 
 course (not a mock like the real one) as a Quiz with `"id": null`, laid out as `POST /v1/quizzes` would start it now
 (the redos in front, `minutes` with their 2 each), and every question's `key`, `explanation` and `qkey` there from the
 start (`answer` and `correct` absent): the app keeps it, hides the keys and checks each answer against them itself.
+Each also has `it`, its Italian as `POST /v1/quizzes/{id}/translate` gives it (`id` null too), with what's been
+translated so far: each call also starts translating, in the background, the course's rounds not yet in Italian, so
+the next download has them.
 Handed in on the device, it's sent when the server answers again with `POST /v1/quizzes/offline`: `{"client_id":
 "o_…" (the device's own id for this attempt, 8–80 characters), "course": 2, "mock": "m_…", "questions": ["qkey", …]
 (in the order asked), "answers": {"1": "B", "2": null} (by that order's numbers; left out or null is blank),
@@ -1802,7 +1805,7 @@ score is a `quiz` card on that message (Chat, attachments) and the push says it 
 |---|---|---|
 | `GET /v1/quizzes?course=2` | | Bank. `404` no such course. |
 | `POST /v1/quizzes` | `{"course": 2, "count": 30, "cards": 5, "exercises": 2, "minutes": 45, "topics": ["t_…"]}`; `count` the multiple-choice questions, 0–60 (default 30, fewer when the bank is smaller), `cards` flashcards and `exercises` the course's own exercises (since 2026-10-31, default 0; 60 in all at most), `minutes` null (default) for untimed, `topics` null for all. Or `{"course": 2, "mock": "m_…"}` (since 2026-10-29): that mock exam, its time and scoring | `201`, Quiz without keys. `409` the notebook has no questions. `404` the mock isn't the course's. |
-| `GET /v1/quizzes/offline?course=2` | | Since 2026-12-02: `{"course": 2, "rounds": [Quiz]}`, the practice rounds with their keys, for the app to take offline (Practice rounds offline, above). `404` no such course. |
+| `GET /v1/quizzes/offline?course=2` | | Since 2026-12-02: `{"course": 2, "rounds": [Quiz]}`, the practice rounds with their keys and their Italian (`it`), for the app to take offline (Practice rounds offline, above). `404` no such course. |
 | `POST /v1/quizzes/offline` | a round taken offline (above) | `201` Quiz, finished; `200` the same `client_id` again. `409`, `404`, `422`. |
 | `GET /v1/quizzes/{id}` | | Quiz (with keys once finished). `404`. |
 | `POST /v1/quizzes/{id}/check` | `{"n": 3, "answer": "B"}` (since 2026-10-31): one question answered while taking it, as in `finish` (a flashcard's `"right"` or `"wrong"`, or since 2026-11-07 how well it was known: `"again"`, `"hard"`, `"good"`, `"easy"`, kept as wrong or right; an open one's `{"text", "photos"}`, null blank). Optional `"seconds": 34.5` (since 2026-11-07): how long the answer took, for a multiple-choice one's grade (not in a mock or practice round: a long case isn't a shaky answer) and, since 2026-12-02, kept for the estimates (the first answer's; over 10 minutes is dropped). The answer is final: `finish` keeps it over what it's sent | That Question with its key, as once finished (an open one with `model_answer` and `rubric`, `awarded` and `correct` null until marked). `409` checked already or finished; `404` no such question, or a chat quiz. Since 2026-11-11 (#66), a wrong answer may carry `"weak_prerequisite": {"id": "t_…", "title": "…", "retention": 0.42}`: a topic its topic builds on that's retained below 0.6 (0: never practised), the weakest; absent otherwise. |

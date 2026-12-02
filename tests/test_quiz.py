@@ -766,6 +766,13 @@ def test_a_practice_round_taken_offline_and_sent_in_later(nb):
     assert beta["questions"][0]["redo"] is True and beta["minutes"] == 6
     assert all(x["key"] == "B" and x["explanation"] and x["hint"] and x["qkey"] for x in beta["questions"])
     assert "answer" not in beta["questions"][1] and beta["id"] is None
+    assert beta["it"]["lang"] == "it" and beta["it"]["questions"][1] == {"n": 2, "options": []}  # nothing kept yet
+    from aide.lessons import _hash
+    quizzes.conn.execute("INSERT INTO translations (hash, lang, text, created_at) VALUES (?, 'it', 'Beta 1 in italiano?', '')",
+                         (_hash("Beta 1?"),))
+    again = nb.api.get(f"/v1/quizzes/offline?course={cid}", headers=AUTH).json()["rounds"][1]
+    assert again["it"]["questions"][0]["text"] == "Beta 1 in italiano?"  # no redo in front this time
+    assert len(quizzes.round_texts(cid)) == 2 and "Beta 1?" in quizzes.round_texts(cid)[1]
 
     sent = {"client_id": "o_7f3a9c2e1b", "course": cid, "mock": second["public_id"],
             "questions": [x["qkey"] for x in beta["questions"]], "answers": {"1": "B", "2": "B", "3": "C"},

@@ -281,7 +281,9 @@ struct PracticeExamView: View {
                         throw APIError.transport(why)
                     }
                     withAnimation { onDevice = true }
-                    quiz = OfflineRounds.taking(round)
+                    let taking = OfflineRounds.taking(round)
+                    italian = taking.it // EN | IT from the Italian that came down with it
+                    quiz = taking
                 }
             } else {
                 quiz = try await env.api.startQuiz(course: course, count: count, cards: cards, exercises: exercises,

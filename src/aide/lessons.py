@@ -781,6 +781,16 @@ class LessonStore:
         log.info("lesson %s translated into %s: %d of %d parts", lesson["public_id"], lang, len(got),
                  sum(len(c) for c in calls))
 
+    def kept_texts(self, texts: list[str], lang: str) -> dict[str, str]:
+        """The texts already translated into `lang`, {text: translation}: no model call."""
+        got: dict[str, str] = {}
+        for t in dict.fromkeys(t for t in texts if t and t.strip()):
+            row = self.conn.execute("SELECT text FROM translations WHERE hash = ? AND lang = ?",
+                                    (_hash(t), lang)).fetchone()
+            if row:
+                got[t] = row[0]
+        return got
+
     async def translate_texts(self, texts: list[str], lang: str) -> dict[str, str]:
         """Each text in `lang`, {text: translation}, kept: a text translated before (a missed question asked again
         in the next round) costs no call. The rest by the fast model, `TEXTS_A_CALL` a call side by side, what
@@ -788,12 +798,7 @@ class LessonStore:
         if lang not in LANGS:
             raise ValueError(f"lang is one of {', '.join(LANGS)}")
         wanted = list(dict.fromkeys(t for t in texts if t and t.strip()))
-        got: dict[str, str] = {}
-        for t in wanted:
-            row = self.conn.execute("SELECT text FROM translations WHERE hash = ? AND lang = ?",
-                                    (_hash(t), lang)).fetchone()
-            if row:
-                got[t] = row[0]
+        got = self.kept_texts(wanted, lang)
         missing = [(str(i), t) for i, t in enumerate(t for t in wanted if t not in got)]
         if not missing:
             return got

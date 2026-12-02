@@ -428,10 +428,11 @@ class QuizStore:
 
     # -- practice rounds offline ---------------------------------------------------------
 
-    def offline_rounds(self, course_id: int) -> list[dict]:
+    def offline_rounds(self, course_id: int, kept=None) -> list[dict]:
         """The course's practice rounds as the app takes them on its own while the server can't be reached: each
         as a Quiz (no id of the server's) with every question's key, explanation and `qkey`, the redos it would open
-        with now in front. Kept on the device; sent back with `finish_offline`."""
+        with now in front. Kept on the device; sent back with `finish_offline`. `kept`, texts → {text: Italian} of
+        those already translated (no model call): each round's `it`, as `POST /v1/quizzes/{id}/translate` gives it."""
         out = []
         for m in self.notebook.mocks(course_id):
             if not any(q.get("hint") for q in m["questions"]):
@@ -446,10 +447,17 @@ class QuizStore:
                 if q.get("options"):
                     item |= {"key": plain_math(q["key"]), "explanation": plain_math(q.get("explanation") or "")}
                 items.append(item)
+            it = translation_json(quiz, kept(translatable(quiz)), "it") if kept else None
             out.append({"id": None, "kind": "mock", "deck": None, "title": mock_title(m), "course": course_id,
                         "minutes": minutes, "mock": m["public_id"], "scoring": m["scoring"], "count": len(items),
-                        "started_at": None, "finished_at": None, "score": None, "questions": items, "checked": []})
+                        "started_at": None, "finished_at": None, "score": None, "questions": items, "checked": [],
+                        "it": it})
         return out
+
+    def round_texts(self, course_id: int) -> list[list[str]]:
+        """Each practice round's texts a translation covers, its redos left out (they're an earlier round's)."""
+        return [translatable({"questions": self._paper(m)}) for m in self.notebook.mocks(course_id)
+                if any(q.get("hint") for q in m["questions"])]
 
     def by_client(self, client_id: str) -> dict | None:
         row = self.conn.execute("SELECT public_id FROM quizzes WHERE client_id = ?", (client_id,)).fetchone()

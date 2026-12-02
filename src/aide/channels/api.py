@@ -2843,11 +2843,28 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         """What the course's practice rounds show: by topic, and the questions missed most."""
         return quizzes.misses(course_or_404(course))
 
+    translating_rounds: dict[int, asyncio.Task] = {}
+
+    async def translate_rounds(cid: int) -> None:
+        """The course's practice rounds into Italian, a round at a time, what isn't kept yet: so EN | IT is at once,
+        and the next download takes it offline too."""
+        for texts in quizzes.round_texts(cid):
+            if len(lessons.kept_texts(texts, "it")) < len(set(t for t in texts if t and t.strip())):
+                try:
+                    await lessons.translate_texts(texts, "it")
+                except Exception as e:
+                    log.warning("a practice round's Italian failed: %s", e)
+                    return
+
     @app.get("/v1/quizzes/offline", dependencies=[Depends(auth)])
     async def quiz_offline(course: int):
-        """The course's practice rounds with their keys, for the app to take one on its own while the server is down."""
+        """The course's practice rounds with their keys and the Italian kept so far, for the app to take one on its
+        own while the server is down; what isn't in Italian yet is translated in the background for the next time."""
         cid = course_or_404(course)
-        return {"course": cid, "rounds": quizzes.offline_rounds(cid)}
+        rounds = quizzes.offline_rounds(cid, kept=lambda texts: lessons.kept_texts(texts, "it"))
+        if rounds and ((t := translating_rounds.get(cid)) is None or t.done()):
+            translating_rounds[cid] = asyncio.create_task(translate_rounds(cid))
+        return {"course": cid, "rounds": rounds}
 
     @app.post("/v1/quizzes/offline", dependencies=[Depends(auth)])
     async def quiz_offline_done(body: QuizOffline):

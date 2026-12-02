@@ -2330,6 +2330,8 @@ struct Quiz: Decodable, Identifiable, Hashable {
     var questions: [QuizQuestion] = []
     /// The questions answered one at a time while taking it (`check`): they came back with their key.
     var checked: [Int] = []
+    /// An offline round's Italian as it came down (the texts translated so far), for EN | IT with no server.
+    var it: QuizTranslation?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -2346,9 +2348,10 @@ struct Quiz: Decodable, Identifiable, Hashable {
         score = try c.decodeIfPresent(QuizScore.self, forKey: .score)
         questions = try c.decodeIfPresent([QuizQuestion].self, forKey: .questions) ?? []
         checked = try c.decodeIfPresent([Int].self, forKey: .checked) ?? []
+        it = try? c.decodeIfPresent(QuizTranslation.self, forKey: .it)
     }
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, mock, scoring, course, minutes, count, startedAt, finishedAt, score, questions, checked
+        case id, kind, title, mock, scoring, course, minutes, count, startedAt, finishedAt, score, questions, checked, it
     }
 }
 
@@ -2403,7 +2406,8 @@ struct QuizOption: Decodable, Hashable { let letter: String; let text: String }
 /// A quiz's questions in another language (Italian), translated once on the server and kept: laid over the
 /// questions shown, by number (an option by its letter). A text that didn't come back stays as written.
 struct QuizTranslation: Decodable, Hashable {
-    let id: String
+    /// The quiz's; empty in an offline round's until it's taken (`OfflineRounds.taking`).
+    var id: String
     let lang: String
     let questions: [Question]
 
