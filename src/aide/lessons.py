@@ -799,7 +799,12 @@ class LessonStore:
             raise ValueError(f"lang is one of {', '.join(LANGS)}")
         wanted = list(dict.fromkeys(t for t in texts if t and t.strip()))
         got = self.kept_texts(wanted, lang)
-        missing = [(str(i), t) for i, t in enumerate(t for t in wanted if t not in got)]
+        # Each block's id is random, never a count: a model that splits a block and numbers on shifts every
+        # translation after it onto the next text (2026-12-02: an option shown as "Il corso", the topic's title).
+        ids = set()
+        while len(ids) < len(wanted):
+            ids.add(secrets.token_hex(3))
+        missing = list(zip(ids, (t for t in wanted if t not in got)))
         if not missing:
             return got
         system = TEXTS_PROMPT.format(language=LANGS[lang])
@@ -807,7 +812,8 @@ class LessonStore:
         async def one(blocks: list[tuple[str, str]]) -> dict[str, str]:
             text = "\n\n".join(f"@@ {k}\n{v}" for k, v in blocks)
             with usage.labels(purpose="quiz translate"):
-                return _unblocks(await self.ask(system, [{"type": "text", "text": text}], TRANSLATE_TOKENS, True, True))
+                answer = await self.ask(system, [{"type": "text", "text": text}], TRANSLATE_TOKENS, True, True)
+            return _matched(dict(blocks), answer)
 
         back: dict[str, str] = {}
         todo = missing
@@ -819,7 +825,7 @@ class LessonStore:
                 else:
                     log.warning("a part of a quiz translation failed: %r", part)
             todo = [(k, v) for k, v in missing if k not in back]
-            if not todo or len(todo) == len(missing):  # all back, or nothing came: no second try
+            if not todo:  # else what didn't come back (a call out of step, cut short or failed) once more
                 break
         if not back:
             raise RuntimeError("the translation came back unreadable")
@@ -957,6 +963,23 @@ def _unblocks(text: str) -> dict[str, str]:
         elif key:
             lines.append(line)
     return out
+
+
+def _matched(sent: dict[str, str], answer: str) -> dict[str, str]:
+    """A translation call's blocks back, {id: text}, trusted only as a whole: an id not sent or given twice means
+    the blocks slipped against their ids, so the call raises (and is asked again); a block far shorter or longer
+    than its text is left out (shown as written)."""
+    heads = [m.group(1) for line in answer.splitlines() if (m := _BLOCK.match(line))]
+    if len(heads) != len(set(heads)) or not set(heads) <= set(sent):
+        raise ValueError(f"translation blocks out of step: {len(heads)} back for {len(sent)}")
+    return {k: v for k, v in _unblocks(answer).items() if _fits(sent[k], v)}
+
+
+def _fits(text: str, translation: str) -> bool:
+    """A translation about as long as its text (Italian runs a little longer than English); a short one is let be."""
+    if len(text) < 40:
+        return True
+    return 0.5 <= len(translation) / len(text) <= 2.5
 
 
 def _apply(content: dict, got: dict[str, str]) -> dict:

@@ -449,3 +449,39 @@ def test_a_practice_round_read_in_italian(ls):
     assert [o["letter"] for o in q["options"]] == ["A", "B", "C", "D"] and q["options"][3]["text"] == "IT The court"
     # kept: asked again, no call
     assert ls.api.post(url, json={"lang": "it"}, headers=AUTH).json() == got and len(seen) == 2
+
+
+def test_a_translation_out_of_step_is_asked_again(ls):
+    """2026-12-02: the model split an explanation in two and numbered on, so each text after got the one before's
+    translation (option A read "Il corso", the topic's title). Blocks that slip against their ids aren't kept."""
+    from aide.notebook import mock_questions
+    body = ("**1.** Who calls the meeting of the shareholders?\n- A) The board of directors, by a notice\n"
+            "- B) The auditors, always\n- C) A notary\n- D) The court\n\n> Topic: [[Meetings]]\n"
+            "> [!hint]- Hint\n> Art. 2366 c.c.\n\n> [!success]- Answer\n> **A**. The board does.\n>\n> Second part.")
+    m = ls.nb.notebook.add_mock(ls.cid, 4, {"right": 1, "wrong": 0, "blank": 0}, mock_questions(body, {}), body)
+    quiz = ls.api.post("/v1/quizzes", json={"course": ls.cid, "mock": m["public_id"]}, headers=AUTH).json()
+    seen = []
+
+    async def translate(system, content, max_tokens, fast, live):
+        seen.append(content[0]["text"])
+        blocks = [part.partition("\n") for part in content[0]["text"].split("@@ ")[1:]]
+        keys, texts = [k for k, _, _ in blocks], [f"IT {t.strip()}" for _, _, t in blocks]
+        if len(seen) == 1:  # the first text's second paragraph as a block of its own, the rest a block late
+            texts = [texts[0].split("\n\n")[0], "IT Second part."] + texts[1:-1]
+        return "\n\n".join(f"@@ {k}\n{t}" for k, t in zip(keys, texts))
+
+    ls.store.ask = translate
+    got = ls.api.post(f"/v1/quizzes/{quiz['id']}/translate", json={"lang": "it"}, headers=AUTH).json()
+    assert len(seen) == 2
+    [q] = got["questions"]
+    assert q["options"][0]["text"] == "IT The board of directors, by a notice" and q["text"].startswith("IT Who calls")
+
+
+def test_a_number_written_again_replaces_the_question_before():
+    """2026-12-02: the writer corrected a question in the text ("I need to correct this question…") and wrote it
+    again under the same number; only the second is a question."""
+    from aide.notebook import mock_questions
+    q = ("**{n}.** {text}\n- A) Yes\n- B) No\n- C) Maybe\n- D) Never\n\n> [!success]- Answer\n> **{key}**. {why}\n\n")
+    body = (q.format(n=1, text="Wrong one?", key="C", why="Hmm?? No.") + "I need to correct this question.\n\n"
+            + q.format(n=1, text="Right one?", key="A", why="Because.") + q.format(n=2, text="Next?", key="B", why="So."))
+    assert [(x["text"], x["key"]) for x in mock_questions(body, {})] == [("Right one?", "A"), ("Next?", "B")]
