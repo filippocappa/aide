@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS quiz_answers (
     answer      TEXT,              -- NULL: left blank
     correct     INTEGER NOT NULL,
     answered_at TEXT NOT NULL,
-    grade       INTEGER            -- srs.AGAIN…EASY; NULL (from before): from `correct`
+    grade       INTEGER,           -- srs.AGAIN…EASY; NULL (from before): from `correct`
+    seconds     REAL               -- how long it took to answer (from 2026-12-02, the app's); NULL: not timed
 );
 CREATE INDEX IF NOT EXISTS quiz_answers_key ON quiz_answers (course_id, qkey, answered_at);
 """
@@ -138,11 +139,16 @@ class QuizStore:
         for column, sql in (("kind", "kind TEXT NOT NULL DEFAULT 'exam'"),  # from before quizzes
                             ("mock", "mock TEXT"), ("scoring", "scoring TEXT"),  # from before mock exams
                             ("checked", "checked TEXT"),  # from before answers shown after each question
-                            ("deck", "deck TEXT")):  # from before Due today
+                            ("deck", "deck TEXT"),  # from before Due today
+                            ("seconds", "seconds TEXT")):  # JSON {"3": 41.5}: each question's time to answer
+
             if column not in have:
                 self.conn.execute(f"ALTER TABLE quizzes ADD COLUMN {sql}")
-        if "grade" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(quiz_answers)")}:
+        have = {r["name"] for r in self.conn.execute("PRAGMA table_info(quiz_answers)")}
+        if "grade" not in have:
             self.conn.execute("ALTER TABLE quiz_answers ADD COLUMN grade INTEGER")
+        if "seconds" not in have:
+            self.conn.execute("ALTER TABLE quiz_answers ADD COLUMN seconds REAL")
         self.rng = rng or random.Random()
         # Each course's next exam from the exam plan (examplan.py, set each time it's worked out, so the Exam
         # calendar's count too): its local date and the notebook topics it covers (None: all).
@@ -377,7 +383,8 @@ class QuizStore:
         return {**dict(row), "questions": json.loads(row["questions"]),
                 "answers": json.loads(row["answers"]) if row["answers"] else None,
                 "scoring": json.loads(row["scoring"]) if row["scoring"] else None,
-                "checked": json.loads(row["checked"]) if row["checked"] else {}}
+                "checked": json.loads(row["checked"]) if row["checked"] else {},
+                "seconds": json.loads(row["seconds"]) if row["seconds"] else {}}
 
     def quizzes(self, course_id: int, limit: int = 20, kind: str = "exam") -> list[dict]:
         return [self.quiz(r[0]) for r in self.conn.execute(
@@ -436,18 +443,21 @@ class QuizStore:
         stats: dict[str, dict] = {}
         if asked:
             marks = ",".join("?" * len(asked))
-            for key, right in self.conn.execute(
-                    f"SELECT qkey, correct FROM quiz_answers WHERE course_id = ? AND qkey IN ({marks}) "
+            for key, right, secs in self.conn.execute(
+                    f"SELECT qkey, correct, seconds FROM quiz_answers WHERE course_id = ? AND qkey IN ({marks}) "
                     "ORDER BY answered_at", (course_id, *asked)):
-                s = stats.setdefault(key, {"asked": 0, "missed": 0, "last_right": False})
+                s = stats.setdefault(key, {"asked": 0, "missed": 0, "last_right": False, "times": []})
                 s["asked"] += 1
                 s["missed"] += not right
                 s["last_right"] = bool(right)
+                if secs is not None:
+                    s["times"].append(secs)
         topics: dict[str, dict] = {}
         for key, s in stats.items():
             q = asked[key]
             t = topics.setdefault(q["topic"], {"id": q["topic"], "title": q["topic_title"], "answers": 0, "right": 0,
-                                               "questions": 0, "still_wrong": 0})
+                                               "questions": 0, "still_wrong": 0, "times": []})
+            t["times"] += s["times"]
             t["answers"] += s["asked"]
             t["right"] += s["asked"] - s["missed"]
             t["questions"] += 1
@@ -460,11 +470,15 @@ class QuizStore:
             key = next((o["text"] for o in q["options"] if o["letter"] == q["key"]), "")
             return {"topic": {"id": q["topic"], "title": q["topic_title"]}, "text": plain_math(q["text"]),
                     "key": q["key"], "key_text": plain_math(key), "explanation": plain_math(q.get("explanation") or ""),
-                    "hint": plain_math(q["hint"]), **stats[k]}
+                    "hint": plain_math(q["hint"]), **{f: v for f, v in stats[k].items() if f != "times"}}
 
         answers = sum(s["asked"] for s in stats.values())
+        for t in topics.values():
+            t |= pace(t.pop("times"))
+            t.pop("seconds", None)
         return {"answers": answers, "right": answers - sum(s["missed"] for s in stats.values()),
                 "questions": len(stats), "still_wrong": sum(not s["last_right"] for s in stats.values()),
+                **{k: v for k, v in pace(t for s in stats.values() for t in s["times"]).items() if k != "seconds"},
                 "topics": sorted(topics.values(), key=lambda t: t["right"] / t["answers"]),
                 "missed": [item(k) for k in missed]}
 
@@ -497,12 +511,19 @@ class QuizStore:
         due.sort(key=lambda k: (-missed[k], last[k][1]))
         return [asked[k] | {"redo": True} for k in due[:most]]
 
-    def finish(self, public_id: str, answers: dict[str, str | dict | None]) -> dict:
+    def finish(self, public_id: str, answers: dict[str, str | dict | None],
+               seconds: dict[str, float] | None = None) -> dict:
         """Scores it and records each answer for the next pick. Answers are by question number, "1" on; a number
-        left out is blank. An open question's answer is {"text", "photos"}: recorded once it's marked."""
+        left out is blank. An open question's answer is {"text", "photos"}: recorded once it's marked. `seconds`,
+        each question's time to answer, where `check` didn't already bring it."""
         quiz = self.quiz(public_id)
         if quiz["finished_at"]:
             raise ValueError("This practice exam is already finished.")
+        times = quiz["seconds"]
+        for n, t in (seconds or {}).items():
+            if n not in times and (t := timed(t)) is not None:
+                times[n] = t
+        quiz["seconds"] = times
         now = utcnow().isoformat()
         study = quiz["kind"] == "study"
         given = {}
@@ -518,26 +539,29 @@ class QuizStore:
                 if q.get("type") == "open" and isinstance(given[str(n)], dict) and "awarded" not in given[str(n)]:
                     given[str(n)] |= {"awarded": None, "feedback": None}  # not marked: never the grade job
             elif q.get("type") != "open":
-                self._record(quiz["course_id"], q, given[str(n)], now)
+                self._record(quiz["course_id"], q, given[str(n)], now, seconds=times.get(str(n)),
+                             graded_by_time=quiz["kind"] != "mock")
         quiz["answers"] = given
         score = self.score(quiz)["points"]
-        self.conn.execute("UPDATE quizzes SET answers = ?, score = ?, finished_at = ? WHERE id = ?",
-                          (json.dumps(given), score, now, quiz["id"]))
+        self.conn.execute("UPDATE quizzes SET answers = ?, score = ?, finished_at = ?, seconds = ? WHERE id = ?",
+                          (json.dumps(given), score, now, json.dumps(times), quiz["id"]))
         return self.quiz(public_id)
 
     def _record(self, course_id: int, q: dict, answer: str | dict | None, at: str, grade: int | None = None,
-                seconds: float | None = None) -> None:
+                seconds: float | None = None, graded_by_time: bool = True) -> None:
         """One answer for the schedule: `grade` is a flashcard's as the user gave it (else worked out), `seconds` how
-        long a multiple-choice one took (right but slow is Hard)."""
+        long it took, kept for the estimates; for a multiple-choice one it's also the grade (right but slow is Hard)
+        unless not `graded_by_time` (a practice round's: a long case, read in Italian, isn't a shaky answer)."""
         right = correct(q, answer)
         part = None
         if q.get("type") == "open":
             part = (answer.get("awarded") or 0) / q["points"] if isinstance(answer, dict) and q.get("points") else 0.0
         if grade is None or q.get("type") != "card" or not right and grade != srs.AGAIN:
-            grade = srs.grade_of(right, part, slow(q, seconds))
+            grade = srs.grade_of(right, part, slow(q, seconds) if graded_by_time else False)
         self.conn.execute(
-            "INSERT INTO quiz_answers (course_id, qkey, answer, correct, answered_at, grade) VALUES (?, ?, ?, ?, ?, ?)",
-            (course_id, q["qkey"], "open" if isinstance(answer, dict) else answer, int(right), at, grade))
+            "INSERT INTO quiz_answers (course_id, qkey, answer, correct, answered_at, grade, seconds) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", (course_id, q["qkey"], "open" if isinstance(answer, dict) else answer,
+                                             int(right), at, grade, timed(seconds)))
 
     def check(self, public_id: str, n: int, answer: str | dict | None, seconds: float | None = None) -> dict:
         """One question answered while taking a practice or mock exam, for answers shown after each question: the
@@ -556,7 +580,10 @@ class QuizStore:
             raise ValueError(f"Question {n} is already checked.")
         q = quiz["questions"][n - 1]
         quiz["checked"][str(n)] = given = _given(q, answer)
-        self.conn.execute("UPDATE quizzes SET checked = ? WHERE id = ?", (json.dumps(quiz["checked"]), quiz["id"]))
+        if str(n) not in quiz["seconds"] and (t := timed(seconds)) is not None:  # the first answer's time
+            quiz["seconds"][str(n)] = t
+        self.conn.execute("UPDATE quizzes SET checked = ?, seconds = ? WHERE id = ?",
+                          (json.dumps(quiz["checked"]), json.dumps(quiz["seconds"]), quiz["id"]))
         if study and (q.get("type") != "open" or given is None):  # an open answer is recorded once it's marked
             self._record(quiz["course_id"], q, given, utcnow().isoformat(), card_grade(q, answer), seconds)
         item = self.question_json(quiz, n, reveal=True)
@@ -745,6 +772,7 @@ class QuizStore:
                 most += scoring["right"]
                 points += scoring.get(kind, 0)
         out = {"points": points, "max": most, "right": right, "wrong": wrong, "blank": blank,
+               **pace((quiz.get("seconds") or {}).values()),
                "topics": sorted(topics.values(), key=lambda t: (t["right"] / (t["right"] + t["wrong"] + t["blank"]),
                                                                  t["title"]))}
         if quiz.get("kind") == "mock" or any(q.get("type") == "open" for q in quiz["questions"]):
@@ -1025,6 +1053,24 @@ def _given(q: dict, a) -> str | dict | None:
 def card_grade(q: dict, a) -> int | None:
     """A flashcard's grade as the user gave it (again, hard, good, easy; right is good, wrong again); None otherwise."""
     return CARD_GRADES.get(a.strip().lower()) if q.get("type") == "card" and isinstance(a, str) else None
+
+
+def timed(seconds) -> float | None:
+    """A time to answer worth keeping, rounded: over 10 minutes (SLOW's), they walked away."""
+    try:
+        s = float(seconds)
+    except (TypeError, ValueError):
+        return None
+    return round(s, 1) if 0 < s <= SLOW[2] else None
+
+
+def pace(times) -> dict:
+    """The answers' times as estimates: `seconds` all together, `per_question` on average, `timed` how many had a
+    time; empty when none did."""
+    times = [t for t in times if t is not None]
+    if not times:
+        return {}
+    return {"seconds": round(sum(times)), "per_question": round(sum(times) / len(times)), "timed": len(times)}
 
 
 def slow(q: dict, seconds: float | None) -> bool:

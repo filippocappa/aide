@@ -1796,6 +1796,9 @@ struct MissesView: View {
                 Section {
                     LabeledContent("Answers right", value: "\(misses.right) of \(misses.answers)")
                     LabeledContent("Questions still to get right", value: "\(misses.stillWrong)")
+                    if let per = misses.perQuestion {
+                        LabeledContent("Time a question", value: "\(paceText(per)) on average")
+                    }
                 }
                 Section("By topic, weakest first") {
                     ForEach(misses.topics) { topic in
@@ -1803,6 +1806,9 @@ struct MissesView: View {
                             HStack {
                                 Text(topic.title)
                                 Spacer()
+                                if let per = topic.perQuestion {
+                                    Text(paceText(per)).monospacedDigit().foregroundStyle(.tertiary)
+                                }
                                 Text("\(topic.right) of \(topic.answers)").monospacedDigit().foregroundStyle(.secondary)
                             }
                             ProgressView(value: Double(topic.right), total: Double(max(1, topic.answers)))

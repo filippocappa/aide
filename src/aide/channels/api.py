@@ -332,6 +332,7 @@ class QuizMark(BaseModel):  # a study session's open answer: "I was right" (or n
 
 class QuizFinish(BaseModel):
     answers: dict[str, str | OpenAnswer | None] = {}  # {"1": "B", "21": {"text": …}}; left out or null: blank
+    seconds: dict[str, float] = {}  # {"1": 41.5}: each question's time to answer, where check didn't bring it
 
 
 class LecturePatch(BaseModel):
@@ -2920,7 +2921,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         quiz_or_404(quiz_id)
         answers = {n: open_answer(a) for n, a in body.answers.items()}
         try:
-            quiz = quizzes.finish(quiz_id, answers)
+            quiz = quizzes.finish(quiz_id, answers, body.seconds)
         except ValueError as e:
             raise HTTPException(409, str(e))
         if quiz["kind"] == "study":  # the Study page shows how it went: nothing to post

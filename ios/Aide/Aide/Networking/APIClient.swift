@@ -1635,8 +1635,9 @@ final class APIClient {
     }
 
     /// Answers by question number; a question left out is blank.
-    func finishQuiz(_ id: String, answers: [Int: QuizAnswer]) async throws -> Quiz {
-        let body = QuizFinishBody(answers: Dictionary(uniqueKeysWithValues: answers.map { (String($0.key), $0.value) }))
+    func finishQuiz(_ id: String, answers: [Int: QuizAnswer], seconds: [Int: Double] = [:]) async throws -> Quiz {
+        let body = QuizFinishBody(answers: Dictionary(uniqueKeysWithValues: answers.map { (String($0.key), $0.value) }),
+                                  seconds: Dictionary(uniqueKeysWithValues: seconds.map { (String($0.key), $0.value) }))
         return try await send("POST", "/v1/quizzes/\(id)/finish", body: body)
     }
 

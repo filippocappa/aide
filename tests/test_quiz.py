@@ -715,3 +715,24 @@ def test_a_practice_round_left_halfway_is_carried_on(nb):
                                  mock_questions(body.replace("> [!hint]- Hint\n> Look.\n", ""), {}), body)
     first = quizzes.start_mock(plain["public_id"])
     assert quizzes.start_mock(plain["public_id"])["public_id"] != first["public_id"]  # a real mock starts afresh
+
+
+def test_a_practice_rounds_times_kept_for_estimates(nb):
+    from aide.notebook import mock_questions
+    cid = nb.macro["id"]
+    quizzes = QuizStore(nb.notebook)
+    body = "\n\n".join(f"**{n}.** Case {n}?\n- A) a\n- B) b\n- C) c\n- D) d\n\n> Topic: [[X]]\n> [!hint]- Hint\n> Look.\n\n"
+                       f"> [!success]- Answer\n> **B**. Why." for n in (1, 2, 3))
+    m = nb.notebook.add_mock(cid, 6, {"right": 1, "wrong": 0, "blank": 0}, mock_questions(body, {}), body)
+    q = nb.api.post("/v1/quizzes", json={"course": cid, "mock": m["public_id"]}, headers=AUTH).json()
+    nb.api.post(f"/v1/quizzes/{q['id']}/check", json={"n": 1, "answer": "B", "seconds": 95}, headers=AUTH)
+    done = nb.api.post(f"/v1/quizzes/{q['id']}/finish", headers=AUTH,
+                       json={"answers": {"2": "A", "3": "B"}, "seconds": {"1": 5, "2": 40, "3": 4000}}).json()
+    # the check's time stands; over 10 minutes they walked away
+    assert {k: done["score"][k] for k in ("seconds", "per_question", "timed")} == \
+        {"seconds": 135, "per_question": 68, "timed": 2}
+    rows = quizzes.conn.execute("SELECT seconds, grade FROM quiz_answers ORDER BY id").fetchall()
+    assert [r[0] for r in rows] == [95.0, 40.0, None]
+    assert rows[0][1] != 2  # right but slow is not Hard in a round: a long case takes its time
+    mi = nb.api.get(f"/v1/quizzes/misses?course={cid}", headers=AUTH).json()
+    assert (mi["per_question"], mi["timed"]) == (68, 2) and mi["topics"][0]["per_question"] == 68

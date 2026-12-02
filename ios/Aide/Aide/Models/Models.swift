@@ -2444,6 +2444,16 @@ struct QuizScore: Decodable, Hashable {
     var topics: [QuizTopicScore]?
     /// A mock exam's open answers are still being marked.
     var grading: Bool?
+    /// How long the answers took (from 2026-12-02): all together and on average, over the `timed` ones.
+    var seconds: Double?
+    var perQuestion: Double?
+    var timed: Int?
+}
+
+/// Seconds as "48 s" or "1 min 20 s".
+func paceText(_ seconds: Double) -> String {
+    let s = Int(seconds.rounded())
+    return s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s"
 }
 
 struct QuizTopicScore: Decodable, Identifiable, Hashable {
@@ -2518,6 +2528,9 @@ struct QuizMisses: Decodable {
     var right = 0
     var questions = 0
     var stillWrong = 0
+    /// The average time to answer, over the `timed` answers (from 2026-12-02); nil before any.
+    var perQuestion: Double?
+    var timed: Int?
     var topics: [Topic] = []
     var missed: [Missed] = []
 
@@ -2528,6 +2541,7 @@ struct QuizMisses: Decodable {
         let right: Int
         let questions: Int
         let stillWrong: Int
+        var perQuestion: Double?
     }
 
     struct Missed: Decodable, Identifiable {
@@ -2679,7 +2693,11 @@ enum QuizAnswer: Encodable, Equatable {
     }
 }
 
-struct QuizFinishBody: Encodable { let answers: [String: QuizAnswer] }
+struct QuizFinishBody: Encodable {
+    let answers: [String: QuizAnswer]
+    /// Each question's time to answer, by number, where `check` didn't already bring it.
+    var seconds: [String: Double] = [:]
+}
 struct QuizCheckBody: Encodable {
     let n: Int
     let answer: QuizAnswer?

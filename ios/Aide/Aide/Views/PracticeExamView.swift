@@ -51,7 +51,9 @@ struct PracticeExamView: View {
                                    translation: shownTranslation,
                                    language: LangSwitch(shown: translating || shownTranslation != nil ? "it" : "en",
                                                         busy: translating) { switchTo($0) },
-                                   check: { n, answer in try await env.api.checkQuiz(quiz.id, n: n, answer: answer) },
+                                   check: { n, answer, seconds in
+                                       try await env.api.checkQuiz(quiz.id, n: n, answer: answer, seconds: seconds)
+                                   },
                                    finish: finish, quit: { close() })
                 } else {
                     setup
@@ -292,10 +294,10 @@ struct PracticeExamView: View {
         }
     }
 
-    private func finish(_ answers: [Int: QuizAnswer]) async {
+    private func finish(_ answers: [Int: QuizAnswer], seconds: [Int: Double]) async {
         guard let quiz else { return }
         do {
-            let done = try await env.api.finishQuiz(quiz.id, answers: answers)
+            let done = try await env.api.finishQuiz(quiz.id, answers: answers, seconds: seconds)
             withAnimation { result = done }
             error = nil
         } catch {
@@ -386,10 +388,16 @@ private struct PracticeTaking: View {
     /// The questions in Italian, laid over them as they're shown; nil: as written.
     let translation: QuizTranslation?
     let language: LangSwitch
-    let check: (Int, QuizAnswer?) async throws -> QuizQuestion
-    let finish: ([Int: QuizAnswer]) async -> Void
+    /// Question n's answer, and how long it took to give (seconds).
+    let check: (Int, QuizAnswer?, Double?) async throws -> QuizQuestion
+    let finish: ([Int: QuizAnswer], [Int: Double]) async -> Void
     let quit: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var page = 0
+    /// Time on each question before its answer was checked (or handed in), for the estimates; counted while its
+    /// page is in front and the app active.
+    @State private var spent: [Int: Double] = [:]
+    @State private var shownSince = Date()
     /// The pages once a question has been asked again (empty until then: one page per question).
     @State private var slots: [Slot] = []
     /// Asked again: the letter chosen, and the answer marked here against the key `check` gave the first time.
@@ -443,6 +451,18 @@ private struct PracticeTaking: View {
         return revealed[q.n] == nil && answer(q) != nil
     }
 
+    /// The time since the last tick goes to the question on page `index`, while it's still being answered (a
+    /// question asked again doesn't count: its first answer's time is the one).
+    private func tick(_ index: Int? = nil) {
+        let now = Date()
+        defer { shownSince = now }
+        let i = index ?? page
+        guard pages.indices.contains(i), pages[i].again == 0 else { return }
+        let question = quiz.questions[pages[i].index]
+        guard revealed[question.n] == nil, !question.isCard else { return }
+        spent[question.n, default: 0] += now.timeIntervalSince(shownSince)
+    }
+
     /// Asks question `index` again a few pages on (the end, when there aren't that many).
     private func askAgain(_ index: Int) {
         var all = pages
@@ -478,6 +498,7 @@ private struct PracticeTaking: View {
                     pageView(slot)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .pageColumn()  // lines a reader can follow when the card fills the window
                 }
             }
             .id(page)
@@ -516,7 +537,15 @@ private struct PracticeTaking: View {
                  ? "Your answers so far are kept: open the round again, here or on another device, to carry on."
                  : "Your answers aren't kept.")
         }
-        .onChange(of: page) { checkError = nil }
+        .onChange(of: page) { old, _ in
+            checkError = nil
+            tick(old)
+        }
+        .onChange(of: scenePhase) { old, new in
+            if old == .active { tick() }  // away: not counted
+            if new == .active { shownSince = Date() }
+        }
+        .onChange(of: language.busy) { if language.busy { tick() } else { shownSince = Date() } }  // translating
         .task { await previewFill() }
         .onAppear {
             restore()
@@ -723,8 +752,9 @@ private struct PracticeTaking: View {
         }
         checking = true
         defer { checking = false }
+        tick()
         do {
-            let back = try await check(question.n, answer(question))
+            let back = try await check(question.n, answer(question), spent[question.n])
             withAnimation(.snappy) { revealed[question.n] = back }
             checkError = nil
             if back.correct == false, !question.isOpen, !question.isCard, back.answer != nil { askAgain(slot.index) }
@@ -751,7 +781,7 @@ private struct PracticeTaking: View {
             } else {
                 answers[question.n] = question.options.first?.letter
             }
-            if revealNow, let back = try? await check(question.n, answer(question)) { revealed[question.n] = back }
+            if revealNow, let back = try? await check(question.n, answer(question), nil) { revealed[question.n] = back }
         }
         page = min(defaults.integer(forKey: "previewPage"), pages.count - 1)
         if defaults.bool(forKey: "previewFinish") { submit() }
@@ -761,12 +791,14 @@ private struct PracticeTaking: View {
     private func submit() {
         guard !finishing else { return }
         finishing = true
+        tick()
         var handed = answers.mapValues { QuizAnswer.letter($0) }
         for (n, draft) in drafts where !draft.isEmpty {
             handed[n] = .open(text: draft.text, photos: draft.photos.compactMap(\.id))
         }
+        let times = spent.filter { revealed[$0.key] == nil }  // the checked ones brought theirs
         Task {
-            await finish(handed)
+            await finish(handed, times)
             finishing = false
         }
     }
@@ -888,6 +920,7 @@ private struct QuestionPage: View {
         VStack(alignment: .leading, spacing: 14) {
             QuestionHeader(question: question, trailing: note)
             Text(question.text.markdown).font(.title3.weight(.medium)).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
             if let hint = question.hint, !hint.isEmpty {
                 HintFold(hint: hint, open: Binding(get: { hintOpen == question.n },
                                                    set: { hintOpen = $0 ? question.n : nil }))
@@ -935,6 +968,7 @@ struct HintFold: View {
             .buttonStyle(.plain)
             if open {
                 Text(hint.markdown).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -959,6 +993,7 @@ struct Verdict: View {
                 .foregroundStyle(right ? Theme.study : .orange)
             if let explanation = question.explanation, !explanation.isEmpty {
                 Text(explanation.markdown).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !right, let weak = question.weakPrerequisite { WeakBasis(topic: weak) }
         }
@@ -994,6 +1029,7 @@ private struct CardPage: View {
             QuestionHeader(question: question, trailing: "Flashcard")
             VStack(alignment: .leading, spacing: 16) {
                 Text(question.text.markdown).font(.title3.weight(.medium)).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
                 if turned {
                     Rectangle().fill(Theme.line).frame(height: 1)
                     Text((question.key ?? "").markdown).font(.body).lineSpacing(3)
@@ -1067,6 +1103,7 @@ private struct OpenQuestionPage: View {
         VStack(alignment: .leading, spacing: 14) {
             QuestionHeader(question: question, trailing: question.points.map { $0 == 1 ? "1 point" : "\($0.points) points" })
             Text(question.text.markdown).font(.title3.weight(.medium)).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $draft.text)
                 .focused($writing)
                 .frame(minHeight: solution == nil ? 180 : 80)
@@ -1167,6 +1204,7 @@ struct OptionRow: View {
                 .frame(width: 28, height: 28)
                 .background(badge, in: Circle())
             Text(option.text.markdown).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
             if state == .key { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.study) }
             if state == .wrong { Image(systemName: "xmark").fontWeight(.semibold).foregroundStyle(.orange) }
         }
@@ -1249,6 +1287,10 @@ private struct PracticeResults: View {
                 .monospacedDigit()
             Text("\(score.right) right · \(score.wrong) wrong · \(score.blank) blank")
                 .font(.subheadline).foregroundStyle(.secondary)
+            if let per = score.perQuestion, let total = score.seconds {
+                Label("\(paceText(per)) a question · \(paceText(total)) in all", systemImage: "stopwatch")
+                    .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
             if score.grading == true {
                 Label {
                     Text("Professor is marking the open answers; they count as 0 until then.")
@@ -1620,6 +1662,7 @@ private struct ReviewCard: View {
         }
         if let explanation = question.explanation, !explanation.isEmpty {
             Text(explanation.markdown).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
