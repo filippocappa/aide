@@ -301,13 +301,24 @@ struct StudyView: View {
         await loadRounds()
     }
 
-    /// The courses' practice rounds, for the card at the top.
+    /// The courses' practice rounds, for the card at the top; with no server, as they last came. Each course's
+    /// rounds come down with their keys too, to take one with no server (`OfflineRounds`).
     private func loadRounds() async {
+        await OfflineRounds.shared.flush(env.api) // rounds handed in while Aide was down
         for course in courses {
-            guard let mocks = try? await env.api.mocks(course: course.id) else { continue }
-            let list = mocks.filter { $0.round == true }
+            let list: [MockExam]
+            if let mocks = try? await env.api.mocks(course: course.id) {
+                list = mocks.filter { $0.round == true }
+                if !list.isEmpty {
+                    roundMisses[course.id] = try? await env.api.quizMisses(course: course.id)
+                    _ = try? await env.api.offlineRounds(course: course.id)
+                }
+            } else if let kept = env.api.cached("mocks-\(course.id)", as: MockExamList.self)?.0.mocks {
+                list = kept.filter { $0.round == true }
+            } else {
+                continue
+            }
             rounds[course.id] = list
-            if !list.isEmpty { roundMisses[course.id] = try? await env.api.quizMisses(course: course.id) }
         }
     }
 

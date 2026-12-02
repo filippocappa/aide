@@ -27,6 +27,15 @@ struct PracticeExamView: View {
     @AppStorage("quizLang") private var quizLang = "en"
     @State private var italian: QuizTranslation?
     @State private var translating = false
+    /// A practice round's keys as they last came down, by qkey (`OfflineRounds`): what it's checked against once
+    /// the server doesn't answer.
+    @State private var keys: [String: QuizQuestion] = [:]
+    /// Checked on this device from here on: the server stopped answering (or never did, for a round started here).
+    @State private var onDevice = false
+    /// The time each answer checked here took: the server never saw those checks.
+    @State private var localSeconds: [Int: Double] = [:]
+    /// Handed in on this device: it goes to Aide when Aide answers.
+    @State private var handedHere = false
 
     /// Out of the exam: on the Mac it's a card in Aide's window, which `dismiss` doesn't close (`coverClose`).
     private func close() {
@@ -44,6 +53,7 @@ struct PracticeExamView: View {
             Group {
                 if let result {
                     PracticeResults(quiz: result, translation: shownTranslation, again: mock == nil ? { again() } : nil)
+                        .safeAreaInset(edge: .top) { if handedHere { offlineNote(handed: true) } }
                         .toolbar { if coverClose == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { close() } } } }
                         .task(id: result.id) { await followMarking() }
                 } else if let quiz {
@@ -51,10 +61,9 @@ struct PracticeExamView: View {
                                    translation: shownTranslation,
                                    language: LangSwitch(shown: translating || shownTranslation != nil ? "it" : "en",
                                                         busy: translating) { switchTo($0) },
-                                   check: { n, answer, seconds in
-                                       try await env.api.checkQuiz(quiz.id, n: n, answer: answer, seconds: seconds)
-                                   },
+                                   check: { n, answer, seconds in try await check(n, answer, seconds) },
                                    finish: finish, quit: { close() })
+                        .safeAreaInset(edge: .top) { if onDevice { offlineNote(handed: false) } }
                 } else {
                     setup
                 }
@@ -80,7 +89,7 @@ struct PracticeExamView: View {
     }
 
     private func translate() async {
-        guard let id = (result ?? quiz)?.id, italian?.id != id, !translating else { return }
+        guard let id = (result ?? quiz)?.id, italian?.id != id, !translating, !onDevice, !handedHere else { return }
         translating = true
         defer { translating = false }
         do {
@@ -262,7 +271,18 @@ struct PracticeExamView: View {
         defer { starting = false }
         do {
             if let mock {
-                quiz = try await env.api.startMock(course: course, mock: mock.id)
+                let rounds = OfflineRounds.shared
+                keys = rounds.keys(course: course, api: env.api)
+                do {
+                    quiz = try await env.api.startMock(course: course, mock: mock.id)
+                } catch APIError.transport(let why) {
+                    // Aide can't be reached: the round as it last came down, taken here.
+                    guard let round = rounds.round(course: course, mock: mock.id, api: env.api) else {
+                        throw APIError.transport(why)
+                    }
+                    withAnimation { onDevice = true }
+                    quiz = OfflineRounds.taking(round)
+                }
             } else {
                 quiz = try await env.api.startQuiz(course: course, count: count, cards: cards, exercises: exercises,
                                                    minutes: timed ? minutes : nil)
@@ -296,13 +316,71 @@ struct PracticeExamView: View {
 
     private func finish(_ answers: [Int: QuizAnswer], seconds: [Int: Double]) async {
         guard let quiz else { return }
-        do {
-            let done = try await env.api.finishQuiz(quiz.id, answers: answers, seconds: seconds)
-            withAnimation { result = done }
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+        let times = seconds.merging(localSeconds) { given, _ in given }
+        let here = Self.startedHere(quiz)
+        if !here {
+            do {
+                let done = try await env.api.finishQuiz(quiz.id, answers: answers, seconds: times)
+                withAnimation { result = done }
+                error = nil
+                return
+            } catch APIError.transport(let why) {
+                // Aide stopped answering: handed in here when every question's key is kept, else it waits on screen.
+                guard quiz.questions.allSatisfy({ $0.qkey.flatMap { keys[$0] } != nil }) else {
+                    self.error = why
+                    return
+                }
+            } catch {
+                self.error = error.localizedDescription
+                return
+            }
         }
+        var letters: [String: String] = [:]
+        for (n, a) in answers { if case .letter(let l) = a { letters[String(n)] = l } }
+        OfflineRounds.shared.hand(OfflineRounds.Handed(
+            id: here ? quiz.id : "o_" + quiz.id, course: course, mock: quiz.mock ?? mock?.id ?? "",
+            quiz: here ? nil : quiz.id, questions: here ? quiz.questions.compactMap(\.qkey) : [],
+            answers: letters, seconds: Dictionary(uniqueKeysWithValues: times.map { (String($0.key), $0.value) }),
+            startedAt: quiz.startedAt.flatMap(Wire.parse) ?? .now, finishedAt: .now), api: env.api)
+        withAnimation {
+            handedHere = true
+            result = OfflineRounds.finished(quiz, keys: keys, answers: answers)
+        }
+        error = nil
+    }
+
+    /// A round started on this device, not on the server (`OfflineRounds.taking`).
+    private static func startedHere(_ quiz: Quiz) -> Bool { quiz.id.hasPrefix("o_") }
+
+    /// Question n checked: by the server, or here against the kept key once the server doesn't answer (and from
+    /// then on, so a down server doesn't make each check wait).
+    private func check(_ n: Int, _ answer: QuizAnswer?, _ seconds: Double?) async throws -> QuizQuestion {
+        guard let quiz, let question = quiz.questions.first(where: { $0.n == n }) else { throw APIError.badResponse }
+        let keyed = question.qkey.flatMap { keys[$0] }
+        if !onDevice {
+            do {
+                return try await env.api.checkQuiz(quiz.id, n: n, answer: answer, seconds: seconds)
+            } catch APIError.transport(let why) {
+                guard keyed != nil else { throw APIError.transport(why) }
+                withAnimation { onDevice = true }
+            }
+        }
+        guard let keyed else {
+            throw APIError.transport("Aide can't be reached, and this question's answer isn't kept on the device.")
+        }
+        if let seconds, localSeconds[n] == nil { localSeconds[n] = seconds }
+        return OfflineRounds.checked(question, against: keyed, answer: answer)
+    }
+
+    /// While Aide can't be reached: the round goes on here, and what's handed in goes up when Aide is back.
+    private func offlineNote(handed: Bool) -> some View {
+        Label(handed ? "Handed in on this device. It goes to Aide, and Professor posts it, when Aide is back."
+                     : "Aide can't be reached: checked on this device. It's sent when Aide is back.",
+              systemImage: "icloud.slash")
+            .font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(.bar)
     }
 
     /// Simulator screenshots: `-previewExam start` starts one straight away (with every kind of question in it),

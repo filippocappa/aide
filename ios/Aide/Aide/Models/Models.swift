@@ -2308,7 +2308,8 @@ struct QuizBankTopic: Decodable, Identifiable, Hashable {
 struct QuizScoring: Decodable, Hashable { let right: Double; let wrong: Double; var blank: Double? }
 
 struct Quiz: Decodable, Identifiable, Hashable {
-    let id: String
+    /// Empty in an offline round (`OfflineRounds`) until the device gives it its own.
+    var id: String
     /// "exam" (a practice exam), "chat" (Professor quizzing in the course chat), "mock" (a mock exam) or "study"
     /// (the Study page).
     var kind: String?
@@ -2332,7 +2333,7 @@ struct Quiz: Decodable, Identifiable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         mock = try c.decodeIfPresent(String.self, forKey: .mock)
@@ -2366,6 +2367,8 @@ struct QuizQuestion: Decodable, Identifiable, Hashable {
     var hint: String?
     /// Missed in an earlier practice round and asked again first; not in this one's score.
     var redo: Bool?
+    /// The question's id by its text (from 2026-12-02): the same in the offline round, for its key.
+    var qkey: String?
     // Once finished:
     var answer: String?
     var key: String?
@@ -2560,6 +2563,24 @@ struct QuizMisses: Decodable {
 
 struct MockExamList: Decodable { let mocks: [MockExam] }
 
+/// A course's practice rounds with their keys, to take one with no server (docs/API.md, "Practice rounds offline").
+struct OfflineRoundList: Decodable {
+    let course: Int
+    var rounds: [Quiz] = []
+}
+
+/// A practice round taken on the device, sent once the server answers (`POST /v1/quizzes/offline`).
+struct OfflineRoundBody: Encodable {
+    let clientId: String
+    let course: Int
+    let mock: String
+    let questions: [String]
+    let answers: [String: String]
+    let seconds: [String: Double]
+    let startedAt: String
+    let finishedAt: String
+}
+
 struct QuizStartBody: Encodable {
     let course: Int
     var count: Int?
@@ -2697,6 +2718,8 @@ struct QuizFinishBody: Encodable {
     let answers: [String: QuizAnswer]
     /// Each question's time to answer, by number, where `check` didn't already bring it.
     var seconds: [String: Double] = [:]
+    /// Handed in on the device while the server was down (UTC, ISO); nil: now.
+    var finishedAt: String? = nil
 }
 struct QuizCheckBody: Encodable {
     let n: Int

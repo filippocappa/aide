@@ -1728,6 +1728,24 @@ returns that quiz, its `checked` answers revealed as they were, `minutes` 2 for 
 5); in `GET /v1/notebook/mocks` every mock exam has `"round": true` when it's a practice round, and such a round has `"going": {"answered": 3, "count": 10}` (null otherwise). A mock exam
 like the real one (no hints) still starts afresh.
 
+Practice rounds offline (since 2026-12-02): rounds are multiple choice only, so the app can take one with no server
+and no model. `GET /v1/quizzes/offline?course=2` gives `{"course": 2, "rounds": [Quiz]}`, every practice round of the
+course (not a mock like the real one) as a Quiz with `"id": null`, laid out as `POST /v1/quizzes` would start it now
+(the redos in front, `minutes` with their 2 each), and every question's `key`, `explanation` and `qkey` there from the
+start (`answer` and `correct` absent): the app keeps it, hides the keys and checks each answer against them itself.
+Handed in on the device, it's sent when the server answers again with `POST /v1/quizzes/offline`: `{"client_id":
+"o_…" (the device's own id for this attempt, 8–80 characters), "course": 2, "mock": "m_…", "questions": ["qkey", …]
+(in the order asked), "answers": {"1": "B", "2": null} (by that order's numbers; left out or null is blank),
+"seconds": {"1": 41.5}, "started_at": "…", "finished_at": "…"}` (both with their offset). It makes the quiz as if
+taken then (each answer recorded at `finished_at`, at the latest now), Professor posts the result as for any round,
+and `201` returns the Quiz, finished. A question no longer in the round (rewritten since) or among the course's
+earlier rounds is left out with its answer. The same `client_id` again returns that Quiz with `200`, nothing
+recorded twice. `409` when none of the round's own questions are left; `404` the mock isn't the course's; `422`
+a time without its offset.
+Every question of a Quiz has `"qkey"` (since 2026-12-02: the question's id by its text, the same in the offline
+round), so a round already started on the server can go on against the offline round's keys when the server stops
+answering: the app finishes it with `POST /v1/quizzes/{id}/finish` and `finished_at` once it's back.
+
 `GET /v1/quizzes/misses?course=4`: what the course's finished practice rounds show (since 2026-12-01).
 `{"answers": 40, "right": 25, "questions": 33, "still_wrong": 6, "topics": [{"id", "title", "answers", "right",
 "questions", "still_wrong"}] (weakest first), "missed": [{"topic": {"id", "title"}, "text", "key": "B", "key_text",
@@ -1784,9 +1802,11 @@ score is a `quiz` card on that message (Chat, attachments) and the push says it 
 |---|---|---|
 | `GET /v1/quizzes?course=2` | | Bank. `404` no such course. |
 | `POST /v1/quizzes` | `{"course": 2, "count": 30, "cards": 5, "exercises": 2, "minutes": 45, "topics": ["t_…"]}`; `count` the multiple-choice questions, 0–60 (default 30, fewer when the bank is smaller), `cards` flashcards and `exercises` the course's own exercises (since 2026-10-31, default 0; 60 in all at most), `minutes` null (default) for untimed, `topics` null for all. Or `{"course": 2, "mock": "m_…"}` (since 2026-10-29): that mock exam, its time and scoring | `201`, Quiz without keys. `409` the notebook has no questions. `404` the mock isn't the course's. |
+| `GET /v1/quizzes/offline?course=2` | | Since 2026-12-02: `{"course": 2, "rounds": [Quiz]}`, the practice rounds with their keys, for the app to take offline (Practice rounds offline, above). `404` no such course. |
+| `POST /v1/quizzes/offline` | a round taken offline (above) | `201` Quiz, finished; `200` the same `client_id` again. `409`, `404`, `422`. |
 | `GET /v1/quizzes/{id}` | | Quiz (with keys once finished). `404`. |
 | `POST /v1/quizzes/{id}/check` | `{"n": 3, "answer": "B"}` (since 2026-10-31): one question answered while taking it, as in `finish` (a flashcard's `"right"` or `"wrong"`, or since 2026-11-07 how well it was known: `"again"`, `"hard"`, `"good"`, `"easy"`, kept as wrong or right; an open one's `{"text", "photos"}`, null blank). Optional `"seconds": 34.5` (since 2026-11-07): how long the answer took, for a multiple-choice one's grade (not in a mock or practice round: a long case isn't a shaky answer) and, since 2026-12-02, kept for the estimates (the first answer's; over 10 minutes is dropped). The answer is final: `finish` keeps it over what it's sent | That Question with its key, as once finished (an open one with `model_answer` and `rubric`, `awarded` and `correct` null until marked). `409` checked already or finished; `404` no such question, or a chat quiz. Since 2026-11-11 (#66), a wrong answer may carry `"weak_prerequisite": {"id": "t_…", "title": "…", "retention": 0.42}`: a topic its topic builds on that's retained below 0.6 (0: never practised), the weakest; absent otherwise. |
-| `POST /v1/quizzes/{id}/finish` | `{"answers": {"1": "B", "2": null, "16": {"text": "…", "photos": ["p_…"]}}}`, by question number; left out or null is blank. An open question's answer: typed `text`, photos of the work on paper (`POST /v1/photos`, up to 10 since 2026-11-09), or both Optional `"seconds": {"1": 41.5}` (since 2026-12-02): each question's time to answer, where `check` didn't bring it | Quiz, finished; since 2026-12-02 its `score` has `"seconds"` (all together), `"per_question"` and `"timed"` when any answer had a time. `409` already finished. |
+| `POST /v1/quizzes/{id}/finish` | `{"answers": {"1": "B", "2": null, "16": {"text": "…", "photos": ["p_…"]}}}`, by question number; left out or null is blank. An open question's answer: typed `text`, photos of the work on paper (`POST /v1/photos`, up to 10 since 2026-11-09), or both Optional `"seconds": {"1": 41.5}` (since 2026-12-02): each question's time to answer, where `check` didn't bring it. Optional `"finished_at": "…"` with its offset (since 2026-12-02): handed in on the device while the server was down; the answers are recorded then (at the latest now) | Quiz, finished; since 2026-12-02 its `score` has `"seconds"` (all together), `"per_question"` and `"timed"` when any answer had a time. `409` already finished. |
 | `POST /v1/quizzes/{id}/translate` | `{"lang": "it"}` | Since 2026-12-02: the quiz's questions in that language, for the app to lay over the ones it shows: `{"id", "lang", "questions": [{"n", "text", "options": [{"letter", "text"}], "hint", "explanation", "model_answer", "rubric", "topic_title", "key"}]}` (`key` only a flashcard's back; a text that didn't translate is left out: show it as written). Every text is there from the start, the explanations too, so show them only once the question is checked. Translated by the fast model the first time (~15–30 s, it waits), each text kept, so a missed question asked again in the next round costs nothing. Answers, keys and marks stay by letter. `400` a language it doesn't do (only `it`); `502` the translation failed. |
 
 Spaced repetition (since 2026-11-07, `srs.py`): each multiple-choice question and flashcard has a schedule (FSRS:

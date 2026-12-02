@@ -43,7 +43,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from . import srs
 from .db import utcnow
@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
     mock        TEXT,                  -- a mock exam's id (m_…)
     scoring     TEXT,                  -- JSON: a mock's {"right", "wrong", "blank"}; NULL: RIGHT and WRONG
     checked     TEXT,                  -- JSON: answers checked one at a time while taking it, {"3": "B"}: final
-    deck        TEXT                   -- a study session's deck: "due" (Due today), else NULL
+    deck        TEXT,                  -- a study session's deck: "due" (Due today), else NULL
+    client_id   TEXT                   -- a round taken offline on a device: its id there, so it's sent in once
 );
 CREATE TABLE IF NOT EXISTS quiz_answers (
     id          INTEGER PRIMARY KEY,
@@ -140,7 +141,8 @@ class QuizStore:
                             ("mock", "mock TEXT"), ("scoring", "scoring TEXT"),  # from before mock exams
                             ("checked", "checked TEXT"),  # from before answers shown after each question
                             ("deck", "deck TEXT"),  # from before Due today
-                            ("seconds", "seconds TEXT")):  # JSON {"3": 41.5}: each question's time to answer
+                            ("seconds", "seconds TEXT"),  # JSON {"3": 41.5}: each question's time to answer
+                            ("client_id", "client_id TEXT")):  # a round taken offline (from 2026-12-02)
 
             if column not in have:
                 self.conn.execute(f"ALTER TABLE quizzes ADD COLUMN {sql}")
@@ -398,21 +400,103 @@ class QuizStore:
             raise LookupError(f"no mock exam {mock_id}")
         if (left := self.unfinished(m)) is not None:
             return left
-        source = {"kind": "course", "name": mock_title(m)} if m.get("source") else PROFESSOR
-        questions = [q | {"qkey": qkey(q["text"]), "topic": q["topic"] or "", "topic_title": q["topic_title"] or
-                          "The course", "source": source} for q in m["questions"]]
-        minutes = m["minutes"]
-        if any(q.get("hint") for q in questions):  # a practice round: what was missed in the last ones comes first
-            redos = self.redos(m["course_id"], {q["qkey"] for q in questions})
-            questions = redos + questions
-            if minutes and redos:
-                minutes += 2 * len(redos)
+        questions, minutes = self._mock_questions(m)
         public_id = "x_" + secrets.token_hex(6)
         self.conn.execute(
             "INSERT INTO quizzes (public_id, course_id, minutes, questions, started_at, kind, mock, scoring) "
             "VALUES (?, ?, ?, ?, ?, 'mock', ?, ?)", (public_id, m["course_id"], minutes, json.dumps(questions),
                                                     utcnow().isoformat(), m["public_id"], json.dumps(m["scoring"])))
         return self.quiz(public_id)
+
+    def _paper(self, m: dict) -> list[dict]:
+        """The mock exam's questions as a quiz asks them: each with its qkey, topic and source."""
+        source = {"kind": "course", "name": mock_title(m)} if m.get("source") else PROFESSOR
+        return [q | {"qkey": qkey(q["text"]), "topic": q["topic"] or "", "topic_title": q["topic_title"] or
+                     "The course", "source": source} for q in m["questions"]]
+
+    def _mock_questions(self, m: dict) -> tuple[list[dict], int | None]:
+        """What taking the mock exam asks, and its minutes: a practice round opens with what was missed in the last
+        ones (2 more minutes each)."""
+        questions = self._paper(m)
+        minutes = m["minutes"]
+        if any(q.get("hint") for q in questions):
+            redos = self.redos(m["course_id"], {q["qkey"] for q in questions})
+            questions = redos + questions
+            if minutes and redos:
+                minutes += 2 * len(redos)
+        return questions, minutes
+
+    # -- practice rounds offline ---------------------------------------------------------
+
+    def offline_rounds(self, course_id: int) -> list[dict]:
+        """The course's practice rounds as the app takes them on its own while the server can't be reached: each
+        as a Quiz (no id of the server's) with every question's key, explanation and `qkey`, the redos it would open
+        with now in front. Kept on the device; sent back with `finish_offline`."""
+        out = []
+        for m in self.notebook.mocks(course_id):
+            if not any(q.get("hint") for q in m["questions"]):
+                continue
+            questions, minutes = self._mock_questions(m)
+            quiz = {"public_id": "", "kind": "mock", "mock": m["public_id"], "course_id": course_id,
+                    "minutes": minutes, "scoring": m["scoring"], "questions": questions, "answers": None,
+                    "checked": {}, "seconds": {}, "finished_at": None, "started_at": None, "deck": None}
+            items = []
+            for n, q in enumerate(questions, 1):
+                item = self.question_json(quiz, n, reveal=False)
+                if q.get("options"):
+                    item |= {"key": plain_math(q["key"]), "explanation": plain_math(q.get("explanation") or "")}
+                items.append(item)
+            out.append({"id": None, "kind": "mock", "deck": None, "title": mock_title(m), "course": course_id,
+                        "minutes": minutes, "mock": m["public_id"], "scoring": m["scoring"], "count": len(items),
+                        "started_at": None, "finished_at": None, "score": None, "questions": items, "checked": []})
+        return out
+
+    def by_client(self, client_id: str) -> dict | None:
+        row = self.conn.execute("SELECT public_id FROM quizzes WHERE client_id = ?", (client_id,)).fetchone()
+        return self.quiz(row[0]) if row else None
+
+    def finish_offline(self, mock_id: str, client_id: str, qkeys: list[str], started_at: datetime,
+                       finished_at: datetime, answers: dict[str, str | None],
+                       seconds: dict[str, float] | None = None) -> tuple[dict, bool]:
+        """A practice round taken on the device while the server couldn't be reached, handed in now: the questions
+        it asked (by qkey, in its order: the round's own and the redos from earlier rounds), its answers and times by
+        that order's numbers, when it started and was handed in. The quiz it makes, and False when this
+        `client_id` was sent in already (that one comes back unchanged). Multiple choice only."""
+        if (done := self.by_client(client_id)) is not None:
+            return done, False
+        m = self.notebook.mock(mock_id)
+        if m is None:
+            raise LookupError(f"no mock exam {mock_id}")
+        own = {q["qkey"]: q for q in self._paper(m)}
+        earlier: dict[str, dict] = {}  # questions of the course's earlier rounds, for the redos it opened with
+        for row in self.conn.execute("SELECT questions FROM quizzes WHERE course_id = ? AND kind = 'mock'",
+                                     (m["course_id"],)):
+            for q in json.loads(row[0]):
+                if q.get("hint") and q.get("options"):
+                    earlier[q["qkey"]] = {k: v for k, v in q.items() if k != "redo"} | {"redo": True}
+        questions, given, times = [], {}, {}
+        for n, key in enumerate(qkeys, 1):
+            q = own.get(key) or earlier.get(key)
+            if q is None or not q.get("options") or any(x["qkey"] == key for x in questions):
+                continue  # rewritten since, or not a multiple-choice question: left out
+            questions.append(q)
+            given[str(len(questions))] = answers.get(str(n))
+            if str(n) in (seconds or {}):
+                times[str(len(questions))] = seconds[str(n)]
+        if not any(not q.get("redo") for q in questions):
+            raise ValueError("None of the round's questions are on the server any more.")
+        redos = sum(1 for q in questions if q.get("redo"))
+        minutes = m["minutes"] + 2 * redos if m["minutes"] and redos else m["minutes"]
+        now = utcnow()
+        end = min(finished_at.astimezone(timezone.utc), now)
+        start = min(started_at.astimezone(timezone.utc), end)
+        public_id = "x_" + secrets.token_hex(6)
+        self.conn.execute(
+            "INSERT INTO quizzes (public_id, course_id, minutes, questions, started_at, kind, mock, scoring, client_id) "
+            "VALUES (?, ?, ?, ?, ?, 'mock', ?, ?, ?)",
+            (public_id, m["course_id"], minutes, json.dumps(questions), start.isoformat(), m["public_id"],
+             json.dumps(m["scoring"]), client_id))
+        return self.finish(public_id, given, times, at=end.isoformat()), True
 
     def unfinished(self, m: dict, resume: bool = True) -> dict | None:
         """The practice round `m` started in the last RESUME_WITHIN and not handed in: carried on where it was left,
@@ -512,10 +596,11 @@ class QuizStore:
         return [asked[k] | {"redo": True} for k in due[:most]]
 
     def finish(self, public_id: str, answers: dict[str, str | dict | None],
-               seconds: dict[str, float] | None = None) -> dict:
+               seconds: dict[str, float] | None = None, at: str | None = None) -> dict:
         """Scores it and records each answer for the next pick. Answers are by question number, "1" on; a number
         left out is blank. An open question's answer is {"text", "photos"}: recorded once it's marked. `seconds`,
-        each question's time to answer, where `check` didn't already bring it."""
+        each question's time to answer, where `check` didn't already bring it. `at`: when it was handed in (UTC,
+        ISO), when that was on a device out of reach of the server; else now."""
         quiz = self.quiz(public_id)
         if quiz["finished_at"]:
             raise ValueError("This practice exam is already finished.")
@@ -524,7 +609,7 @@ class QuizStore:
             if n not in times and (t := timed(t)) is not None:
                 times[n] = t
         quiz["seconds"] = times
-        now = utcnow().isoformat()
+        now = at or utcnow().isoformat()
         study = quiz["kind"] == "study"
         given = {}
         for n, q in enumerate(quiz["questions"], 1):
@@ -915,7 +1000,7 @@ class QuizStore:
         q = quiz["questions"][n - 1]
         item = {"n": n, "topic": {"id": q["topic"], "title": q["topic_title"]}, "text": plain_math(q["text"]),
                 "options": [{"letter": o["letter"], "text": plain_math(o["text"])} for o in q.get("options", [])],
-                "source": q.get("source")}
+                "source": q.get("source"), "qkey": q.get("qkey")}
         if q.get("redo"):  # missed in an earlier round, asked again first
             item["redo"] = True
         if q.get("hint"):  # a practice round's: the passage it turns on, there before it's answered

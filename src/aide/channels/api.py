@@ -333,6 +333,18 @@ class QuizMark(BaseModel):  # a study session's open answer: "I was right" (or n
 class QuizFinish(BaseModel):
     answers: dict[str, str | OpenAnswer | None] = {}  # {"1": "B", "21": {"text": …}}; left out or null: blank
     seconds: dict[str, float] = {}  # {"1": 41.5}: each question's time to answer, where check didn't bring it
+    finished_at: datetime | None = None  # handed in on the device while the server couldn't be reached; null: now
+
+
+class QuizOffline(BaseModel):  # a practice round taken on the device while the server couldn't be reached
+    client_id: str = Field(min_length=8, max_length=80)
+    course: int
+    mock: str
+    questions: list[str] = Field(max_length=MOST_QUESTIONS + 20)  # the qkeys, in the order it asked them
+    answers: dict[str, str | None] = {}  # by that order's numbers, "1" on
+    seconds: dict[str, float] = {}
+    started_at: datetime
+    finished_at: datetime
 
 
 class LecturePatch(BaseModel):
@@ -2831,6 +2843,31 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         """What the course's practice rounds show: by topic, and the questions missed most."""
         return quizzes.misses(course_or_404(course))
 
+    @app.get("/v1/quizzes/offline", dependencies=[Depends(auth)])
+    async def quiz_offline(course: int):
+        """The course's practice rounds with their keys, for the app to take one on its own while the server is down."""
+        cid = course_or_404(course)
+        return {"course": cid, "rounds": quizzes.offline_rounds(cid)}
+
+    @app.post("/v1/quizzes/offline", dependencies=[Depends(auth)])
+    async def quiz_offline_done(body: QuizOffline):
+        """A practice round taken on the device while the server was down, handed in now: scored, recorded and posted
+        like any other; sent again (the same `client_id`), the quiz it made comes back."""
+        cid = course_or_404(body.course)
+        if (m := notebook.mock(body.mock)) is None or m["course_id"] != cid:
+            raise HTTPException(404, f"no mock exam {body.mock} in this course")
+        for t in (body.started_at, body.finished_at):
+            if t.tzinfo is None:
+                raise HTTPException(422, "started_at and finished_at need their offset")
+        try:
+            quiz, new = quizzes.finish_offline(body.mock, body.client_id, body.questions, body.started_at,
+                                               body.finished_at, body.answers, body.seconds)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        if new:
+            await finished(quiz)
+        return JSONResponse(quizzes.quiz_json(quiz), status_code=201 if new else 200)
+
     @app.post("/v1/quizzes", dependencies=[Depends(auth)])
     async def start_quiz(body: QuizStart):
         cid = course_or_404(body.course)
@@ -2920,22 +2957,30 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     async def finish_quiz(quiz_id: str, body: QuizFinish):
         quiz_or_404(quiz_id)
         answers = {n: open_answer(a) for n, a in body.answers.items()}
+        at = None
+        if body.finished_at is not None and body.finished_at.tzinfo is not None:
+            at = min(body.finished_at.astimezone(timezone.utc), datetime.now(timezone.utc)).isoformat()
         try:
-            quiz = quizzes.finish(quiz_id, answers, body.seconds)
+            quiz = quizzes.finish(quiz_id, answers, body.seconds, at=at)
         except ValueError as e:
             raise HTTPException(409, str(e))
+        await finished(quiz)
+        return quizzes.quiz_json(quiz)
+
+    async def finished(quiz: dict) -> None:
+        """After a practice or mock exam is handed in: its open answers marked in the background (the result posted
+        then), else Professor's note in the course chat now."""
         if quiz["kind"] == "study":  # the Study page shows how it went: nothing to post
-            return quizzes.quiz_json(quiz)
-        if quizzes.grading(quiz):  # the open answers are marked in the background, and the result posted then
-            notebook.enqueue(quiz["course_id"], "grade", quiz=quiz_id)
-            return quizzes.quiz_json(quiz)
-        # Professor's note in the course chat; the missed questions go in the note it reads, for "go through them".
+            return
+        if quizzes.grading(quiz):
+            notebook.enqueue(quiz["course_id"], "grade", quiz=quiz["public_id"])
+            return
+        # The missed questions go in the note Professor reads, for "go through them".
         try:
             await agent.post(study.chat(quiz["course_id"]), quizzes.note(quiz), quizzes.summary(quiz),
                              [quizzes.card(quiz)])
         except Exception:
             log.exception("couldn't post a practice exam's result")
-        return quizzes.quiz_json(quiz)
 
     # -- review sessions ---------------------------------------------------------------
 

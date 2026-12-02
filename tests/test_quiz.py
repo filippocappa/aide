@@ -736,3 +736,65 @@ def test_a_practice_rounds_times_kept_for_estimates(nb):
     assert rows[0][1] != 2  # right but slow is not Hard in a round: a long case takes its time
     mi = nb.api.get(f"/v1/quizzes/misses?course={cid}", headers=AUTH).json()
     assert (mi["per_question"], mi["timed"]) == (68, 2) and mi["topics"][0]["per_question"] == 68
+
+
+def test_a_practice_round_taken_offline_and_sent_in_later(nb):
+    from aide.notebook import mock_questions
+    import aide.quiz as quiz_mod
+    cid = nb.macro["id"]
+    quizzes = QuizStore(nb.notebook)
+
+    def round_(text: str) -> dict:
+        body = "\n\n".join(f"**{n}.** {text} {n}?\n- A) a\n- B) b\n- C) c\n- D) d\n\n> Topic: [[X]]\n> [!hint]- Hint\n"
+                           f"> Look.\n\n> [!success]- Answer\n> **B**. Why." for n in (1, 2))
+        return nb.notebook.add_mock(cid, 4, {"right": 1, "wrong": -0.25, "blank": 0}, mock_questions(body, {}), body)
+
+    first, second = round_("Alfa"), round_("Beta")
+    nb.notebook.add_mock(cid, 8, {"right": 1, "wrong": 0, "blank": 0},  # a mock like the real one: not offline
+                         mock_questions("**1.** Real?\n- A) a\n- B) b\n\n> [!success]- Answer\n> **A**. Why.", {}), "")
+    q = quizzes.start_mock(first["public_id"])
+    quizzes.finish(q["public_id"], {"1": "A", "2": "B"})  # Alfa 1 wrong: a redo for the next
+
+    quiz_mod.REDO_AFTER, after = -1, quiz_mod.REDO_AFTER
+    try:
+        pack = nb.api.get(f"/v1/quizzes/offline?course={cid}", headers=AUTH).json()
+    finally:
+        quiz_mod.REDO_AFTER = after
+    assert [r["mock"] for r in pack["rounds"]] == [first["public_id"], second["public_id"]]
+    beta = pack["rounds"][1]
+    assert [x["text"] for x in beta["questions"]] == ["Alfa 1?", "Beta 1?", "Beta 2?"]
+    assert beta["questions"][0]["redo"] is True and beta["minutes"] == 6
+    assert all(x["key"] == "B" and x["explanation"] and x["hint"] and x["qkey"] for x in beta["questions"])
+    assert "answer" not in beta["questions"][1] and beta["id"] is None
+
+    sent = {"client_id": "o_7f3a9c2e1b", "course": cid, "mock": second["public_id"],
+            "questions": [x["qkey"] for x in beta["questions"]], "answers": {"1": "B", "2": "B", "3": "C"},
+            "seconds": {"2": 30}, "started_at": "2026-12-02T09:00:00+01:00", "finished_at": "2026-12-02T09:05:00+01:00"}
+    r = nb.api.post("/v1/quizzes/offline", json=sent, headers=AUTH)
+    assert r.status_code == 201, r.text
+    done = r.json()
+    assert done["finished_at"] and done["mock"] == second["public_id"] and done["count"] == 3
+    assert {k: done["score"][k] for k in ("right", "wrong", "max")} == {"right": 1, "wrong": 1, "max": 2.0}
+    assert done["questions"][0]["redo"] is True and done["questions"][0]["correct"] is True
+    at = quizzes.conn.execute("SELECT answered_at FROM quiz_answers ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert at.startswith("2026-12-02T08:05:00")  # when it was handed in, not when it reached the server
+    assert nb.api.post("/v1/quizzes/offline", json=sent, headers=AUTH).json()["id"] == done["id"]  # once only
+    assert quizzes.conn.execute("SELECT COUNT(*) FROM quizzes WHERE mock = ?", (second["public_id"],)).fetchone()[0] == 1
+    [m] = [m for m in quizzes.mocks_json(cid) if m["id"] == second["public_id"]]
+    assert m["taken"] == 1
+
+    gone = sent | {"client_id": "o_000000000", "questions": ["nothing like it"]}
+    assert nb.api.post("/v1/quizzes/offline", json=gone, headers=AUTH).status_code == 409
+
+
+def test_a_round_handed_in_late_keeps_the_time_it_was_handed_in(nb):
+    from aide.notebook import mock_questions
+    cid = nb.macro["id"]
+    body = "**1.** Q?\n- A) a\n- B) b\n- C) c\n- D) d\n\n> Topic: [[X]]\n> [!hint]- Hint\n> Look.\n\n> [!success]- Answer\n> **A**. Why."
+    m = nb.notebook.add_mock(cid, 4, {"right": 1, "wrong": 0, "blank": 0}, mock_questions(body, {}), body)
+    q = nb.api.post("/v1/quizzes", json={"course": cid, "mock": m["public_id"]}, headers=AUTH).json()
+    assert q["questions"][0]["qkey"]
+    nb.api.post(f"/v1/quizzes/{q['id']}/finish", headers=AUTH,
+                json={"answers": {"1": "A"}, "finished_at": "2026-12-01T22:30:00+01:00"})
+    at = QuizStore(nb.notebook).conn.execute("SELECT answered_at FROM quiz_answers").fetchone()[0]
+    assert at.startswith("2026-12-01T21:30:00")

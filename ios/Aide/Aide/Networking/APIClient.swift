@@ -1622,10 +1622,24 @@ final class APIClient {
         try await send("POST", "/v1/quizzes/\(id)/translate", body: ["lang": lang], timeout: 150)
     }
 
+    /// Kept on the device, so the Study page's rounds card shows with no server (`cached("mocks-<course>")`).
     func mocks(course: Int) async throws -> [MockExam] {
-        let list: MockExamList = try await send("GET", "/v1/notebook/mocks",
-                                                query: [URLQueryItem(name: "course", value: String(course))])
+        let list: MockExamList = try await remembered("mocks-\(course)", "/v1/notebook/mocks",
+                                                      query: [URLQueryItem(name: "course", value: String(course))])
         return list.mocks
+    }
+
+    /// The course's practice rounds with their keys, kept on the device to take one offline (`OfflineRounds`).
+    func offlineRounds(course: Int) async throws -> OfflineRoundList {
+        try await remembered(Self.offlineRoundsKey(course), "/v1/quizzes/offline",
+                             query: [URLQueryItem(name: "course", value: String(course))])
+    }
+
+    static func offlineRoundsKey(_ course: Int) -> String { "offline-rounds-\(course)" }
+
+    /// A practice round taken offline, handed in now: the Quiz it made (the same again for the same client id).
+    func sendOfflineRound(_ body: OfflineRoundBody) async throws -> Quiz {
+        try await send("POST", "/v1/quizzes/offline", body: body)
     }
 
     /// Professor writes one like the real exam, in the background.
@@ -1635,9 +1649,12 @@ final class APIClient {
     }
 
     /// Answers by question number; a question left out is blank.
-    func finishQuiz(_ id: String, answers: [Int: QuizAnswer], seconds: [Int: Double] = [:]) async throws -> Quiz {
+    /// `finishedAt`: when it was handed in on the device, for one sent later (`OfflineRounds`).
+    func finishQuiz(_ id: String, answers: [Int: QuizAnswer], seconds: [Int: Double] = [:],
+                    finishedAt: Date? = nil) async throws -> Quiz {
         let body = QuizFinishBody(answers: Dictionary(uniqueKeysWithValues: answers.map { (String($0.key), $0.value) }),
-                                  seconds: Dictionary(uniqueKeysWithValues: seconds.map { (String($0.key), $0.value) }))
+                                  seconds: Dictionary(uniqueKeysWithValues: seconds.map { (String($0.key), $0.value) }),
+                                  finishedAt: finishedAt.map(Wire.utc))
         return try await send("POST", "/v1/quizzes/\(id)/finish", body: body)
     }
 

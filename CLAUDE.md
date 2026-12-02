@@ -404,7 +404,11 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Not tried for real on the phone yet.
 - **Study:** Moodle files, lecture notes from recordings, notebooks, lessons, quizzes and the Study page, practice and
   mock exams, spaced repetition (#63), Ask Professor about a passage or beside a PDF (#64, #65), the exam plan and study week (#68), focus sessions (#54), Esse3 (#74: sessions,
-  bookings, transcript; sign-up as an errand, #75). Recording on the phone and an Esse3 sign-up aren't tried for real yet.
+  bookings, transcript; sign-up as an errand, #75). Practice rounds offline (2026-12-02, `Support/OfflineRounds.swift`,
+  `GET`/`POST /v1/quizzes/offline`): each course's rounds come down with their keys when the Study page loads; with
+  Aide unreachable a round is taken, checked and scored on the device (or one already started goes on there), and
+  sent when Aide answers again. Multiple choice only, so no model is needed. Recording on the phone and an Esse3
+  sign-up aren't tried for real yet.
 - **Errands:** Aide's Chrome on cappa for shops and bookings (#22), the live view, price watches and timed drops
   (#57), release trackers, the bot-check fixes (#76).
 - **Getting around:** GTT trams (alerts, Live Activities, following the ride), leave-now for events, Maps, web search.
