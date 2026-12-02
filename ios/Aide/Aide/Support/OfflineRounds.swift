@@ -47,6 +47,19 @@ final class OfflineRounds: ObservableObject {
 
     // MARK: The rounds kept
 
+    private var downloaded: Date?
+
+    /// Brings every course's rounds down, so they're on the device without the Study page being opened: each time
+    /// the app comes forward, at most every 30 minutes, and only once Aide answered.
+    func download(_ api: APIClient) async {
+        if let downloaded, Date.now.timeIntervalSince(downloaded) < 1800 { return }
+        guard let overview = try? await api.study() else { return }
+        for course in overview.courses {
+            guard (try? await api.offlineRounds(course: course.id)) != nil else { return }
+        }
+        downloaded = .now
+    }
+
     /// The course's rounds as they last came down, each with its keys.
     func rounds(course: Int, api: APIClient) -> [Quiz] {
         api.cached(Self.key(course), as: OfflineRoundList.self)?.0.rounds ?? []
