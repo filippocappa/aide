@@ -1207,6 +1207,11 @@ every 10 min, and at once after a change to the notes, the dates or these settin
 course's dates (`"course"`), else the likely date the user gave (`"expected"`). `fallback`: the next one of the same
 kind, and whether the hours would fit by then. A course with none is in `undated`, not planned.
 
+**Passed courses** (since 2026-12-03) aren't planned: those Esse3's transcript has passed, and those the user marked
+passed before it's recorded (`passed` on the course, or Professor's `course_passed`). They're in `passed`:
+`[{"course": 4, "name": "business law", "grade": "21" or null, "on": "2026-12-03", "from": "user" or "esse3"}]`.
+Study now, study plans and tomorrow's plan follow, since they read the plan's targets.
+
 **The work,** per written notebook topic (only the topics a mid-term covers, when the user picked them):
 - learn: its words at 60 a minute, less the larger of its lesson's progress and the share of its questions and cards
   last answered right;
@@ -1236,11 +1241,11 @@ backwards from the date (review last, then mocks, practise, learn): a target tha
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/study/plan` | `?fresh=true` to work it out now | Plan |
-| `PUT /v1/study/plan/courses/{id}` | `{"expected": "2027-01-20" or null}` and/or `{"key": "<target key>", "topics": ["t_…"] or null}` | Plan. `422`: a date not after today, an unknown topic, topics without `key`. `404` unknown course |
+| `PUT /v1/study/plan/courses/{id}` | `{"expected": "2027-01-20" or null}` and/or `{"key": "<target key>", "topics": ["t_…"] or null}` and/or `{"passed": {"grade": "21"} or true or null}` | Plan. `422`: a date not after today, an unknown topic, topics without `key`. `404` unknown course |
 | `GET /v1/study/settings` | | `{"term_cap_min": 120, "season_cap_min": 240, "day_plan": true, "day_plan_at": "21:00"}` |
 | `PATCH /v1/study/settings` | any of them: the caps 15–600; `day_plan` true or false, `day_plan_at` "HH:MM" (since 2026-11-25, tomorrow's plan below) | the same. `422` out of range or unknown |
 
-Plan: `{"computed_at": "…+01:00", "today": [Block], "targets": [Target], "undated": [{"course": 7, "name": "…"}],
+Plan: `{"computed_at": "…+01:00", "today": [Block], "targets": [Target], "undated": [{"course": 7, "name": "…"}], "passed": [Passed],
 "settings": {"term_cap_min", "season_cap_min"}, "season_from": "2026-12-20" or null, "assumptions": {"read_wpm",
 "card_min", "question_min", "exercise_min": {"value": 1.5, "learnt": false, "answers": 4}, "runs": 3, "card_rounds": 3,
 "mock_factor": 1.5, "review_share": 0.15}}`.

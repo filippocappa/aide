@@ -283,6 +283,41 @@ async def test_an_expected_date_and_a_mid_terms_topics(tmp_path):
     assert [x["title"] for x in t["topics"]] == ["IS-LM"] and t["topics_chosen"] == [a["public_id"]]
 
 
+async def test_a_passed_course_leaves_the_plan(tmp_path):
+    db, study, notebook, quizzes, plan = make(tmp_path, lectures("macroeconomics", [-14, -7, -1])
+                                              + lectures("business law", [-13, -6, -2]))
+    macro, law = await course(study, "macroeconomics"), await course(study, "business law")
+    for c in (macro, law):
+        written(notebook, c["id"], f"{c['name']} topic")
+        notebook.add_date(c["id"], {"what": "exam", "kind": "exam", "date": (TODAY + timedelta(days=7)).isoformat()})
+    assert {t["course"] for t in (await plan.plan(NOW))["targets"]} == {macro["id"], law["id"]}
+
+    plan.set_passed(law["id"], True, "21", today=TODAY)  # proposed, not yet on Esse3
+    out = await plan.plan(NOW)
+    assert [t["course"] for t in out["targets"]] == [macro["id"]]
+    assert out["passed"] == [{"course": law["id"], "name": "business law", "grade": "21",
+                              "on": TODAY.isoformat(), "from": "user"}]
+    assert "Passed (not planned): business law (21)" in plan.text(out)
+
+    plan.set_passed(law["id"], False)
+    assert len((await plan.plan(NOW))["targets"]) == 2
+
+    # Esse3's transcript counts by itself
+    db.conn.execute("CREATE TABLE IF NOT EXISTS esse3_courses (code TEXT, name TEXT, year INTEGER, credits REAL, "
+                    "status TEXT, grade TEXT, passed_on TEXT, attended TEXT, course_id INTEGER)")
+    db.conn.execute("INSERT INTO esse3_courses VALUES ('SEM0252', 'MACROECONOMICS', 2, 12, 'passed', '27', "
+                    "'2026-12-18', '2026/2027', ?)", (macro["id"],))
+    db.conn.commit()
+    plan.invalidate()
+    out = await plan.plan(NOW)
+    assert [t["course"] for t in out["targets"]] == [law["id"]]
+    assert out["passed"][0]["from"] == "esse3" and out["passed"][0]["grade"] == "27"
+
+    tool = next(t for t in examplan_tools(plan, study) if t.name == "course_passed")
+    assert "Marked business law passed (21)" in await tool.handler(course="business law", grade="21")
+    assert (await plan.plan(NOW))["targets"] == []
+
+
 async def test_the_pace_is_learnt_from_answers(tmp_path):
     db, study, notebook, quizzes, plan = make(tmp_path, lectures("macroeconomics", [-14, -7, -1]))
     macro = await course(study, "macroeconomics")
@@ -333,7 +368,15 @@ async def test_the_api_and_professors_tool(tmp_path):
     assert api.patch("/v1/study/settings", json={"term_cap_min": 90}, headers=AUTH).json()["term_cap_min"] == 90
     assert api.patch("/v1/study/settings", json={"term_cap_min": 0}, headers=AUTH).status_code == 422
 
-    tool, = examplan_tools(plan, study)  # no plans: no propose_study_week
+    r = api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": {"grade": 24}}, headers=AUTH)
+    assert r.json()["targets"] == [] and r.json()["passed"][0]["grade"] == "24"
+    assert api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": "yes"}, headers=AUTH).status_code == 422
+    r = api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": None}, headers=AUTH)
+    assert r.json()["passed"] == [] and r.json()["targets"][0]["date"] == guess
+
+    # no plans: no propose_study_week
+    assert [t.name for t in examplan_tools(plan, study)] == ["course_passed", "study_plan"]
+    tool = examplan_tools(plan, study)[1]
     text = await tool.handler(course="macroeconomics")
     assert "macroeconomics: exam" in text and "the user's guess" in text
     with pytest.raises(ValueError):
@@ -411,7 +454,7 @@ async def test_the_week_goes_into_free_time(tmp_path):
 async def test_proposing_the_week(tmp_path):
     db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 15)
     plans = PlanStore(db.conn, ROME, study.calendar)
-    propose, show = examplan_tools(plan, study, plans, lambda: ("c_chat", "professor"))
+    propose, _, show = examplan_tools(plan, study, plans, lambda: ("c_chat", "professor"))
     assert propose.name == "propose_study_week"
     text = await propose.handler()
     assert "review sessions" in text and text.attachment["type"] == "events"

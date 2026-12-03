@@ -22,10 +22,10 @@ short of learning: it should have started earlier.
 
 import asyncio
 import copy
-import sqlite3
 import json
 import logging
 import re
+import sqlite3
 import statistics
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS exam_plan_history (  -- each day's estimate per cours
 
 KEY = "study_plan"
 DEFAULTS = {"term_cap_min": 120, "season_cap_min": 240, "expected": {}, "topics": {}, "day_plan": True,
-            "day_plan_at": "21:00"}
+            "day_plan_at": "21:00", "passed": {}}
 CAP = (15, 600)  # a daily cap's range, minutes
 PACE = {"read_wpm": 60.0, "card_min": 0.5, "question_min": 1.5, "exercise_min": 12.0}  # defaults until learnt
 LEARNT = 20  # answers of a kind before its pace is the user's own
@@ -227,6 +227,31 @@ class ExamPlan:
                 raise ValueError("pick at least one topic, or send null for all")
             s["topics"][key] = list(dict.fromkeys(topics))
         self._save(s)
+
+    def set_passed(self, course_id: int, passed: bool, grade: str | None = None,
+                   today: date | None = None) -> None:
+        """A course the user passed, before Esse3's transcript says so (a grade proposed, not yet recorded): out of
+        the plan. False takes the mark away (Esse3's own "passed" still holds)."""
+        s = self.settings()
+        if passed:
+            s["passed"][str(course_id)] = {"grade": str(grade).strip() if grade not in (None, "") else None,
+                                           "on": (today or datetime.now(self.tz).date()).isoformat()}
+        else:
+            s["passed"].pop(str(course_id), None)
+        self._save(s)
+
+    def passed(self, s: dict | None = None) -> dict[int, dict]:
+        """The courses passed: the user's marks, then Esse3's transcript over them. {course id: {grade, on, from}}."""
+        out = {int(cid): {"grade": m.get("grade"), "on": m.get("on"), "from": "user"}
+               for cid, m in (s or self.settings())["passed"].items()}
+        try:
+            rows = self.conn.execute("SELECT course_id, grade, passed_on FROM esse3_courses "
+                                     "WHERE status = 'passed' AND course_id IS NOT NULL").fetchall()
+        except sqlite3.OperationalError:  # no Esse3 on this server
+            rows = []
+        for cid, grade, on in rows:
+            out[cid] = {"grade": grade, "on": on, "from": "esse3"}
+        return out
 
     def invalidate(self, *_) -> None:
         """What the plan reads changed (notes, dates, settings): the next read works it out again."""
@@ -509,8 +534,12 @@ class ExamPlan:
         data = {c["id"]: self._course_data(c["id"]) for c in courses}
         pace = self._pace({cid: d["kinds"] for cid, d in data.items()}, now)
 
-        targets, undated = [], []
+        targets, undated, passed = [], [], []
+        done = self.passed(s)
         for c in courses:
+            if c["id"] in done:  # passed: nothing left to plan
+                passed.append({"course": c["id"], "name": c["name"], **done[c["id"]]})
+                continue
             found = self._targets(c, today, s)
             if found is None:
                 undated.append({"course": c["id"], "name": c["name"]})
@@ -570,7 +599,7 @@ class ExamPlan:
                 today_blocks += self._today(t, laid[today])
         self._history(today, out_targets, targets)
         return {"computed_at": local.replace(microsecond=0).isoformat(), "today": today_blocks,
-                "targets": out_targets, "undated": undated, "settings": self.caps(),
+                "targets": out_targets, "undated": undated, "passed": passed, "settings": self.caps(),
                 "season_from": season_from.isoformat() if season_from else None,
                 "assumptions": {**{k: v for k, v in pace.items() if k != "runs"}, "runs": pace["runs"],
                                 "card_rounds": ROUNDS, "mock_factor": MOCK_FACTOR, "review_share": REVIEW_SHARE}}
@@ -793,10 +822,15 @@ class ExamPlan:
         if undated:
             lines.append("No exam date (not planned; the user can set a likely one on the plan's page): "
                          + ", ".join(u["name"] for u in undated))
+        passed = [p for p in plan.get("passed", []) if course_id is None or p["course"] == course_id]
+        if passed:
+            lines.append("Passed (not planned): " + ", ".join(
+                p["name"] + (f" ({p['grade']})" if p["grade"] else "")
+                + (" — proposed, to be recorded on Esse3" if p["from"] == "user" else "") for p in passed))
         caps = plan["settings"]
         lines.append(f"Daily caps: {caps['term_cap_min']} min in term, {caps['season_cap_min']} min from "
                      f"{plan['season_from'] or 'the end of lectures'}.")
-        return "\n".join(lines) if items or undated else "No courses to plan."
+        return "\n".join(lines) if items or undated or passed else "No courses to plan."
 
 
 MIN_PIECE = 30  # minutes: no session shorter
@@ -1030,6 +1064,26 @@ def examplan_tools(store: ExamPlan, study, plans=None, where=None) -> list[Tool]
                   {"type": "object", "properties": {"start": {
                       "type": "string", "description": "The first day, YYYY-MM-DD; today when left out"}},
                    "required": [], "additionalProperties": False}, propose_study_week)] if plans is not None else []
+    async def course_passed(course: str, grade: str | None = None, undo: bool = False) -> str:
+        c = study.course_by_name(course) or (study.course(int(course)) if course.isdigit() else None)
+        if c is None:
+            raise ValueError(f"no course {course!r}; see list_courses")
+        store.set_passed(c["id"], not undo, grade)
+        if undo:
+            return f"{c['name']} is back in the exam plan (unless Esse3's transcript has it passed)."
+        return (f"Marked {c['name']} passed" + (f" ({grade})" if grade else "") + ": out of the exam plan, Study "
+                "now and tomorrow's plan. Its notes and quizzes stay. Esse3's exam sign-ups are separate: see "
+                "exam_signups.")
+
+    tools.append(Tool("course_passed",
+                      "Mark a course passed (the user says they passed, or a grade was proposed they'll accept): it "
+                      "leaves the exam plan, Study now and the day plans. Once Esse3's transcript has it, that counts "
+                      "by itself. undo: put it back.",
+                      {"type": "object", "properties": {
+                          "course": {"type": "string", "description": "The course's name"},
+                          "grade": {"type": "string", "description": "The grade, e.g. \"21\" or \"30L\", if known"},
+                          "undo": {"type": "boolean", "description": "Take the mark away"}},
+                       "required": ["course"], "additionalProperties": False}, course_passed))
     return tools + [Tool("study_plan",
                  "The exam plan: for each course's next exam or mid-term, the hours still needed (learn, practise, "
                  "mocks, review), the free hours before it, whether it fits, today's blocks and the warnings. Worked "

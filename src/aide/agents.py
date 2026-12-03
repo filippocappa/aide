@@ -50,7 +50,7 @@ STUDY = ("list_courses", "list_lectures", "read_lecture", "search_study", "list_
          "undo_page_tidy", "start_notebook", "rewrite_introduction", "find_figures", "write_exercises", "read_exercises",
          "write_mock_exam", "notes_writer", "quiz_me", "quiz_answer", "end_quiz", "study_progress", "add_review_session",
          "cancel_review_session", "course_dates", "add_course_date", "edit_course_date", "hide_course_date",
-         "start_focus", "focus_status", "study_plan", "make_study_plan", "change_study_plan", "propose_study_week", "exam_signups", "sign_up_for_exam",
+         "start_focus", "focus_status", "study_plan", "course_passed", "make_study_plan", "change_study_plan", "propose_study_week", "exam_signups", "sign_up_for_exam",
          "cancel_exam_signup", "draw_chart")
 
 

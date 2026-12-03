@@ -2021,11 +2021,19 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         plan = examplan_or_404()
         if study.course(course_id) is None:
             raise HTTPException(404, f"no course {course_id}")
-        if unknown := set(body) - {"expected", "key", "topics"}:
+        if unknown := set(body) - {"expected", "key", "topics", "passed"}:
             raise HTTPException(422, f"unknown fields: {', '.join(sorted(unknown))}")
         try:
             if "expected" in body:
                 plan.set_expected(course_id, date.fromisoformat(body["expected"]) if body["expected"] else None)
+            if "passed" in body:
+                mark = body["passed"]
+                if mark is not None and mark is not True and mark is not False and not isinstance(mark, dict):
+                    raise ValueError("passed is true, {\"grade\": \"21\"}, or null")
+                grade = mark.get("grade") if isinstance(mark, dict) else None
+                if grade is not None and not isinstance(grade, (str, int)):
+                    raise ValueError("grade is text, like \"21\" or \"30L\"")
+                plan.set_passed(course_id, bool(mark), None if grade is None else str(grade))
             if "topics" in body:
                 if not isinstance(body.get("key"), str) or not body["key"]:
                     raise ValueError("topics need the target's key")
