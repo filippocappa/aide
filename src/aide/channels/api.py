@@ -200,6 +200,7 @@ class FilePatch(BaseModel):
     name: str | None = None
     course: int | None = None
     lecture: str | None = None  # null: course material
+    sheet: bool | None = None  # a summary or formula sheet; null: guessed from the name again
 
 
 class MoodleConnect(BaseModel):
@@ -2266,6 +2267,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             fields["lecture_id"] = target["id"] if target else None
             if target and "course" not in changes and target["course_id"] is not None:
                 fields["course_id"] = target["course_id"]
+        if "sheet" in changes:
+            fields["sheet"] = None if changes["sheet"] is None else int(changes["sheet"])
         f = study.files.update(file_id, **fields)
         if target is not None:
             study.rewrite(target["id"])

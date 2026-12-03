@@ -195,6 +195,7 @@ final class AppEnvironment: ObservableObject {
         _ = await healthUpload
         await OfflineRounds.shared.flush(api) // practice rounds handed in while Aide was down
         Task { await OfflineRounds.shared.download(api) } // and every course's rounds, to take one offline
+        Task { await SheetCache.shared.download(api) } // and the courses' sheets, to read them offline
         await health.writeLogged()
         await health.writeMeals()
         await health.writeWeights()

@@ -1123,7 +1123,9 @@ Lecture object:
 Course: `{"id": 2, "name": "macroeconomics", "lectures": 5, "files": 3, "last_lecture": "2026-10-21T08:02:00+02:00" or
 null, "next_exam": {"date": "2026-11-10T09:00:00+01:00", "title": "Macroeconomics exam"} or null, "chat": "c_…" or null,
 "notebook": {"topics": 11, "questions": 65, "proposals": 1, "writing": false} or null}`.
-`files` counts its files (since 2026-10-21). `notebook` is null until the course's notebook is started (below);
+`files` counts its files (since 2026-10-21). Since 2026-12-03 it has `"sheets": [File]`: its summaries and formula
+sheets (File's `sheet`), the shortest first, for the Sheets on the Study page and the course's page (the app keeps them
+for offline). `notebook` is null until the course's notebook is started (below);
 `topics` counts the written ones, `proposals` the pending ones, `writing` is true while one is applied.
 Since 2026-10-31 it also has `"mastery": [{"id": "t_…", "title": "…", "known": 4, "learning": 2, "unseen": 3}]`, a
 row per written topic in the notebook's order: its multiple-choice questions and flashcards last answered right
@@ -1404,10 +1406,13 @@ up within 36 hours of a lecture of its course is attached to it by itself (at mo
 File object:
 ```json
 {"id": "f_3f9a1c2b4d5e", "course": 2, "lecture": "l_…" or null, "name": "Week 3 slides.pdf", "section": "",
- "size": 2481920, "pages": 42, "scanned": false, "source": "upload", "sha256": "9f2c…",
+ "size": 2481920, "pages": 42, "scanned": false, "source": "upload", "sha256": "9f2c…", "sheet": false,
  "added_at": "2026-10-21T12:00:00+02:00"}
 ```
 - `sha256` (since 2026-11-11): the PDF's SHA-256, hex, to tell a file already sent.
+- `sheet` (since 2026-12-03): a summary or formula sheet, one of the course's Sheets. Guessed from the name (a
+  formulario, a cheat or formula sheet, a study guide, a riassunto, "… in two pages", "… 3 pages", "… explained") for
+  course material not a lecture's, until the user says (`PATCH`).
 - `scanned`: no text layer (a scan). The server reads each of its pages once with the model, from the page's
   image (pages with no text in other files too), in the background; from then on they're searched and read as text.
   A lecture still sees its pages as images.
@@ -1421,7 +1426,7 @@ File object:
 | `GET /v1/files/{id}` | | the File. `404` unknown. |
 | `GET /v1/files/{id}/pdf` | | the PDF itself |
 | `GET /v1/files/{id}/pages/{n}` | | page `n` (from 1) drawn as a JPEG: a figure in the notes. `404` unknown file or no such page. |
-| `PATCH /v1/files/{id}` | any of `name`, `course` (null: unfiled), `lecture` (null: course material again) | the File. Attaching it to a lecture rewrites that lecture's notes. |
+| `PATCH /v1/files/{id}` | any of `name`, `course` (null: unfiled), `lecture` (null: course material again), `sheet` (true or false: in the course's Sheets or not; null: guessed from the name again; since 2026-12-03) | the File. Attaching it to a lecture rewrites that lecture's notes. |
 | `DELETE /v1/files/{id}` | | `{"ok": true}` (immediate). The lecture's notes stay as they are. |
 
 Deleting a lecture keeps its files, as course material. Files are in the backups (`~/aide-backups/files`).

@@ -570,3 +570,24 @@ def test_a_file_from_the_course_folder_isnt_added_twice(env):
     macro = study.course_by_name("macroeconomics")["id"]
     assert add_pdf(api, again, course=macro, **{"from": "folder"}).status_code == 201  # another course's
     assert add_pdf(api, course=law, **{"from": "elsewhere"}).status_code == 400
+
+
+def test_summaries_and_formula_sheets_are_the_courses_sheets(env):
+    api, study, *_ = env()
+    api.get("/v1/study", headers=AUTH)
+    law = study.course_by_name("business law")["id"]
+    slides = add_pdf(api, course=law).json()
+    long = add_pdf(api, make_pdf(None, ["Part II explained", "page two of it", "page three of it"]), course=law,
+                   name="Business law - Part II explained").json()
+    short = add_pdf(api, make_pdf(None, ["Part II in two pages", "the second page"]), course=law,
+                    name="Business_law-Part_II_in_two_pages").json()
+    assert (slides["sheet"], long["sheet"], short["sheet"]) == (False, True, True)
+    course = {c["name"]: c for c in api.get("/v1/study", headers=AUTH).json()["courses"]}["business law"]
+    assert [s["id"] for s in course["sheets"]] == [short["id"], long["id"]]  # the shortest first
+    # The user's say beats the name, both ways, and null hands it back to the name.
+    assert api.patch(f"/v1/files/{slides['id']}", json={"sheet": True}, headers=AUTH).json()["sheet"] is True
+    assert api.patch(f"/v1/files/{long['id']}", json={"sheet": False}, headers=AUTH).json()["sheet"] is False
+    course = {c["name"]: c for c in api.get("/v1/study", headers=AUTH).json()["courses"]}["business law"]
+    assert [s["id"] for s in course["sheets"]] == [short["id"], slides["id"]]
+    assert api.patch(f"/v1/files/{long['id']}", json={"sheet": None}, headers=AUTH).json()["sheet"] is True
+    assert api.patch(f"/v1/files/{long['id']}", json={"name": "Handout"}, headers=AUTH).json()["sheet"] is False

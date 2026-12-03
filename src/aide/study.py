@@ -460,7 +460,8 @@ class StudyStore:
         return {"id": c["id"], "name": c["name"], "lectures": c["lectures"], "files": self.files.count(c["id"]),
                 "last_lecture": self.local(c["last_lecture"]) if c["last_lecture"] else None,
                 "next_exam": {"date": exam.start.astimezone(self.tz).isoformat(), "title": exam.title} if exam else None,
-                "chat": self.course_chat(c)}
+                "chat": self.course_chat(c),
+                "sheets": [self.files.as_json(f) for f in self.files.sheets(c["id"])]}
 
 
 REVIEW_PREFIX = "Review: "  # review sessions (reviews.py) in the study calendar: never a course

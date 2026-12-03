@@ -1252,10 +1252,17 @@ final class APIClient {
         return list.files
     }
 
+    /// Puts a file in its course's Sheets (a summary or formula sheet), or takes it out.
+    func setSheet(_ id: String, _ on: Bool) async throws -> StudyFile {
+        try await send("PATCH", "/v1/files/\(id)", body: SheetChange(sheet: on))
+    }
+
     func courseChat(_ course: Int) async throws -> String {
         let chat: CourseChat = try await send("POST", "/v1/study/courses/\(course)/chat", body: EmptyBody())
         return chat.conversationId
     }
+
+    private struct SheetChange: Encodable { let sheet: Bool }
 
     /// A file's PDF, or one page of it drawn as a JPEG (a figure in the notes), kept in memory once fetched.
     func fileData(_ id: String, page: Int? = nil) async throws -> Data {

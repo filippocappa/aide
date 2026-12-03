@@ -904,8 +904,14 @@ struct PDFSheet: View {
                 let data = try await env.api.fileData(file.id)
                 guard let pdf = PDFDocument(data: data) else { throw APIError.badResponse }
                 document = pdf
+                if file.sheet == true { SheetCache.shared.save(data, for: file.id) } // to open offline
             } catch {
-                self.error = error.localizedDescription
+                // A course's sheet opens from the device with no server (`SheetCache`).
+                if let kept = SheetCache.shared.data(file.id), let pdf = PDFDocument(data: kept) {
+                    document = pdf
+                } else {
+                    self.error = error.localizedDescription
+                }
             }
         }
     }

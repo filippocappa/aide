@@ -3089,6 +3089,8 @@ struct StudyCourse: Decodable, Identifiable, Hashable {
     var notebook: CourseNotebook?
     /// Passed (Esse3's transcript, or marked before it's recorded): no exam, rounds or review for it any more.
     var passed: CoursePassed?
+    /// Its summaries and formula sheets, the shortest first (newer servers).
+    var sheets: [StudyFile]? = nil
 
     /// "macroeconomics" as "Macroeconomics".
     var title: String { name.prefix(1).uppercased() + name.dropFirst() }
@@ -3376,6 +3378,8 @@ struct StudyFile: Decodable, Identifiable, Hashable {
     var sha256: String? = nil
     /// A course folder's file the course already had: this is that file (`from=folder`, #73).
     var duplicate: Bool? = nil
+    /// A summary or formula sheet: the course's Sheets (newer servers).
+    var sheet: Bool? = nil
 }
 
 /// A file a topic was written from, with the pages used ([]: all of it).

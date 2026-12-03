@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS study_files (
     source_key  TEXT UNIQUE,  -- Moodle: the file's URL without the token
     source_time INTEGER,  -- Moodle: when it was last changed there (epoch seconds)
     sha256      TEXT,     -- the PDF's, to know a file sent again (#73)
+    sheet       INTEGER,  -- a summary or formula sheet: 1 yes, 0 no (the user's), NULL guessed from the name
     added_at    TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -167,6 +168,9 @@ class FileStore:
         if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'study_files'").fetchone() and "sha256" not in {
                 c["name"] for c in self.conn.execute("PRAGMA table_info(study_files)")}:
             self.conn.execute("ALTER TABLE study_files ADD COLUMN sha256 TEXT")
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'study_files'").fetchone() and "sheet" not in {
+                c["name"] for c in self.conn.execute("PRAGMA table_info(study_files)")}:
+            self.conn.execute("ALTER TABLE study_files ADD COLUMN sheet INTEGER")
         self.conn.executescript(SCHEMA)
         self.on_add: list[Callable[[], None]] = []  # the page reader's kick
         for row in self.conn.execute("SELECT id, public_id FROM study_files WHERE sha256 IS NULL").fetchall():
@@ -272,11 +276,17 @@ class FileStore:
             "SELECT * FROM study_files" + (f" WHERE {sql}" if sql else "")
             + " ORDER BY COALESCE(source_time, CAST(strftime('%s', added_at) AS INTEGER)), id", tuple(where.values()))]
 
+    def sheets(self, course_id: int) -> list[dict]:
+        """The course's summaries and formula sheets (`is_sheet`), the shortest first: the one to open before the
+        exam."""
+        return sorted((f for f in self.files(course_id, material=True) if is_sheet(f)),
+                      key=lambda f: (f["pages"], f["name"].casefold()))
+
     def count(self, course_id: int) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM study_files WHERE course_id = ?", (course_id,)).fetchone()[0]
 
     def update(self, public_id: str, **fields) -> dict:
-        """name, course_id or lecture_id (None detaches it: course material)."""
+        """name, course_id, lecture_id (None detaches it: course material) or sheet (None: guessed again)."""
         f = self.find(public_id)
         if "name" in fields:
             fields["name"] = _name(fields["name"])
@@ -370,13 +380,26 @@ class FileStore:
     def as_json(self, f: dict, lecture_public_id: str | None = None) -> dict:
         return {"id": f["public_id"], "course": f["course_id"], "lecture": lecture_public_id, "name": f["name"],
                 "section": f["section"], "size": f["size"], "pages": f["pages"], "scanned": bool(f["scanned"]),
-                "source": f["source"], "sha256": f.get("sha256"),
+                "source": f["source"], "sha256": f.get("sha256"), "sheet": is_sheet(f),
                 "added_at": self.local(datetime.fromtimestamp(f["source_time"], timezone.utc).isoformat()
                                        if f["source_time"] else f["added_at"])}
 
 
 TWIN_PAGE = 0.9  # a page this alike is the same page
 TWIN_FILE = 0.85  # and a file with this share of its pages alike is the same file
+
+
+# A summary or formula sheet, by its name: "Formulario macroeconomics", "Maths II - 3 pages", "… explained",
+# "Midterm Study Guide", "cheat sheet", "riassunto".
+_SHEET = re.compile(r"formulari|formula sheet|formule|cheat ?sheet|method sheet|study guide|summary sheet|riassunt|"
+                    r"bignami|\bin (?:two|2|three|3) pages\b|\b\d{1,2} pages\b|\bexplained\b")
+
+
+def is_sheet(f: dict) -> bool:
+    """A summary or formula sheet: the user's say (`sheet`), else guessed from the name."""
+    if f.get("sheet") is not None:
+        return bool(f["sheet"])
+    return f.get("lecture_id") is None and bool(_SHEET.search(re.sub(r"[-_.]+", " ", f["name"].casefold())))
 
 
 def _sha(path: Path) -> str:

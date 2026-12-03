@@ -22,6 +22,8 @@ struct StudyView: View {
     /// A lesson opened from an `open` card in chat.
     @State private var lesson: LinkedLesson?
     @State private var focusing: FocusTarget?
+    /// A course's summary or formula sheet, opened from its card.
+    @State private var openSheet: StudyFile?
     /// Study now's round (nil for the nearest exam's course).
     @State private var studyNow: StudyNowTarget?
     @State private var studyPlans: [StudyPlan] = []
@@ -141,6 +143,12 @@ struct StudyView: View {
                                 CourseCard(course: course, next: reviews.first { $0.course == course.id })
                             }
                             .buttonStyle(CardPress())
+                            // Outside the link, so a tap opens the sheet and not the course (the card leaves it room).
+                            .overlay(alignment: .bottomLeading) {
+                                if let sheets = course.sheets, !sheets.isEmpty {
+                                    SheetsButton(sheets: sheets) { openSheet = $0 }.padding(16)
+                                }
+                            }
                         }
                     }
                 }
@@ -180,6 +188,7 @@ struct StudyView: View {
             }
             .sheet(item: Binding(get: { result.map(QuizID.init) }, set: { result = $0?.id })) { QuizResultSheet(id: $0.id) }
             .sheet(item: $focusing, onDismiss: { Task { await env.refreshFocus() } }) { FocusStartSheet(target: $0) }
+            .sheet(item: $openSheet) { PDFSheet(file: $0) }
             .task {
                 seed()
                 await env.refreshFocus()
@@ -314,6 +323,7 @@ struct StudyView: View {
         if let p = await freshPlans { studyPlans = p }
         if let r = await freshRound { nowRound = r }
         await loadRounds()
+        if overview != nil, error == nil { await SheetCache.shared.download(env.api, courses: courses) } // for offline
     }
 
     /// The courses' practice rounds, for the card at the top; with no server, as they last came. Each course's
@@ -652,6 +662,8 @@ private struct CourseCard: View {
                 Label("Next review \(StudyDay.when(start, inSentence: true))", systemImage: "calendar")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            // The Study page lays its Sheets button over this room (a button inside the link would open the course).
+            if !(course.sheets ?? []).isEmpty { Color.clear.frame(height: SheetsButton.height) }
         }
         .card()
     }
@@ -689,6 +701,46 @@ private struct CourseCard: View {
         let text = parts.joined(separator: " · ")
         return text.prefix(1).uppercased() + text.dropFirst()
     }
+}
+
+/// A course's summaries and formula sheets on its Study card: one opens straight away, more are a menu, shortest first.
+private struct SheetsButton: View {
+    static let height: CGFloat = 30
+    let sheets: [StudyFile]
+    let open: (StudyFile) -> Void
+
+    var body: some View {
+        if sheets.count == 1, let only = sheets.first {
+            Button { open(only) } label: { label }.buttonStyle(.plain)
+        } else {
+            Menu {
+                ForEach(sheets) { sheet in
+                    Button { open(sheet) } label: {
+                        Text(sheet.title)
+                        if let pages = sheet.pages { Text(pages == 1 ? "1 page" : "\(pages) pages") }
+                    }
+                }
+            } label: { label }
+            .menuStyle(.button).buttonStyle(.plain)
+            #if os(macOS)
+            .menuIndicator(.hidden).fixedSize()
+            #endif
+        }
+    }
+
+    private var label: some View {
+        Label(sheets.count == 1 ? "Sheet" : "Sheets · \(sheets.count)", systemImage: "doc.text")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.study)
+            .padding(.horizontal, 11).frame(height: Self.height)
+            .background(Theme.study.opacity(0.15), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+extension StudyFile {
+    /// The name without ".pdf".
+    var title: String { name.lowercased().hasSuffix(".pdf") ? String(name.dropLast(4)) : name }
 }
 
 /// A passed course's capsule: "Passed · 21"; on its page, whether it's recorded yet.
@@ -839,6 +891,7 @@ struct CourseView: View {
                 #if os(iOS)
                 if recorder.isActive, recorder.session?.course == course.id { RecordingCard() }
                 #endif
+                if !sheets.isEmpty { sheetsCard }
                 if !passed, notebook?.started == true, !written.isEmpty { practiceChips }
                 if !passed { planCard }
                 if !passed || signups, dates != nil {
@@ -1106,6 +1159,24 @@ struct CourseView: View {
         }
     }
 
+    /// The course's summaries and formula sheets, shortest first: what to read before the exam (kept on the device).
+    private var sheets: [StudyFile] {
+        let list = files.isEmpty ? (course.sheets ?? []) : files.filter { $0.sheet == true }
+        return list.sorted { ($0.pages ?? 0, $0.name.lowercased()) < ($1.pages ?? 0, $1.name.lowercased()) }
+    }
+
+    private var sheetsCard: some View {
+        DetailCard("Sheets", padding: 0) {
+            ForEach(Array(sheets.enumerated()), id: \.element.id) { i, sheet in
+                if i > 0 { RowDivider(leading: 56) }
+                Button { openFile = sheet } label: {
+                    LinkRow(title: sheet.title, value: sheet.pages.map { $0 == 1 ? "1 page" : "\($0) pages" }, icon: "doc.text")
+                }
+                .buttonStyle(RowPress())
+            }
+        }
+    }
+
     private var moreCard: some View {
         VStack(spacing: 0) {
             Button { Task { await openChat() } } label: {
@@ -1140,7 +1211,7 @@ struct CourseView: View {
         case .exercises: ExercisesView(course: course, topics: topics)
         case .mocks: MockExamsView(course: course)
         case .lectures: CourseLecturesView(lectures: lectures)
-        case .files: CourseFilesView(files: files)
+        case .files: CourseFilesView(files: $files)
         }
     }
 
@@ -1405,27 +1476,59 @@ private struct CourseLecturesView: View {
 
 /// A course's files, each opening as a PDF.
 private struct CourseFilesView: View {
-    let files: [StudyFile]
+    @Binding var files: [StudyFile]
+    @EnvironmentObject private var env: AppEnvironment
     @State private var open: StudyFile?
+    @State private var error: String?
 
     var body: some View {
-        List(files) { file in
-            Button { open = file } label: {
-                HStack {
-                    Image(systemName: "doc.richtext").foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(file.name).foregroundStyle(.primary).lineLimit(2)
-                        Text(detail(file)).font(.caption).foregroundStyle(.secondary)
+        List {
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
+            }
+            Section {
+                ForEach(files) { file in
+                    Button { open = file } label: {
+                        HStack {
+                            Image(systemName: file.sheet == true ? "doc.text" : "doc.richtext")
+                                .foregroundStyle(file.sheet == true ? Theme.study : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(file.name).foregroundStyle(.primary).lineLimit(2)
+                                Text(detail(file)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                    .contextMenu { sheetButton(file) }
+                    .swipeActions { sheetButton(file).tint(Theme.study) }
                 }
+            } footer: {
+                Text("Summaries and formula sheets are the course's Sheets, at the top of its page and kept on the device. Hold a file to add it or take it out.")
             }
         }
         .navigationTitle("Files")
         .sheet(item: $open) { PDFSheet(file: $0) }
     }
 
+    private func sheetButton(_ file: StudyFile) -> some View {
+        let on = file.sheet != true
+        return Button(on ? "Add to Sheets" : "Remove from Sheets", systemImage: on ? "doc.text" : "minus.circle") {
+            Task { await setSheet(file, on) }
+        }
+    }
+
+    private func setSheet(_ file: StudyFile, _ on: Bool) async {
+        do {
+            let changed = try await env.api.setSheet(file.id, on)
+            if let i = files.firstIndex(where: { $0.id == file.id }) { files[i].sheet = changed.sheet ?? on }
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func detail(_ file: StudyFile) -> String {
-        [file.section.flatMap { $0.isEmpty ? nil : $0 }, file.pages.map { "\($0) pages" }, file.scanned == true ? "scan" : nil]
+        [file.sheet == true ? "Sheet" : nil, file.section.flatMap { $0.isEmpty ? nil : $0 }, file.pages.map { "\($0) pages" },
+         file.scanned == true ? "scan" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
