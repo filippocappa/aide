@@ -1854,7 +1854,14 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                                             "from": "course", "all_day": d["time"] is None}}
             return out
 
-        return {"courses": [exam(c) | {"notebook": brief(c["id"])} for c in courses],
+        passed = examplan.passed() if examplan is not None else {}
+
+        def course(c: dict) -> dict:
+            if (p := passed.get(c["id"])) is not None:  # nothing left to sit: no exam to count down to
+                return study.course_json(c) | {"next_exam": None, "passed": p, "notebook": brief(c["id"])}
+            return exam(c) | {"notebook": brief(c["id"])}
+
+        return {"courses": [course(c) for c in courses],
                 "unfiled": study.unfiled(),
                 "now": {"course": on[0]["id"], "name": on[0]["name"], "ends": on[1].astimezone(tz).isoformat()}
                 if on else None,

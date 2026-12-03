@@ -46,6 +46,8 @@ struct StudyView: View {
     }
 
     private var courses: [StudyCourse] { overview?.courses ?? [] }
+    /// The courses still to pass: what the cards at the top are for.
+    private var active: [StudyCourse] { courses.filter { $0.passed == nil } }
     private var professor: Agent { chat.agent("professor") }
 
     var body: some View {
@@ -61,7 +63,7 @@ struct StudyView: View {
                             .accessibilityLabel("Moodle")
                         #endif
                     }
-                    ForEach(courses.filter { !(rounds[$0.id] ?? []).isEmpty }) { course in
+                    ForEach(active.filter { !(rounds[$0.id] ?? []).isEmpty }) { course in
                         PracticeRoundsCard(course: course, rounds: rounds[course.id] ?? [], misses: roundMisses[course.id]) {
                             takingRound = RoundTarget(course: course, mock: $0)
                         } mistakes: {
@@ -134,7 +136,7 @@ struct StudyView: View {
                             }
                         }
                         .padding(.horizontal, 4).padding(.top, 8)
-                        ForEach(courses) { course in
+                        ForEach(active + courses.filter { $0.passed != nil }) { course in // passed ones last
                             NavigationLink(value: course) {
                                 CourseCard(course: course, next: reviews.first { $0.course == course.id })
                             }
@@ -195,11 +197,11 @@ struct StudyView: View {
     /// The courses' own study plans, the nearest exam first.
     /// Courses whose practice rounds aren't all done: the card at the top is what to do for them.
     private var roundsCourses: Set<Int> {
-        Set(rounds.filter { $0.value.contains { ($0.taken ?? 0) == 0 } }.keys)
+        Set(rounds.filter { r in r.value.contains { ($0.taken ?? 0) == 0 } && active.contains { $0.id == r.key } }.keys)
     }
 
     @ViewBuilder private var plansCards: some View {
-        ForEach(studyPlans.filter { !roundsCourses.contains($0.course) }) { p in
+        ForEach(studyPlans.filter { p in !roundsCourses.contains(p.course) && active.contains { $0.id == p.course } }) { p in
             StudyPlanCard(plan: p) { fresh in
                 if let fresh { studyPlans = studyPlans.map { $0.id == p.id ? fresh : $0 } }
                 else { studyPlans.removeAll { $0.id == p.id } }
@@ -262,7 +264,7 @@ struct StudyView: View {
 
     /// Courses with something in today's Due today deck, the most due first.
     private var dueCourses: [StudyCourse] {
-        courses.filter { ($0.notebook?.deck ?? 0) > 0 }
+        active.filter { ($0.notebook?.deck ?? 0) > 0 }
             .sorted { ($0.notebook?.due ?? 0, $0.notebook?.deck ?? 0) > ($1.notebook?.due ?? 0, $1.notebook?.deck ?? 0) }
     }
 
@@ -305,7 +307,7 @@ struct StudyView: View {
     /// rounds come down with their keys too, to take one with no server (`OfflineRounds`).
     private func loadRounds() async {
         await OfflineRounds.shared.flush(env.api) // rounds handed in while Aide was down
-        for course in courses {
+        for course in active {
             let list: [MockExam]
             if let mocks = try? await env.api.mocks(course: course.id) {
                 list = mocks.filter { $0.round == true }
@@ -593,7 +595,11 @@ private struct CourseCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(course.title).font(.headline).foregroundStyle(.primary).multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
-                if let exam = course.nextExam, let date = Wire.parse(exam.date) { ExamTag(date: date) }
+                if let passed = course.passed {
+                    PassedTag(passed: passed)
+                } else if let exam = course.nextExam, let date = Wire.parse(exam.date) {
+                    ExamTag(date: date)
+                }
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             if let mastery = course.notebook?.mastery, !mastery.isEmpty { MasteryDots(topics: mastery) }
@@ -633,6 +639,23 @@ private struct CourseCard: View {
         }
         let text = parts.joined(separator: " · ")
         return text.prefix(1).uppercased() + text.dropFirst()
+    }
+}
+
+/// A passed course's capsule: "Passed · 21"; on its page, whether it's recorded yet.
+struct PassedTag: View {
+    let passed: CoursePassed
+    var long = false
+
+    var body: some View {
+        let grade = passed.grade.map { " · \($0)" } ?? ""
+        Label("Passed\(grade)" + (long && passed.from == "user" ? " · to be recorded on Esse3" : ""),
+              systemImage: "checkmark.seal.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.study)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(Theme.study.opacity(0.15), in: Capsule())
+            .fixedSize()
     }
 }
 
@@ -741,7 +764,9 @@ struct CourseView: View {
             VStack(alignment: .leading, spacing: 12) {
                 TopBlock(course.title) {
                     Text(summary).foregroundStyle(.secondary)
-                    if let exam = course.nextExam, let date = Wire.parse(exam.date) {
+                    if let passed = course.passed {
+                        PassedTag(passed: passed, long: true)
+                    } else if let exam = course.nextExam, let date = Wire.parse(exam.date) {
                         ExamTag(date: date, title: exam.title, allDay: exam.allDay == true)
                     }
                 }

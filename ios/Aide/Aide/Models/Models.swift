@@ -3087,9 +3087,18 @@ struct StudyCourse: Decodable, Identifiable, Hashable {
     var nextExam: StudyExam?
     var chat: String?
     var notebook: CourseNotebook?
+    /// Passed (Esse3's transcript, or marked before it's recorded): no exam, rounds or review for it any more.
+    var passed: CoursePassed?
 
     /// "macroeconomics" as "Macroeconomics".
     var title: String { name.prefix(1).uppercased() + name.dropFirst() }
+}
+
+struct CoursePassed: Decodable, Hashable {
+    var grade: String?
+    var on: String?
+    /// "esse3": on the transcript; "user": marked passed, to be recorded.
+    var from: String?
 }
 
 struct StudyExam: Decodable, Hashable {

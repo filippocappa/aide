@@ -239,6 +239,8 @@ class ExamPlan:
         else:
             s["passed"].pop(str(course_id), None)
         self._save(s)
+        if passed and self.studyplans is not None and (own := self.studyplans.active(course_id)):
+            self.studyplans.archive(own["public_id"])  # its plan was for an exam there's no need to sit
 
     def passed(self, s: dict | None = None) -> dict[int, dict]:
         """The courses passed: the user's marks, then Esse3's transcript over them. {course id: {grade, on, from}}."""

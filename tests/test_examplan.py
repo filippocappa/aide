@@ -370,6 +370,8 @@ async def test_the_api_and_professors_tool(tmp_path):
 
     r = api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": {"grade": 24}}, headers=AUTH)
     assert r.json()["targets"] == [] and r.json()["passed"][0]["grade"] == "24"
+    [listed] = [c for c in api.get("/v1/study", headers=AUTH).json()["courses"] if c["id"] == macro["id"]]
+    assert listed["passed"]["grade"] == "24" and listed["next_exam"] is None
     assert api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": "yes"}, headers=AUTH).status_code == 422
     r = api.put(f"/v1/study/plan/courses/{macro['id']}", json={"passed": None}, headers=AUTH)
     assert r.json()["passed"] == [] and r.json()["targets"][0]["date"] == guess
