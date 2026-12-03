@@ -65,7 +65,7 @@ struct StudyView: View {
                             .accessibilityLabel("Moodle")
                         #endif
                     }
-                    ForEach(active.filter { !(rounds[$0.id] ?? []).isEmpty }) { course in
+                    ForEach(active.filter { !shownRounds($0.id).isEmpty }) { course in
                         PracticeRoundsCard(course: course, rounds: rounds[course.id] ?? [], misses: roundMisses[course.id]) {
                             takingRound = RoundTarget(course: course, mock: $0)
                         } mistakes: {
@@ -206,7 +206,18 @@ struct StudyView: View {
     /// The courses' own study plans, the nearest exam first.
     /// Courses whose practice rounds aren't all done: the card at the top is what to do for them.
     private var roundsCourses: Set<Int> {
-        Set(rounds.filter { r in r.value.contains { ($0.taken ?? 0) == 0 } && active.contains { $0.id == r.key } }.keys)
+        Set(active.map(\.id).filter { shownRounds($0).contains { ($0.taken ?? 0) == 0 } })
+    }
+
+    /// A course's rounds as the top of the page shows them: none before its study plan's first day, so a course is
+    /// practised when its turn comes (still on its own page: Practice → Mock exams), unless one is already started.
+    private func shownRounds(_ course: Int) -> [MockExam] {
+        let list = rounds[course] ?? []
+        if list.contains(where: { $0.going != nil || ($0.taken ?? 0) > 0 }) { return list }
+        guard let plan = studyPlans.first(where: { $0.course == course }), let first = plan.days.first?.date else {
+            return list // no plan: nothing to wait for
+        }
+        return first <= plan.today ? list : []
     }
 
     @ViewBuilder private var plansCards: some View {
