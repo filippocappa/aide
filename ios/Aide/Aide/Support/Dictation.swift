@@ -9,15 +9,28 @@ import SwiftUI
 final class Dictation: ObservableObject {
     enum State: Equatable { case idle, recording, transcribing }
     @Published private(set) var state = State.idle
-    /// 0…1 microphone loudness while recording.
-    @Published private(set) var level: CGFloat = 0
-    /// How long it's been recording.
-    @Published private(set) var elapsed: TimeInterval = 0
-    /// The waveform in the message box (#87): one bar of loudness, 0…1, every `barEvery`, oldest first, the last
-    /// `barsKept`. Kept after stopping, for the box while it's written down; emptied at the next start.
-    @Published private(set) var bars: [CGFloat] = []
-    /// When the newest bar came, so the waveform can slide smoothly to the next.
-    private(set) var barAt = Date.distantPast
+    /// What the microphone hears, 20 times a second: its own object, so only the views that draw it redraw, not
+    /// every view that asks whether dictation is on (the whole chat did, and the waveform stuttered).
+    let meter = Meter()
+
+    @Observable @MainActor
+    final class Meter {
+        /// 0…1 microphone loudness while recording.
+        fileprivate(set) var level: CGFloat = 0
+        /// How long it's been recording.
+        fileprivate(set) var elapsed: TimeInterval = 0
+        /// The waveform in the message box (#87): one bar of loudness, 0…1, every `barEvery`, oldest first, the
+        /// last `barsKept`. Kept after stopping, for the box while it's written down; emptied at the next start.
+        fileprivate(set) var bars: [CGFloat] = []
+        /// How many bars since the start, those gone off the front included: bar `count - 1` is the newest.
+        fileprivate(set) var count = 0
+        /// When recording started: bar `i` is due at `started + (i + 1) * barEvery`, so the waveform slides at a
+        /// steady pace whenever the timer fires.
+        fileprivate(set) var started = Date.distantPast
+        /// When it stopped: the waveform stands still from then.
+        fileprivate(set) var stopped: Date?
+    }
+
     static let barEvery: TimeInterval = 0.1
     static let barsKept = 96
     /// The message box that started this recording, the one that shows the waveform.
@@ -31,7 +44,7 @@ final class Dictation: ObservableObject {
     static let longest: TimeInterval = 290
 
     private var recorder: AVAudioRecorder?
-    private var meter: Timer?
+    private var timer: Timer?
     private var file: URL { FileManager.default.temporaryDirectory.appendingPathComponent("dictation.wav") }
 
     var isActive: Bool { state != .idle }
@@ -68,14 +81,19 @@ final class Dictation: ObservableObject {
             return false
         }
         state = .recording
-        elapsed = 0
-        bars = []
+        meter.elapsed = 0
+        meter.bars = []
+        meter.count = 0
+        meter.started = Date()
+        meter.stopped = nil
         loudest = 0
         ticks = 0
         self.box = box
-        meter = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        RunLoop.main.add(timer, forMode: .common) // on while something scrolls too
+        self.timer = timer
         return true
     }
 
@@ -128,14 +146,14 @@ final class Dictation: ObservableObject {
         }
         recorder.updateMeters()
         let power = recorder.averagePower(forChannel: 0)
-        level = CGFloat(min(1, max(0, (power + 50) / 50)))
-        elapsed = recorder.currentTime
+        meter.level = CGFloat(min(1, max(0, (power + 50) / 50)))
+        if Int(recorder.currentTime) != Int(meter.elapsed) { meter.elapsed = recorder.currentTime } // the clock
         loudest = max(loudest, Self.bar(power))
         ticks += 1
-        if Double(ticks) * 0.05 >= Self.barEvery - 0.001 { // the meter ticks every 50 ms: a bar every two
-            bars.append(loudest)
-            if bars.count > Self.barsKept { bars.removeFirst(bars.count - Self.barsKept) }
-            barAt = Date()
+        if Double(ticks) * 0.05 >= Self.barEvery - 0.001 { // the timer ticks every 50 ms: a bar every two
+            meter.bars.append(loudest)
+            if meter.bars.count > Self.barsKept { meter.bars.removeFirst(meter.bars.count - Self.barsKept) }
+            meter.count += 1
             loudest = 0
             ticks = 0
         }
@@ -151,11 +169,12 @@ final class Dictation: ObservableObject {
     }
 
     private func finishRecording() {
-        meter?.invalidate()
-        meter = nil
+        timer?.invalidate()
+        timer = nil
+        meter.stopped = Date()
         recorder?.stop()
         recorder = nil
-        level = 0
+        meter.level = 0
         deactivate()
     }
 

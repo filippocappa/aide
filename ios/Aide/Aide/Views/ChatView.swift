@@ -807,7 +807,9 @@ private struct DictationWave: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
             TimelineView(.animation(paused: !recording || reduceMotion)) { timeline in
-                Canvas { context, size in draw(in: context, size: size, at: timeline.date) }
+                let meter = dictation.meter
+                let bars = meter.bars, count = meter.count // read here, so a new bar redraws it when paused too
+                Canvas { context, size in draw(bars, count: count, in: context, size: size, at: timeline.date) }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 24)
@@ -820,27 +822,34 @@ private struct DictationWave: View {
     }
 
     private var clock: String {
-        let s = Int(dictation.elapsed)
+        let s = Int(dictation.meter.elapsed)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private static let width: CGFloat = 3, gap: CGFloat = 2
 
-    private func draw(in context: GraphicsContext, size: CGSize, at now: Date) {
+    /// Bar `i` comes in at the right edge when it's due (`Meter.started`) and moves left one step every
+    /// `barEvery`, at a steady pace, whenever the timer delivered it; bars before the start are flat and faint.
+    private func draw(_ bars: [CGFloat], count: Int, in context: GraphicsContext, size: CGSize, at now: Date) {
+        let meter = dictation.meter
         let step = Self.width + Self.gap, low: CGFloat = 3
-        // How far the bars have slid since the newest came: it enters from the right edge as the rest move left.
-        let slide = recording && !reduceMotion
-            ? min(1, max(0, now.timeIntervalSince(dictation.barAt) / Dictation.barEvery)) : 1
-        let bars = dictation.bars
-        let fits = Int(size.width / step) + 2
-        for k in 0..<fits { // k = 0 is the newest
-            let x = size.width - (CGFloat(k) + slide) * step + Self.gap
+        let first = count - bars.count // the oldest bar still kept
+        // Where the waveform is, in bars since the start. Reduce Motion: a step for each bar, no sliding.
+        var at = (meter.stopped ?? now).timeIntervalSince(meter.started) / Dictation.barEvery
+        if reduceMotion || meter.stopped != nil { at = Double(count) + 1 }
+        at = min(at, Double(count) + 1) // never past a bar not yet here: it waits instead of the gap showing
+        var i = Int(at.rounded(.up)) - 1
+        while true {
+            // Bar i is due at i + 1 and is then just off the right edge; a bar's width on, fully in.
+            let x = size.width + Self.gap - CGFloat(at - Double(i + 1)) * step
             guard x + Self.width > 0 else { break }
-            let level = k < bars.count ? bars[bars.count - 1 - k] : 0
+            let have = i >= first && i < count
+            let level = have ? bars[i - first] : 0
             let height = low + level * (size.height - low)
             let bar = CGRect(x: x, y: (size.height - height) / 2, width: Self.width, height: height)
-            let ink = k < bars.count ? Color.primary.opacity(0.85) : Color.primary.opacity(0.25)
+            let ink = i >= 0 ? Color.primary.opacity(0.85) : Color.primary.opacity(0.25)
             context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(ink))
+            i -= 1
         }
     }
 }
@@ -921,7 +930,7 @@ struct DictateButton: View {
                 case .recording:
                     Circle()
                         .fill(Color.red.opacity(0.18))
-                        .scaleEffect(0.75 + dictation.level * 0.35)
+                        .scaleEffect(0.75 + dictation.meter.level * 0.35)
                     Image(systemName: "stop.fill")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.red)
@@ -931,7 +940,7 @@ struct DictateButton: View {
             }
             .frame(width: 34, height: 34)
             .contentShape(Circle())
-            .animation(.easeOut(duration: 0.1), value: dictation.level)
+            .animation(.easeOut(duration: 0.1), value: dictation.meter.level)
         }
         .buttonStyle(.plain)
         .disabled(dictation.state == .transcribing)
