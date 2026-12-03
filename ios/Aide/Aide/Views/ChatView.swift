@@ -703,6 +703,8 @@ struct MessageBox<Buttons: View>: View {
     /// Return on the Mac sends (Option-, Shift- or Cmd-Return starts a new line); on the phone Return is a new line.
     var onReturn: (() -> Void)?
     let buttons: Buttons
+    /// Which box this is, so dictation started from its microphone shows its waveform here only.
+    @State private var boxID = UUID()
 
     init(_ placeholder: String, text: Binding<String>, focused: FocusState<Bool>.Binding, reset: Int = 0,
          tint: Color = Theme.accent, onReturn: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons) {
@@ -733,7 +735,8 @@ struct MessageBox<Buttons: View>: View {
                 .id(reset)
                 .padding(.leading, 8)
                 .padding(.vertical, 7)
-            buttons
+                .dictationWave(in: boxID)
+            buttons.environment(\.messageBoxID, boxID)
         }
         .padding(7)
         .messageBoxSurface(tint, focused: focused.wrappedValue)
@@ -754,6 +757,91 @@ struct MessageBox<Buttons: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         #endif
+    }
+}
+
+extension EnvironmentValues {
+    /// The message box a button is in (`MessageBox`), for dictation's waveform.
+    @Entry var messageBoxID: UUID?
+}
+
+private extension View {
+    /// While this box's dictation records, and while it's written down, the text gives way to the voice (#87).
+    func dictationWave(in box: UUID) -> some View { modifier(DictationCover(box: box)) }
+}
+
+private struct DictationCover: ViewModifier {
+    @EnvironmentObject private var dictation: Dictation
+    let box: UUID
+
+    func body(content: Content) -> some View {
+        let showing = dictation.state != .idle && dictation.box == box
+        content
+            .opacity(showing ? 0 : 1)
+            .overlay {
+                if showing {
+                    DictationWave(recording: dictation.state == .recording)
+                        .padding(.leading, 8)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: showing)
+    }
+}
+
+/// A red dot, the time, and the voice as bars coming in from the right, one every tenth of a second, like a voice
+/// note. Flat while it hears nothing. Frozen and dimmed while it's written down.
+private struct DictationWave: View {
+    @EnvironmentObject private var dictation: Dictation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let recording: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Color.red)
+                .frame(width: 7, height: 7)
+                .opacity(recording ? 1 : 0)
+            Text(clock)
+                .font(.subheadline.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            TimelineView(.animation(paused: !recording || reduceMotion)) { timeline in
+                Canvas { context, size in draw(in: context, size: size, at: timeline.date) }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 24)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .opacity(recording ? 1 : 0.4)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(recording ? "Recording, \(clock)" : "Writing it down")
+    }
+
+    private var clock: String {
+        let s = Int(dictation.elapsed)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private static let width: CGFloat = 3, gap: CGFloat = 2
+
+    private func draw(in context: GraphicsContext, size: CGSize, at now: Date) {
+        let step = Self.width + Self.gap, low: CGFloat = 3
+        // How far the bars have slid since the newest came: it enters from the right edge as the rest move left.
+        let slide = recording && !reduceMotion
+            ? min(1, max(0, now.timeIntervalSince(dictation.barAt) / Dictation.barEvery)) : 1
+        let bars = dictation.bars
+        let fits = Int(size.width / step) + 2
+        for k in 0..<fits { // k = 0 is the newest
+            let x = size.width - (CGFloat(k) + slide) * step + Self.gap
+            guard x + Self.width > 0 else { break }
+            let level = k < bars.count ? bars[bars.count - 1 - k] : 0
+            let height = low + level * (size.height - low)
+            let bar = CGRect(x: x, y: (size.height - height) / 2, width: Self.width, height: height)
+            let ink = k < bars.count ? Color.primary.opacity(0.85) : Color.primary.opacity(0.25)
+            context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(ink))
+        }
     }
 }
 
@@ -807,16 +895,18 @@ extension Binding where Value == String {
 
 /// The round send button in a message box.
 /// The microphone in a message box: dictation (Support/Dictation.swift). Tap, talk, tap again: the words go into the
-/// box to edit and send. While it records it's a stop button that pulses with your voice; then a spinner.
+/// box to edit and send. While it records it's a stop button that pulses with your voice (the box shows the
+/// waveform, `DictationWave`); then a spinner.
 struct DictateButton: View {
     @EnvironmentObject private var dictation: Dictation
+    @Environment(\.messageBoxID) private var box
     let insert: (String) -> Void
 
     var body: some View {
         Button {
             Task {
                 switch dictation.state {
-                case .idle: await dictation.start()
+                case .idle: await dictation.start(in: box)
                 case .recording: if let text = await dictation.stop() { insert(text) }
                 case .transcribing: break
                 }

@@ -13,6 +13,15 @@ final class Dictation: ObservableObject {
     @Published private(set) var level: CGFloat = 0
     /// How long it's been recording.
     @Published private(set) var elapsed: TimeInterval = 0
+    /// The waveform in the message box (#87): one bar of loudness, 0…1, every `barEvery`, oldest first, the last
+    /// `barsKept`. Kept after stopping, for the box while it's written down; emptied at the next start.
+    @Published private(set) var bars: [CGFloat] = []
+    /// When the newest bar came, so the waveform can slide smoothly to the next.
+    private(set) var barAt = Date.distantPast
+    static let barEvery: TimeInterval = 0.1
+    static let barsKept = 96
+    /// The message box that started this recording, the one that shows the waveform.
+    private(set) var box: UUID?
     @Published var error: String?
 
     /// Set by AppEnvironment: a WAV recording to text, on the server.
@@ -29,7 +38,7 @@ final class Dictation: ObservableObject {
 
     /// Starts recording. False: the microphone isn't allowed (`error` says so) or wouldn't start.
     @discardableResult
-    func start() async -> Bool {
+    func start(in box: UUID? = nil) async -> Bool {
         guard state == .idle else { return false }
         error = nil
         guard await AVAudioApplication.requestRecordPermission() else {
@@ -60,6 +69,10 @@ final class Dictation: ObservableObject {
         }
         state = .recording
         elapsed = 0
+        bars = []
+        loudest = 0
+        ticks = 0
+        self.box = box
         meter = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -114,8 +127,27 @@ final class Dictation: ObservableObject {
             return
         }
         recorder.updateMeters()
-        level = CGFloat(min(1, max(0, (recorder.averagePower(forChannel: 0) + 50) / 50)))
+        let power = recorder.averagePower(forChannel: 0)
+        level = CGFloat(min(1, max(0, (power + 50) / 50)))
         elapsed = recorder.currentTime
+        loudest = max(loudest, Self.bar(power))
+        ticks += 1
+        if Double(ticks) * 0.05 >= Self.barEvery - 0.001 { // the meter ticks every 50 ms: a bar every two
+            bars.append(loudest)
+            if bars.count > Self.barsKept { bars.removeFirst(bars.count - Self.barsKept) }
+            barAt = Date()
+            loudest = 0
+            ticks = 0
+        }
+    }
+
+    private var loudest: CGFloat = 0
+    private var ticks = 0
+
+    /// A bar's height from the meter's dB: a quiet room (about -45 dB and under) flat, a voice up to the top.
+    static func bar(_ power: Float) -> CGFloat {
+        let x = CGFloat(min(1, max(0, (power + 45) / 38)))
+        return x < 0.06 ? 0 : min(1, x * x * 1.2 + x * 0.25)
     }
 
     private func finishRecording() {
