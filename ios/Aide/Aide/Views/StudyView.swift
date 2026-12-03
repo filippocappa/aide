@@ -213,8 +213,21 @@ struct StudyView: View {
     @ViewBuilder private var studyNowCard: some View {
         if courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
             let target: PlanTarget? = plan?.targets.first { $0.needMin > 0 }
-            StudyNowCard(target: target, round: nowRound) { studyNow = StudyNowTarget() }
+            if let target, let rest = restUntil(target.course) {
+                RestDayCard(course: target.name, starts: rest) { studyNow = StudyNowTarget() }
+            } else {
+                StudyNowCard(target: target, round: nowRound) { studyNow = StudyNowTarget() }
+            }
         }
+    }
+
+    /// The day the course's study plan starts, while nothing in it is for today or late: a day off from it, so Study
+    /// now isn't pushed (it stays a tap away).
+    private func restUntil(_ course: Int) -> Date? {
+        guard let p = studyPlans.first(where: { $0.course == course }), p.late == 0,
+              !p.days.contains(where: { $0.date <= p.today && !$0.done }),
+              let next = p.days.first(where: { !$0.done && $0.date > p.today }) else { return nil }
+        return Wire.day(next.date)
     }
 
     /// A piece of today's plan, started: a topic to learn opens its lesson; practice, mocks and review open the
@@ -392,6 +405,37 @@ enum StudyDay {
 }
 
 /// A study session to open: the course, and the topics to start on (none: all).
+/// Study now on a day the plan leaves free: a quiet line, not the big button. A tap still starts a round.
+private struct RestDayCard: View {
+    let course: String
+    let starts: Date?
+    let start: () -> Void
+
+    var body: some View {
+        Button(action: start) {
+            HStack(spacing: 14) {
+                Image(systemName: "moon.zzz")
+                    .font(.headline).foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36).background(Color.secondary.opacity(0.12), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nothing planned today").font(.headline).foregroundStyle(.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Text("Study anyway").font(.footnote.weight(.medium)).foregroundStyle(Theme.study)
+            }
+            .card()
+        }
+        .buttonStyle(CardPress())
+    }
+
+    private var detail: String {
+        let name = course.prefix(1).uppercased() + course.dropFirst()
+        guard let starts else { return "\(name)'s plan starts later" }
+        return "\(name)'s plan starts \(starts.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))"
+    }
+}
+
 /// Study now, opened (nil course: the nearest exam's).
 struct StudyNowTarget: Identifiable {
     let id = UUID()

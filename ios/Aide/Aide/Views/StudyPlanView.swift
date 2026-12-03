@@ -94,6 +94,14 @@ struct StudyPlanCard: View {
 
     // MARK: Parts
 
+    /// "Plan for the 2nd mid-term" on the course's page; on the Study tab, where several sit together, the course's
+    /// name too: "Plan for Macroeconomics", "Plan for Business law: 2nd mid-term".
+    private var title: String {
+        guard !startsOpen, let name = plan.name, !name.isEmpty else { return "Plan for the \(plan.what)" }
+        let course = name.prefix(1).uppercased() + name.dropFirst()
+        return plan.what.lowercased() == "exam" ? "Plan for \(course)" : "Plan for \(course): \(plan.what)"
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "list.bullet.clipboard")
@@ -102,7 +110,7 @@ struct StudyPlanCard: View {
             Button { withAnimation(.snappy) { open = !isOpen; all = false } } label: {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Plan for the \(plan.what)").font(.headline).foregroundStyle(.primary)
+                        Text(title).font(.headline).foregroundStyle(.primary)
                         Text(subtitle).font(.subheadline).foregroundStyle(plan.late > 0 ? Color.orange : .secondary)
                     }
                     .multilineTextAlignment(.leading)
