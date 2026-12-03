@@ -49,12 +49,14 @@ final class OfflineRounds: ObservableObject {
 
     private var downloaded: Date?
 
-    /// Brings every course's rounds down, so they're on the device without the Study page being opened: each time
+    /// Brings every course's rounds down (a passed course's go), so they're on the device without the Study page being opened: each time
     /// the app comes forward, at most every 30 minutes, and only once Aide answered.
     func download(_ api: APIClient) async {
         if let downloaded, Date.now.timeIntervalSince(downloaded) < 1800 { return }
         guard let overview = try? await api.study() else { return }
         for course in overview.courses {
+            // A passed course's rounds (and their keys) leave the device: they're on the server, and done with.
+            if course.passed != nil { api.forget(Self.key(course.id)); continue }
             guard (try? await api.offlineRounds(course: course.id)) != nil else { return }
         }
         downloaded = .now

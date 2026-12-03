@@ -23,6 +23,7 @@ enum APIError: LocalizedError, Equatable {
 protocol ResponseStore: AnyObject {
     func save(_ data: Data, as key: String)
     func load(_ key: String) -> (Data, Date)?
+    func remove(_ key: String)
 }
 
 /// Talks to docs/API.md. Reads its configuration on every call so Settings changes apply immediately.
@@ -265,6 +266,9 @@ final class APIClient {
         }
         return (value, saved)
     }
+
+    /// Drops what's kept for `key` (a passed course's practice rounds: no use on the device any more).
+    func forget(_ key: String) { store?.remove(key) }
 
     /// The chats whose title or messages have `query`, each with the line that matched.
     func searchConversations(_ query: String) async throws -> [Conversation] {

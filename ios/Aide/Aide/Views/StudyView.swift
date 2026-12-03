@@ -602,7 +602,7 @@ private struct CourseCard: View {
                 }
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            if let mastery = course.notebook?.mastery, !mastery.isEmpty { MasteryDots(topics: mastery) }
+            if course.passed == nil, let mastery = course.notebook?.mastery, !mastery.isEmpty { MasteryDots(topics: mastery) }
             Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
             if let start = next.flatMap({ Wire.parse($0.start) }) {
                 Label("Next review \(StudyDay.when(start, inSentence: true))", systemImage: "calendar")
@@ -614,7 +614,12 @@ private struct CourseCard: View {
 
     private var detail: String {
         var parts: [String] = []
-        if let nb = course.notebook {
+        if course.passed != nil {
+            // Done with: what's there to read again, not how well it's known.
+            if let n = course.notebook?.topics, n > 0 { parts.append(n == 1 ? "1 topic" : "\(n) topics") }
+            if let n = course.files, n > 0 { parts.append(n == 1 ? "1 file" : "\(n) files") }
+            if parts.isEmpty { return "Done" }
+        } else if let nb = course.notebook {
             let mastery = nb.mastery ?? []
             let known = mastery.reduce(0) { $0 + $1.known }, learning = mastery.reduce(0) { $0 + $1.learning }
             let unseen = mastery.reduce(0) { $0 + $1.unseen }
@@ -758,6 +763,8 @@ struct CourseView: View {
 
     private var topics: [NotebookTopic] { notebook?.topics ?? [] }
     private var written: [NotebookTopic] { topics.filter { $0.written == true } }
+    /// Passed: the page keeps the notes, the files and Ask Professor; studying, dates and reviews go.
+    private var passed: Bool { course.passed != nil }
 
     var body: some View {
         ScrollView {
@@ -781,9 +788,9 @@ struct CourseView: View {
                 #if os(iOS)
                 if recorder.isActive, recorder.session?.course == course.id { RecordingCard() }
                 #endif
-                if notebook?.started == true, !written.isEmpty { practiceChips }
-                planCard
-                if dates != nil {
+                if !passed, notebook?.started == true, !written.isEmpty { practiceChips }
+                if !passed { planCard }
+                if !passed, dates != nil {
                     CourseDatesCard(dates: dates, add: { editing = .new }, read: { Task { await readDates() } },
                                     open: { editing = .item($0) }, chat: { Task { await openChat() } })
                 }
@@ -799,7 +806,7 @@ struct CourseView: View {
                                systemImage: "books.vertical", progress: nil, step: notebook?.step).card()
                 }
                 knowledge
-                if !reviews.isEmpty { reviewsCard }
+                if !passed, !reviews.isEmpty { reviewsCard }
                 moreCard
             }
             .padding(.horizontal, 16)
@@ -920,7 +927,7 @@ struct CourseView: View {
         var parts: [String] = []
         if !written.isEmpty { parts.append(written.count == 1 ? "1 topic" : "\(written.count) topics") }
         let questions = bank?.questions ?? written.reduce(0) { $0 + ($1.questions ?? 0) }
-        if questions > 0 { parts.append("\(questions) questions") }
+        if questions > 0, !passed { parts.append("\(questions) questions") }
         if !lectures.isEmpty { parts.append(lectures.count == 1 ? "1 lecture" : "\(lectures.count) lectures") }
         if !files.isEmpty { parts.append(files.count == 1 ? "1 file" : "\(files.count) files") }
         return parts.isEmpty ? (notebook == nil ? " " : "Nothing here yet") : parts.joined(separator: " · ")
@@ -981,8 +988,9 @@ struct CourseView: View {
 
     @ViewBuilder private var knowledge: some View {
         if let notebook, notebook.started == true {
-            let rows = written.compactMap(mastery)
-            DetailCard(written.isEmpty ? "Notebook" : "How well you know it", note: notebook.exam, padding: 0) {
+            let rows = passed ? [] : written.compactMap(mastery)
+            DetailCard(written.isEmpty || passed ? "Notebook" : "How well you know it", note: passed ? nil : notebook.exam,
+                       padding: 0) {
                 if !rows.isEmpty {
                     MasteryBar(topics: rows).padding(16)
                     RowDivider(leading: 16)
@@ -996,7 +1004,9 @@ struct CourseView: View {
                 ForEach(topics) { topic in
                     RowDivider(leading: 16)
                     if topic.written == true {
-                        Button { page = .topic(topic) } label: { CourseTopicRow(topic: topic, mastery: mastery(topic)) }
+                        Button { page = .topic(topic) } label: {
+                            CourseTopicRow(topic: topic, mastery: passed ? nil : mastery(topic))
+                        }
                             .buttonStyle(RowPress())
                     } else {
                         CourseTopicRow(topic: topic, mastery: nil)
