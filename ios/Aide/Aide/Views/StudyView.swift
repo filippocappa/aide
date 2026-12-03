@@ -809,6 +809,13 @@ struct CourseView: View {
     private var written: [NotebookTopic] { topics.filter { $0.written == true } }
     /// Passed: the page keeps the notes, the files and Ask Professor; studying, dates and reviews go.
     private var passed: Bool { course.passed != nil }
+    /// An Esse3 session still booked or waiting to be signed up for: a passed course's dates stay while one is, to
+    /// record the grade or to cancel the one no longer needed.
+    private var signups: Bool {
+        dates?.items.contains { d in
+            d.past != true && (d.signup?.state == "booked" || d.signup?.auto == true || d.signup?.busy != nil)
+        } == true
+    }
 
     var body: some View {
         ScrollView {
@@ -834,7 +841,7 @@ struct CourseView: View {
                 #endif
                 if !passed, notebook?.started == true, !written.isEmpty { practiceChips }
                 if !passed { planCard }
-                if !passed, dates != nil {
+                if !passed || signups, dates != nil {
                     CourseDatesCard(dates: dates, add: { editing = .new }, read: { Task { await readDates() } },
                                     open: { editing = .item($0) }, chat: { Task { await openChat() } })
                 }
