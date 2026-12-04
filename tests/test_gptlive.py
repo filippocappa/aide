@@ -39,7 +39,7 @@ async def test_the_adapter_speaks_gpt_lives_protocol(monkeypatch):
     server, url = await fake_openai(handler)
     monkeypatch.setattr(gptlive, "URL", url)
     async with server:
-        live = await GptLive.open("sk-test", "Be Aide.", "gpt-live-1", "marin")
+        live = await GptLive.open("sk-test", "Be Aide.", "gpt-live-1.1", "marin")
         assert live.session == "sess_1"
         await live.send_audio(b"\1\2\3")  # odd: the last byte is dropped
         await live.think("Progress: checking.", "item_1")
@@ -48,7 +48,7 @@ async def test_the_adapter_speaks_gpt_lives_protocol(monkeypatch):
         events = [e async for e in live.events()]
     assert got[0] == "Bearer sk-test"
     assert got[1]["type"] == "session.start" and got[1]["session"] == {
-        "model": "gpt-live-1", "instructions": "Be Aide.",
+        "model": "gpt-live-1.1", "instructions": "Be Aide.",
         "audio": {"format": {"type": "audio/pcm", "rate": 24000}, "output": {"voice": "marin"}},
         "delegation": {"type": "client"}}
     assert [(e["type"], e.get("delegation_id")) for e in got[2:]] == [

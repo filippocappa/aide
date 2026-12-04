@@ -502,7 +502,7 @@ Settings → Browser → Releases. Aide's tools: `track_release`, `set_release_p
 Spoken quiz answers are marked with no model call. Live calls: cappa's own voice (`localvoice.py`, `voicemodels.py`,
 Chatterbox in `deploy/chatterbox/`) as the ears and mouth, the chat's agent doing the work, a spoken yes or no checked
 in code (money and outward actions stay on the card), a call row in the chat; GPT-Live (`gptlive.py`) is there but too
-dear (~$30 a month). The words ~0.1 s after you stop, the first sound ~0.5 s after the reply, at `AIDE_VOICE_SPEED`
+dear (~$30 a month). (2026-12-04: it isn't. November's calls were 27, 13.8 minutes in all, so ~$0.70 at $0.05 a minute; the default moved to `gpt-live-1.1`, same price, still off until a key is on cappa and an Italian call sounds right. Its $0.02 standby is WebRTC only, not this WebSocket.) The words ~0.1 s after you stop, the first sound ~0.5 s after the reply, at `AIDE_VOICE_SPEED`
 (1.15); a line ends ~0.5 s after its last words (it rambled before). A step's line ("Checking the calendar.") only
 when the answer hasn't come 1.2 s after the step, "one moment" for a slow turn, a breath before the answer. App
 (`Support/LiveCall.swift`): the voice on an engine of its own (voice processing only on the speaker or receiver),

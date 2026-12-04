@@ -71,7 +71,7 @@ class Settings:
     router_model: str | None = None  # picks the specialist for a message to Aide (#59); AIDE_ROUTER=off: none
     decider_model: str | None = None  # a decision model (decide.py) for study marks; AIDE_DECIDER_MODEL=off: none
     openai_api_key: str | None = None
-    live_model: str = "gpt-live-1"
+    live_model: str = "gpt-live-1.1"
     live_voice: str = "marin"
     live_idle_minutes: float = 5
     # A lesson step read aloud (speech.py): off without the key; the model and a voice per language.
@@ -167,7 +167,7 @@ def load_settings() -> Settings:
         decider_model=None if not openrouter_key or (d := os.environ.get("AIDE_DECIDER_MODEL", "").strip()).lower()
         in ("0", "false", "off", "no") else d or "typesafe/jev-1.13",
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip() or None,
-        live_model=os.environ.get("AIDE_LIVE_MODEL", "").strip() or "gpt-live-1",
+        live_model=os.environ.get("AIDE_LIVE_MODEL", "").strip() or "gpt-live-1.1",
         live_voice=os.environ.get("AIDE_LIVE_VOICE", "").strip() or "marin",
         live_idle_minutes=float(os.environ.get("AIDE_LIVE_IDLE_MIN", "").strip() or 5),
         elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", "").strip() or None,

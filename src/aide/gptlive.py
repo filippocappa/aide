@@ -23,7 +23,7 @@ from .livecall import Audio, Closed, Delegation, Event, Heard, Said
 log = logging.getLogger(__name__)
 
 URL = "wss://api.openai.com/v1/live/sessions"
-MODEL = "gpt-live-1"
+MODEL = "gpt-live-1.1"  # 2026-11-19: better accents across languages, letters and numbers; same price
 VOICE = "marin"
 RATE = 24000
 
@@ -34,7 +34,8 @@ class LiveError(Exception):
 
 class GptLive:
     rate = RATE
-    provider, price_minute = "openai", 0.05  # gpt-live-1, billed by the second (2026-11)
+    provider, price_minute = "openai", 0.05  # gpt-live-1 and 1.1, billed by the second (2026-12). Standby ($0.02)
+    # is WebRTC only (`wake_policy`, `idle_timeout_s`): over this WebSocket every second is active
 
     def __init__(self, ws: ClientConnection):
         self.ws = ws
