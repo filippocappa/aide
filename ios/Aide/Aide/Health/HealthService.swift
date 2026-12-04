@@ -214,8 +214,12 @@ final class HealthService: ObservableObject {
     private func write(_ habits: [Habit]) async throws -> Int? {
         guard habits.contains(where: { $0.health == "inhaler_usage" }) else { return nil }
         var wanted: [String: Int] = [:]
+        // Days that ended within the limit with nothing at all (Health's own entries included): Health shows them
+        // as a 0 entry of the app's, so a day without Terea reads 0 there, not "no data".
+        var zero: Set<String> = []
         for habit in habits where habit.health == "inhaler_usage" {
             for (day, count) in habit.healthLogged ?? [:] { wanted[day, default: 0] += count }
+            for day in habit.history ?? [] where (habit.counts?[day] ?? 0) == 0 { zero.insert(day) }
         }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
@@ -228,8 +232,19 @@ final class HealthService: ObservableObject {
         var changed: Int?
         for back in 0..<Self.writeDays {
             guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { continue }
-            let own = byDay[day] ?? []
+            let samples = byDay[day] ?? []
+            let own = samples.filter { $0.quantity.doubleValue(for: .count()) > 0 }
+            let zeros = samples.filter { $0.quantity.doubleValue(for: .count()) == 0 }
             let want = wanted[Wire.dayString(day)] ?? 0
+            // The 0 entry: one on a day with nothing, none otherwise (it doesn't change Health's sum: no upload).
+            let wantZero = want == 0 && back > 0 && zero.contains(Wire.dayString(day))
+            if wantZero, zeros.isEmpty {
+                let noon = calendar.date(byAdding: .hour, value: 12, to: day) ?? day
+                let none = HKQuantity(unit: .count(), doubleValue: 0)
+                try await store.save(HKQuantitySample(type: Self.inhaler, quantity: none, start: noon, end: noon))
+            } else if !zeros.isEmpty, !wantZero || zeros.count > 1 {
+                try await store.delete(Array(wantZero ? zeros.dropFirst() : zeros[...]))
+            }
             if own.count < want {
                 let at = back == 0 ? Date() : calendar.date(byAdding: .hour, value: 12, to: day) ?? day
                 let one = HKQuantity(unit: .count(), doubleValue: 1)

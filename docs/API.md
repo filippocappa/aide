@@ -2137,7 +2137,7 @@ means 0.
   2026-10-27's second change) with something logged through Aide (the app, a widget, or an agent's `count_habit` or
   `fill_habit_days`), net of take-backs, to that number: `{"2026-10-27": 2}`. The app writes these to Health as its
   own Inhaler Usage samples, so the user needn't log twice: for each of the last 60 days it adds or deletes its own
-  samples (never the user's) until they match (`{}` or a missing day: 0). An app still on 7 days keeps working. The server sends a `sync` push after each count on such a habit.
+  samples (never the user's) until they match (`{}` or a missing day: 0). Since 2026-12-04 a day in `history` with nothing in `counts` (ended within the limit at 0) also gets one sample of 0 from the app, so Health shows 0 there, not no data; it goes once the day has a count. An app still on 7 days keeps working. The server sends a `sync` push after each count on such a habit.
 
 `history` is every local date the habit was checked (or done, for the two kinds above) in the last 26 weeks (182
 days, today included), newest first, for a GitHub-style grid. Every endpoint that returns a Habit includes it,
