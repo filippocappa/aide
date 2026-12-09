@@ -493,7 +493,7 @@ async def test_a_reply_after_the_app_hung_up_comes_as_a_push(env, quick):
     await settle()
     assert [r.url.path for r in apns.requests[1:]] == [f"/3/device/{ACTIVITY}", f"/3/device/{'e5' * 32}",
                                                        f"/3/device/{ACTIVITY}"]
-    assert apns.payloads()[1]["aps"]["alert"] == {"title": "Professor", "body": "Done."}
+    assert apns.payloads()[1]["aps"]["alert"] == {"title": "Aide", "body": "Done."}
     assert apns.payloads()[2]["aps"]["interruption-level"] == "passive"
 
 
