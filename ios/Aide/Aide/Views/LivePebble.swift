@@ -41,8 +41,13 @@ struct LivePebble: View {
             let curious = !still && cycle < 0.7 ? sin(cycle / 0.7 * .pi) : 0
             let tilt = !still && cycle < 0.7 ? sin(cycle / 0.7 * 2 * .pi) * 7 : 0
 
+            // Every ~11 s while awake it looks around: a glance to one side, then the other, then back.
+            let glance = t.truncatingRemainder(dividingBy: 11)
+            let lookX: CGFloat = !still && face == "awake" && glance < 2.2 ? sin(glance / 2.2 * 2 * .pi) * 9 : 0
             let eyes = FigureShape.openEyes(for: face)
-            FigureShape(figure: figure, face: face, look: eyes?.look ?? .zero, radius: eyes?.radius ?? 10,
+            let look = (eyes?.look ?? .zero)
+            FigureShape(figure: figure, face: face, look: CGSize(width: look.width + lookX, height: look.height),
+                        radius: eyes?.radius ?? 10,
                         openness: lids * Self.blink(at: t, still: still))
             .shaded()
             .frame(width: size, height: size)
@@ -65,11 +70,14 @@ struct LivePebble: View {
         }
     }
 
-    /// A blink every ~4.3 s: the lids ease shut and open again over 0.22 s.
+    /// A blink every ~4.3 s: the lids ease shut and open again over 0.22 s; every third one is a double blink.
     private static func blink(at t: TimeInterval, still: Bool) -> CGFloat {
+        guard !still else { return 1 }
         let phase = t.truncatingRemainder(dividingBy: 4.3)
-        guard !still, phase < 0.22 else { return 1 }
-        return 1 - 0.92 * sin(phase / 0.22 * .pi)
+        let double = Int(t / 4.3) % 3 == 2
+        let p = double && phase >= 0.3 ? phase - 0.3 : phase
+        guard p < 0.22 else { return 1 }
+        return 1 - 0.92 * sin(p / 0.22 * .pi)
     }
 
     /// Open to open (awake, thinking) glides the eyes over. Anything involving closed eyes shuts the
@@ -102,9 +110,10 @@ struct LivePebble: View {
     }
 }
 
-/// Pebble in a round frame (2026-12-09), as Muse's avatar sits in its circle: a dark disc lit a little in the agent's
-/// colour from below, a faint rim, and Pebble moving inside it with its foot cut by the edge. `framed` false lets the
-/// frame go (a voice chat's big Pebble); the change fades and scales instead of jumping.
+/// Pebble in a round frame (2026-12-09), as Muse's avatar sits in its sphere: a dark ball lit from the top left in
+/// the agent's colour, shadowed underneath, a glint and a rim that catches the light, a soft glow behind, and Pebble
+/// moving inside with its foot cut by the edge. `framed` false lets the frame go (a voice chat's big Pebble); the
+/// change fades and scales instead of jumping.
 struct PebbleFrame: View {
     let agent: Agent
     var mood: String
@@ -114,24 +123,50 @@ struct PebbleFrame: View {
     var bounceTrigger = 0
 
     var body: some View {
-        LivePebble(mood: mood, size: size * (framed ? 0.8 : 1), energy: energy, bounceTrigger: bounceTrigger,
+        LivePebble(mood: mood, size: size * (framed ? 0.78 : 1), energy: energy, bounceTrigger: bounceTrigger,
                    figure: agent.figure)
             .foregroundStyle(agent.tint)
-            .offset(y: framed ? size * 0.07 : 0)
+            .offset(y: framed ? size * 0.09 : 0)
             .frame(width: size, height: size)
-            .background {
-                Circle()
-                    .fill(RadialGradient(colors: [agent.tint.opacity(0.22), Color(white: 0.08)],
-                                         center: .bottom, startRadius: 0, endRadius: size * 0.95))
-                    .opacity(framed ? 1 : 0)
-            }
+            .background { sphere.opacity(framed ? 1 : 0) }
             // A circle twice the size takes in the whole square: no cut at all once unframed.
             .mask { Circle().scale(framed ? 1 : 2) }
-            .overlay {
+            .overlay { shine.opacity(framed ? 1 : 0).allowsHitTesting(false) }
+            .background {
                 Circle()
-                    .strokeBorder(.white.opacity(framed ? 0.12 : 0), lineWidth: max(1, size / 68))
+                    .fill(agent.tint.opacity(0.28))
+                    .blur(radius: size * 0.14)
+                    .scaleEffect(0.9)
+                    .opacity(framed ? 1 : 0)
                     .allowsHitTesting(false)
             }
             .animation(.easeInOut(duration: 0.3), value: framed)
+    }
+
+    /// The ball: the agent's colour where the light falls, near black away from it, darker still at the bottom.
+    private var sphere: some View {
+        ZStack {
+            Circle().fill(Color(white: 0.06))
+            Circle().fill(RadialGradient(colors: [agent.tint.opacity(0.42), agent.tint.opacity(0.12), .clear],
+                                         center: UnitPoint(x: 0.32, y: 0.26),
+                                         startRadius: 0, endRadius: size * 0.85))
+            Circle().fill(LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .center, endPoint: .bottom))
+        }
+    }
+
+    /// The glint up on the left and a rim brighter on top, as light on glass.
+    private var shine: some View {
+        ZStack {
+            Ellipse()
+                .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .frame(width: size * 0.42, height: size * 0.22)
+                .rotationEffect(.degrees(-28))
+                .offset(x: -size * 0.17, y: -size * 0.28)
+                .blur(radius: size * 0.02)
+            Circle()
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0.05), agent.tint.opacity(0.25)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing),
+                              lineWidth: max(1, size / 60))
+        }
     }
 }
