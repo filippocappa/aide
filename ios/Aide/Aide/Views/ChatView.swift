@@ -384,7 +384,9 @@ struct ChatView: View {
                             if stamped.contains(message.id), let at = message.at {
                                 TimeStamp(date: at)
                             }
-                            if let routine = message.routine {
+                            if let by = message.by {
+                                ByRow(agent: chat.agent(by), routine: message.routine?.title)
+                            } else if let routine = message.routine {
                                 Label(routine.title, systemImage: "alarm")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
@@ -1608,6 +1610,25 @@ struct RoutedRow: View {
             Text("\(agent.name) answered")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Above a message a specialist wrote on its own in Aide's home chat: its Pebble and name, and the routine's title
+/// when a routine wrote it ("Coach · Recovery check").
+struct ByRow: View {
+    let agent: Agent
+    var routine: String?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            AgentMark(agent: agent, size: 22)
+            Text([agent.name, routine].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .padding(.horizontal, 2)
         .accessibilityElement(children: .combine)

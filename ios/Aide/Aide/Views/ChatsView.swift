@@ -128,13 +128,13 @@ struct ChatsView: View {
             items(drawer)
             Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
             section("Side chats")
-            if latest.isEmpty {
+            if sideChats.isEmpty {
                 Text(loading ? "Loading…" : "Will appear here if you start one")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
             } else {
-                ForEach(latest) { conversation in
+                ForEach(sideChats) { conversation in
                     SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
                         Task { await chat.open(conversation) }
                     }
@@ -228,6 +228,12 @@ struct ChatsView: View {
                 && !conversation.isHome && (conversation.id != "main" || conversation.preview != nil)
         }
         return Array(chats.prefix(Self.recent)) // the server lists them newest first
+    }
+
+    /// The sidebar's side chats (2026-12-09, as Muse's): only the chats you started with Aide. What the specialists
+    /// write on their own is in the home chat now; a course's chat lives on its Study page.
+    private var sideChats: [Conversation] {
+        latest.filter { ($0.agent ?? chat.orchestrator.id) == chat.orchestrator.id && $0.course == nil }
     }
 
     private func mood(_ agent: Agent) -> String {

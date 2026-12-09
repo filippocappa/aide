@@ -25,6 +25,8 @@ final class ChatViewModel: ObservableObject {
         var call: VoiceCall?
         /// The specialist who answered a message to Aide directly (the router's pick, #59).
         var routed: Routed?
+        /// The specialist who wrote it on its own, in Aide's home chat.
+        var by: String?
         /// The reply's id on the server, to rate it, and its rating: "up" or "down" (docs/API.md, "Rating a reply").
         var serverID: Int?
         var feedback: String?
@@ -789,7 +791,8 @@ final class ChatViewModel: ObservableObject {
             list.append(Message(role: message.role == "user" ? .user : .assistant, text: message.text,
                                 attachments: message.attachments, consulted: message.consulted, team: message.team,
                                 routine: message.routine, photos: message.photos, files: message.files,
-                                routed: message.routed, serverID: message.id, feedback: message.feedback, at: at))
+                                routed: message.routed, by: message.by, serverID: message.id, feedback: message.feedback,
+                                at: at))
         }
         list += calls.map { Message(role: .assistant, text: "", call: $0.0) }
         return list

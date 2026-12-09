@@ -321,6 +321,8 @@ struct HistoryMessage: Decodable {
     let files: [StudyFile]
     /// The specialist the router handed it to, on a reply.
     let routed: Routed?
+    /// The specialist who wrote it on its own in Aide's home chat (since 2026-12-09: Coach's habits, a routine's note).
+    let by: String?
     /// The message's id on the server (a reply's is what's rated), and its rating: "up" or "down".
     let id: Int?
     let feedback: String?
@@ -328,6 +330,7 @@ struct HistoryMessage: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         routed = try c.decodeIfPresent(Routed.self, forKey: .routed)
+        by = try c.decodeIfPresent(String.self, forKey: .by)
         id = try c.decodeIfPresent(Int.self, forKey: .id)
         feedback = try c.decodeIfPresent(String.self, forKey: .feedback)
         routine = try c.decodeIfPresent(RoutineTag.self, forKey: .routine)
@@ -340,7 +343,7 @@ struct HistoryMessage: Decodable {
         consulted = try c.decodeIfPresent([String].self, forKey: .consulted) ?? []
         team = try c.decodeIfPresent([TeamMessage].self, forKey: .team) ?? []
     }
-    private enum CodingKeys: String, CodingKey { case role, text, ts, attachments, consulted, team, routine, photos, files, routed, id, feedback }
+    private enum CodingKeys: String, CodingKey { case role, text, ts, attachments, consulted, team, routine, photos, files, routed, by, id, feedback }
 }
 
 struct RoutineTag: Decodable, Hashable {
