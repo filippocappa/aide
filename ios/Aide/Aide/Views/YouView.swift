@@ -49,7 +49,7 @@ struct YouTop: ViewModifier {
                     chips.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
                 }
-                .toolbar(.hidden, for: .navigationBar)
+                .pebbleHeader()
         } else {
             content
         }

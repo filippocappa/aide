@@ -81,7 +81,7 @@ struct HealthView: View {
             // The title, the camera and the switch stay put over both halves, so the switch doesn't jump between
             // them; the day under it scrolls with the page.
             .topBar { tabHeader }
-            .toolbar(.hidden, for: .navigationBar)
+            .pebbleHeader()
             #else
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)

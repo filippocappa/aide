@@ -49,7 +49,8 @@ struct AgentInfoSheet: View {
                     } else {
                         DetailCard("Can reach",
                                    note: "Anything that sends, changes or deletes waits for your OK.", padding: 0) {
-                            ForEach(Array(agent.connectors.enumerated()), id: \.element.id) { i, connector in
+                            ForEach(Array(agent.connectors.filter { ConnectorLogo.outside.contains($0.id) }.enumerated()),
+                                    id: \.element.id) { i, connector in
                                 if i > 0 { RowDivider(leading: 56) }
                                 HStack(spacing: 12) {
                                     ConnectorLogo(id: connector.id, size: 28)
@@ -244,6 +245,11 @@ struct ConnectorLogo: View {
         .overlay(shape.strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
+
+    /// The connectors that are outside services (an account, a site, a feed), the ones the Connectors page shows; the
+    /// server's other groups are Aide's own features (memory, routines, objectives, settings, habits, food, study…).
+    static let outside: Set<String> = ["mail", "calendar", "reminders", "health", "maps", "transit", "weather", "web",
+                                       "browser", "youtube", "university"]
 
     static func logo(_ id: String) -> String? {
         switch id {

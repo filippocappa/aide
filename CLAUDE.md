@@ -401,7 +401,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   specialist's with `by` (`Agent.post(…, by=)`, `home_chat()`): never miss twice, the study week, tomorrow's
   question, routines and watches, the digest greeting, shared videos; course chats and the Food log stay their own.
   ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
-  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors, a sheet laid out as Muse's: the accounts, then cards by kind, Aide's own tools last, each with the Pebbles that use it; products show their App Store icons, `ConnectorLogo`, `Assets.xcassets/Logos`), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
+  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors, a sheet laid out as Muse's: the accounts, then cards by kind, each with the Pebbles that use it; only outside services (`ConnectorLogo.outside`): the server's other groups, memory, routines, objectives, settings and the like, are Aide's own features, not shown; products show their App Store icons, `ConnectorLogo`, `Assets.xcassets/Logos`), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
   field and ✎ at the foot); a drag from the chat's left edge opens it (`HomeView`'s `edgeSwipe`, `drawerPull`), a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
   the menu, with the team).
@@ -423,6 +423,8 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Type at Muse's sizes (2026-12-09): chat text and the message box 16 pt (`Theme.chatText`), page titles 22 pt bold
   (`TopBlock`, and the navigation bar's large title through `UINavigationBar.appearance()`), and the app never below
   iOS's default Text Size (`.dynamicTypeSize(.large...)`: the phone is on the smallest, which put the chat at 14 pt).
+  Every tab has the chat's header (`PebbleHeader`, `.pebbleHeader { trailing }`): ☰, Aide's Pebble and name tag (a
+  tap opens Aide's sheet), the tab's own button (Goals' +, Study's Moodle), the page's 22 pt title under it.
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is

@@ -57,9 +57,13 @@ struct TodayView: View {
                 .scrollContentBackground(.hidden)
                 .pageGlow(Theme.accent)
                 .navigationTitle(title)
+                #if os(iOS)
+                .pebbleHeader { if showsGoals { addMenu } }
+                #else
                 .toolbar {
                     if showsGoals { ToolbarItem(placement: .topBarTrailing) { addMenu } }
                 }
+                #endif
                 .navigationDestination(isPresented: $showHabits) { HabitsScreen(habits: $habits).macPageBack() }
                 .onChange(of: env.todayFocus, initial: true) { _, focus in
                     // On the phone the habits are on the Goals tab, the rest on Today.
@@ -153,6 +157,15 @@ struct TodayView: View {
         }
         #else
         List {
+            // The page's title under Pebble's header, as Muse's tabs have theirs.
+            Section {} header: {
+                Text(title)
+                    .font(.title2.bold())
+                    .foregroundStyle(Color.primary) // a colour: `.primary` here is the header's grey
+                    .textCase(nil)
+                    .padding(.leading, -17) // in line with the cards' edge, as Study's title
+                    .accessibilityAddTraits(.isHeader)
+            }
             if !settings.isConfigured {
                 Section { Text("Add your server token in Settings to start.").foregroundStyle(.secondary) }
             }
@@ -436,7 +449,15 @@ struct TodayView: View {
             }
             .disabled(planning != nil)
         } label: {
+            #if os(iOS)
+            if planning != nil {
+                ProgressView().frame(width: 44, height: 44).glass(in: Circle())
+            } else {
+                HeaderIcon(name: "plus")
+            }
+            #else
             if planning != nil { ProgressView() } else { Image(systemName: "plus") }
+            #endif
         }
         .accessibilityLabel("Add or propose")
         .disabled(!settings.isConfigured)

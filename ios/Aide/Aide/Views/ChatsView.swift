@@ -589,10 +589,11 @@ private struct SidebarPageTitle: View {
     }
 }
 
-/// What the team can reach (2026-12-09: out of each agent's Identity, where the list made it long), laid out as Muse's
-/// Connectors: the accounts first, each with its app's icon and a line on what the team does with it, then the rest in
-/// cards by kind, the tools that are Aide's own last; each row with the Pebbles of the agents that use it. A sheet, so
-/// it has the whole width.
+/// The outside services the team reaches (2026-12-09: out of each agent's Identity, where the list made it long),
+/// laid out as Muse's Connectors: the accounts first, each with its app's icon and a line on what the team does with
+/// it, then the rest in cards by kind, each row with the Pebbles of the agents that use it. The server's list also
+/// groups Aide's own features (memory, routines, objectives, settings, habits…): those aren't connectors and stay
+/// off this page (`ConnectorLogo.outside`). A sheet, so it has the whole width.
 struct ConnectorsPage: View {
     @EnvironmentObject private var chat: ChatViewModel
     @Environment(\.dismiss) private var dismiss
@@ -604,12 +605,12 @@ struct ConnectorsPage: View {
         var readOnly: Bool
     }
 
-    /// The accounts, then the groups; anything else is Aide's own.
+    /// The accounts, then the groups (every id in `ConnectorLogo.outside`).
     private static let accounts = ["mail", "calendar", "reminders", "health"]
     private static let groups: [(String, [String])] = [
         ("Getting around", ["maps", "transit", "weather"]),
         ("The web", ["web", "browser", "youtube"]),
-        ("University", ["university", "study"]),
+        ("University", ["university"]),
     ]
 
     private var reaches: [Reach] {
@@ -629,9 +630,7 @@ struct ConnectorsPage: View {
 
     var body: some View {
         let all = reaches
-        let grouped = Set(Self.accounts + Self.groups.flatMap(\.1))
         let accounts = Self.accounts.compactMap { id in all.first { $0.id == id } }
-        let own = all.filter { !grouped.contains($0.id) }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Connectors")
@@ -651,10 +650,6 @@ struct ConnectorsPage: View {
                         heading(group.0)
                         card(rows) { ReachRow(reach: $0) }
                     }
-                }
-                if !own.isEmpty {
-                    heading("Built into \(chat.orchestrator.name)")
-                    card(own) { ReachRow(reach: $0) }
                 }
             }
             .padding(.horizontal, 20)

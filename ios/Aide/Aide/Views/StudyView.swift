@@ -60,11 +60,7 @@ struct StudyView: View {
                     TopBlock("Study", overline: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
                         EmptyView()
                     } trailing: {
-                        #if os(iOS)
-                        Button { env.showMoodle = true } label: { CornerIcon(systemImage: "building.columns") }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Moodle")
-                        #endif
+                        EmptyView() // Moodle is in Pebble's header, on the phone
                     }
                     ForEach(active.filter { !shownRounds($0.id).isEmpty }) { course in
                         PracticeRoundsCard(course: course, rounds: rounds[course.id] ?? [], misses: roundMisses[course.id]) {
@@ -163,7 +159,11 @@ struct StudyView: View {
             .navigationDestination(for: PlanMocksPage.self) { MockExamsView(course: $0.course).macPageBack() }
             .navigationDestination(for: MistakesPage.self) { MissesView(course: $0.course).macPageBack() }
             #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar) // Moodle sits on the title's line
+            .pebbleHeader {
+                Button { env.showMoodle = true } label: { HeaderIcon(name: "building.columns") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Moodle")
+            }
             #else
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

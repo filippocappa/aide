@@ -354,7 +354,7 @@ struct ScreenTab: View {
                     TopBlock("Screen", titleView: youChips) { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
                         .padding(.horizontal, 16)
                 }
-                .toolbar(.hidden, for: .navigationBar)
+                .pebbleHeader()
         }
     }
 }
