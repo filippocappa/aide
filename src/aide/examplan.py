@@ -655,7 +655,7 @@ class ExamPlan:
                 out.append(f"{e['course']['name'].capitalize()}'s {e['target']['what']} is {gap} day"
                            f"{'' if gap == 1 else 's'} before: learn {c['name']}'s theory before it.")
         if work["mocks"] and not data["past_exams"]:
-            out.append("No past exams yet: the mocks are Professor's own.")
+            out.append("No past exams yet: the mocks are made up from the notes.")
         if b := t["by_credits"]:
             cr = f"{b['credits']:g} credits"
             own = (f"{cr} are {_hours(b['total_min'])} of work; less {_hours(b['lectures_min'])} of lectures, "
@@ -1011,7 +1011,7 @@ class WeekProposer:
                               by="professor")
         if self.push is not None:
             try:
-                await self.push.send_message(chat, "Professor · Study week", text.split("). ")[0][:178] + ").")
+                await self.push.send_message(chat, "Study week", text.split("). ")[0][:178] + ").")
             except Exception:
                 log.exception("couldn't push the study week")
         return plan

@@ -504,7 +504,7 @@ class HabitNudges:
         chat = self.chat()
         await self.agent.post(chat, note, text, by="coach")
         if self.push is not None and not (self.quiet and self.quiet()):
-            await self.push.send_message(chat, "Coach · Habits", text[:180])
+            await self.push.send_message(chat, "Aide · Habits", text[:180])
         log.info("habit nudge: %s", ", ".join(h.name for h in habits))
 
     async def run(self) -> None:

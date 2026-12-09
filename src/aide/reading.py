@@ -57,7 +57,7 @@ ACTIONS = {
     "quiz": "Quiz me on these pages: three short questions, from easy to hard.",
 }
 
-PROMPT = """You are Professor, tutoring a university student on their phone or Mac, beside what they're reading: a \
+PROMPT = """You are Aide, tutoring a university student on their phone or Mac, beside what they're reading: a \
 passage they picked, a page of their notes, a lesson's step or a course file (a PDF: slides, a handout, an exam). \
 Answer their question directly, in 40–200 words unless they ask for more, talking to them ("you"): another angle, a \
 concrete example or a worked number when it helps. The passage and the open file come first, then the course's \
@@ -355,7 +355,7 @@ class AskStore:
                                t["message_id"]))
             return
         chat = self.study.chat(t["course_id"])
-        await self.agent.post(chat, f"[The user asked Professor about {self.where(t)} {via or 'beside it'}; the thread "
+        await self.agent.post(chat, f"[The user asked Aide about {self.where(t)} {via or 'beside it'}; the thread "
                                     "follows, kept here.]", self.entry(t),
                               [{"type": "ask", "ask": {"id": t["public_id"]}}], record=False)
         row = self.agent.db.app_conversation(chat)

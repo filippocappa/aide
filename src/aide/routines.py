@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-from .agents import AGENTS, LATER_WATCHES, ROUTINE_SUMMARIES, STARTING_WATCHES, check_agent
+from .agents import AGENTS, LATER_WATCHES, shown, ROUTINE_SUMMARIES, STARTING_WATCHES, check_agent
 from .db import Database, utcnow
 from .push import Push
 
@@ -229,7 +229,7 @@ async def deliver(agent: "Agent", channel: str, routine: dict, push: Push | None
     reply, queued = await agent.run_routine(channel, routine)
     if reply is None:
         return None
-    title = f"{AGENTS[routine['agent']].name} · {routine['title']}"
+    title = f"{shown(routine['agent']).name} · {routine['title']}"
     note = f"{queued} action{'s' if queued != 1 else ''} waiting for your OK." if queued else ""
     body = first_line(reply) + (f" ({note})" if note else "")
     sent = False

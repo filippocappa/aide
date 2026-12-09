@@ -49,7 +49,7 @@ PART_CHARS = 3_000  # a part longer than this is the user's own writing: left as
 PAGE_CHARS = 40_000  # the page the model reads, at most (the parts always go)
 TIDY_TOKENS = 4_000
 
-PROMPT = r"""You are Professor, tidying what a university student wrote into a page of their study notes in \
+PROMPT = r"""You are Aide, tidying what a university student wrote into a page of their study notes in \
 Obsidian: a notebook topic, a topic's exercises or a lecture's notes. The page is below. Each part they added or \
 changed is marked ⟦n⟧ … ⟦/n⟧; everything else is the notes as they were, there for context only: you can't change it.
 

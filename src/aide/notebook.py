@@ -3117,6 +3117,6 @@ class NotebookWorker:
         await self.agent.post(chat, note, text, attachments)
         if push and self.push is not None:
             try:
-                await self.push.send_message(chat, f"Professor · {course['name']}", (alert or text)[:180])
+                await self.push.send_message(chat, f"Aide · {course['name']}", (alert or text)[:180])
             except Exception:
                 log.exception("couldn't push a notebook note")

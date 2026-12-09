@@ -484,7 +484,7 @@ class Nutrition:
 # -- proposing targets ---------------------------------------------------------------------------------------------
 
 PROPOSE_TOKENS = 1500
-PROPOSE_PROMPT = """You are Coach, a personal nutrition and training coach. Propose the user's daily nutrition \
+PROPOSE_PROMPT = """You are Aide, a personal assistant, here as a nutrition and training coach. Propose the user's daily nutrition \
 targets from their own data: a rest-day base (calories, protein, carbs, fat in grams) and how much of what their \
 Watch says a workout burned is added on top (share, 0 to 1; Watch numbers often run high, so 0.7–1 is usual) and \
 how much of that goes to carbs (carbs_pct; the rest is fat). Work from the profile (weight, height, age, sex, goal), \
@@ -586,13 +586,13 @@ def proposal_input(nutrition: "Nutrition", foods_days: list[dict], answers: list
 def parse_proposal(answer) -> dict:
     """Coach's answer as {base, workouts, why, questions}; raises ValueError when it isn't one."""
     if not isinstance(answer, dict) or not isinstance(answer.get("base"), dict):
-        raise ValueError("Coach's proposal didn't come back right; try again")
+        raise ValueError("The proposal didn't come back right; try again")
     base = {}
     for k in MACROS:
         v = answer["base"].get(k)
         top = 10_000 if k == "calories" else 1_000
         if not isinstance(v, (int, float)) or not 0 < v <= top:
-            raise ValueError(f"Coach's proposal has no {k}; try again")
+            raise ValueError(f"The proposal has no {k}; try again")
         base[k] = round(v / 10) * 10 if k == "calories" else round(v)
     w = answer.get("workouts") or {}
     share = w.get("share", WORKOUTS["share"])

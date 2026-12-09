@@ -30,7 +30,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from .agents import AGENTS
+from .agents import AGENTS, shown
 from .db import utcnow
 from .routines import DAY_NAMES, check_days, check_time, days_text
 
@@ -1235,7 +1235,7 @@ class LockStore:
             text += " · unlocked early this time"
         elif start := self.next_start(lock, now):
             text += f" · next {self._when(start, now)}"
-        who = AGENTS[lock["agent"]].name if lock["agent"] in AGENTS else "the user"
+        who = shown(lock["agent"]).name if lock["agent"] in AGENTS else "the user"
         return text + f" · set by {who}"
 
     def coach_line(self, now: datetime | None = None) -> str:

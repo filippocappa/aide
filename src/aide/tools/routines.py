@@ -52,17 +52,17 @@ def routine_tools(store: RoutineStore, agent: str, any_agent: bool = False) -> l
             raise ValueError("the new prompt is empty")
         kind = " and make it a routine, not a watch (it can change things when it runs)" \
             if watch is False and r["watch"] else ""
-        return (f"Change what the routine '{r['title']}' ({AGENTS[r['agent']].name}) does on each run{kind}. "
+        return (f"Change what the routine '{r['title']}' does on each run{kind}. "
                 f"New prompt: {prompt.strip()}")
 
     async def delete_routine(routine_id: int) -> str:
         r = store.find(routine_id)
         store.delete(routine_id)
-        return f"Deleted routine: {AGENTS[r['agent']].name} · {r['title']} (its chat stays)"
+        return f"Deleted routine: {r['title']} (its chat stays)"
 
     async def describe_delete(routine_id: int) -> str:
         r = store.find(routine_id, owner)
-        return f"Delete the routine '{r['title']}' ({AGENTS[r['agent']].name}); its chat stays"
+        return f"Delete the routine '{r['title']}'; its chat stays"
 
     rid = {"routine_id": {"type": "integer"}}
     schedule = {

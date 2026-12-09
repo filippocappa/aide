@@ -467,8 +467,7 @@ class StudyStore:
 REVIEW_PREFIX = "Review: "  # review sessions (reviews.py) in the study calendar: never a course
 # A plan session's title by what it's for: learning new topics, practising them, or going back over them.
 SESSION_PREFIXES = {"study": "Study: ", "practice": "Practice: ", "review": REVIEW_PREFIX}
-SESSION_NOTES = {"study": "Study with Professor in Aide.", "practice": "Practice with Professor in Aide.",
-                 "review": "Review with Professor in Aide."}
+SESSION_NOTES = {"study": "Study with Aide.", "practice": "Practice with Aide.", "review": "Review with Aide."}
 
 
 def session_course(title: str) -> str | None:
@@ -797,7 +796,7 @@ class StudyWorker:
     async def _alert(self, lecture: dict, body: str) -> None:
         name = self._course_name(lecture)
         try:
-            await self.push.send_lecture(lecture["public_id"], f"Professor · {name}" if name else "Professor", body)
+            await self.push.send_lecture(lecture["public_id"], f"Aide · {name}" if name else "Aide", body)
         except Exception:
             log.exception("couldn't push lecture %s", lecture["public_id"])
 

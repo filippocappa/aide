@@ -21,7 +21,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from .agents import AGENTS, ORCHESTRATOR
+from .agents import AGENTS, ORCHESTRATOR, looking, shown
 from .push import HOSTS, Push, check_token
 from .routines import first_line
 
@@ -318,14 +318,14 @@ class AgentTurn:
     def team(self, message: dict) -> None:
         """A team message of the turn: Aide asking someone is `asking`."""
         if message.get("from") == ORCHESTRATOR and message.get("to") in AGENTS:
-            self._want(self._state_of("asking", f"Asking {AGENTS[message['to']].name}"))
+            self._want(self._state_of("asking", looking(message["to"])))
 
     def working(self, agent: str) -> None:
         """Team chat: an agent starts on its answer."""
         if self.agent is None:
             self.agent = agent
         if agent != self.agent:
-            self._want(self._state_of("asking", f"Asking {AGENTS[agent].name}"))
+            self._want(self._state_of("asking", looking(agent)))
 
     def text(self, delta: str = "", restart: bool = False) -> None:
         if not self._writing:
@@ -356,7 +356,7 @@ class AgentTurn:
         turn started took over, the activity ends at once with no push."""
         try:
             done = self._state_of("done", text=clip(reply))
-            name = AGENTS.get(agent or ORCHESTRATOR, AGENTS[ORCHESTRATOR]).name
+            name = shown(agent).name
             handed = self.live.took_over(self.conversation)
             if not await self._settle() or not self.live.enabled:
                 # The app ended it itself, or never had one. If it hung up before the reply, say so with a push.
@@ -408,7 +408,7 @@ class NotesRun(AgentTurn):
         if not self.live.enabled:
             return
         self.detail = detail
-        a = AGENTS[self.AGENT]
+        a = shown(self.AGENT)
         attributes = {"key": self.key, "agent": a.id, "name": a.name, "color": a.color,
                       "conversation": self.conversation, "title": self.title}
         alert = {"title": f"{a.name} · {self.title}", "body": detail}

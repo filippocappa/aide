@@ -431,7 +431,7 @@ class FocusWatcher:
             chat = self.store.study.chat(s["course_id"])
             await self.agent.post(chat, note, text, [card])
             if self.push is not None:
-                await self.push.send_message(chat, f"Professor · {name}", text[:180])
+                await self.push.send_message(chat, f"Aide · {name}", text[:180])
         except Exception:
             log.exception("couldn't post focus session %s", s["public_id"])
 

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from .. import activity, usage
 from ..agent import CONVERSATION, PENDING_TTL, SCANNED, TEAM, Agent, Turn, UnknownConversation
-from ..agents import AGENTS, OFF_AGENTS, ORCHESTRATOR, check_agent, connectors, mentions
+from ..agents import AGENTS, OFF_AGENTS, ORCHESTRATOR, check_agent, connectors, mentions, shown
 from ..db import Database, utcnow
 from ..decide import Decider
 from ..feedback import FeedbackStore
@@ -1828,7 +1828,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             return proposal
         except (httpx.HTTPError, anthropic.APIError, RuntimeError) as e:
             log.warning("proposing food targets failed: %s", e)
-            raise HTTPException(502, f"Coach couldn't answer: {e}") from None
+            raise HTTPException(502, f"Aide couldn't answer: {e}") from None
         except ValueError as e:
             raise HTTPException(502, str(e)) from None
 
@@ -2723,7 +2723,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(409 if "written" in str(e) else 400, str(e))
         except Exception as e:
             log.warning("lesson question failed: %s", e)
-            raise HTTPException(502, "Professor couldn't answer just now. Try again in a moment.")
+            raise HTTPException(502, "Aide couldn't answer just now. Try again in a moment.")
         return {"answer": readable(answer, latex, inline) if plain else answer, "markdown": answer}
 
     def ask_json(t: dict, plain: bool, latex: bool, inline: bool) -> dict:
@@ -2743,7 +2743,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(400, str(e))
         except Exception as e:
             log.warning("ask failed: %s", e)
-            raise HTTPException(502, "Professor couldn't answer just now. Try again in a moment.")
+            raise HTTPException(502, "Aide couldn't answer just now. Try again in a moment.")
         return ask_json(t, plain, latex, inline)
 
     @app.get("/v1/study/ask/{thread_id}", dependencies=[Depends(auth)])
@@ -2784,7 +2784,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(409, str(e))
         except Exception as e:
             log.warning("lesson explanation failed: %s", e)
-            raise HTTPException(502, "Professor couldn't read your explanation just now. Try again in a moment.")
+            raise HTTPException(502, "Aide couldn't read your explanation just now. Try again in a moment.")
         out = lesson_json(lesson, plain, latex, inline, lang)
         nxt = lessons.next_topic(lesson["course_id"], after=lesson["topic_id"])
         out["next"] = {"id": nxt["public_id"], "title": nxt["title"]} if nxt else None
@@ -3251,7 +3251,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                                     INSIGHT_TOKENS)
         except (httpx.HTTPError, anthropic.APIError, RuntimeError) as e:
             log.warning("health insight failed: %s", e)
-            raise HTTPException(502, f"Coach couldn't answer: {e}") from None
+            raise HTTPException(502, f"Aide couldn't answer: {e}") from None
         return {"kind": body.kind, "date": day.isoformat(), "text": answer.strip()}
 
     @app.get("/v1/health/bedtime", dependencies=[Depends(auth)])
@@ -4153,7 +4153,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             await old.end("replaced")
         try:
             voice = await calls.connect(live_instructions(
-                AGENTS[speaker].name, agent.visible_history(CONVERSATION, 8, conversation)))
+                shown(speaker).name, agent.visible_history(CONVERSATION, 8, conversation)))
         except Exception as e:
             log.exception("live call: couldn't open the voice")
             await ws.send_json({"type": "error", "message": f"The voice didn't start: {e}"})

@@ -196,8 +196,8 @@ def food_tools(store: FoodStore, photos: PhotoStore, tz: ZoneInfo, foods: FoodDB
             return targets_text(nutrition.targets())
         t = nutrition.set_targets(workouts=workouts or None, profile=profile or None)
         return ToolOutput("Saved.\n" + targets_text(t) + "\nTo have the numbers proposed from the user's data, they "
-                          "tap Ask Coach on the targets page (the card opens it).",
-                          open_card("Nutrition targets", "Ask Coach to propose", "aide://settings/nutrition"))
+                          "tap Ask Aide on the targets page (the card opens it).",
+                          open_card("Nutrition targets", "Ask Aide to propose", "aide://settings/nutrition"))
 
     async def delete_meal(meal_id: int) -> str:
         meal = store.find(meal_id)
@@ -260,8 +260,8 @@ def food_tools(store: FoodStore, photos: PhotoStore, tz: ZoneInfo, foods: FoodDB
         Tool("food_targets", "The nutrition targets: the rest-day base (set with set_food_goals), what the Watch's "
              "workouts add to it, and the profile proposals start from. Without arguments it reads them; with any, it "
              "changes those: workouts_on, workout_share (0–1.5 of the workout kcal added), workout_carbs_pct (0–100, "
-             "the rest is fat), goal (lose, keep, gain, perform = fuel my training), note (anything else Coach should "
-             "know when proposing). A full proposal from the user's data is made on the targets page (Ask Coach). "
+             "the rest is fat), goal (lose, keep, gain, perform = fuel my training), note (anything else Aide should "
+             "know when proposing). A full proposal from the user's data is made on the targets page (Ask Aide). "
              "Changes run immediately.",
              _obj({"workouts_on": {"type": "boolean"}, "workout_share": {"type": "number"},
                    "workout_carbs_pct": {"type": "integer"}, "goal": {"type": "string", "enum": list(GOALS)},

@@ -230,6 +230,6 @@ class ReviewWatcher:
             await self.agent.post(chat, note, text, [card])
             if self.push is not None:
                 try:
-                    await self.push.send_message(chat, f"Professor · {name}", alert[:180])
+                    await self.push.send_message(chat, f"Aide · {name}", alert[:180])
                 except Exception:
                     log.exception("couldn't push a review session")

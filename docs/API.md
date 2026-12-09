@@ -402,6 +402,13 @@ and reports back (since 2026-10-21 it always delegates, and has no domain tools 
 specialist also has its own chats, with its own instructions, tools and memory. The list comes from the server, so
 a new agent needs no app update.
 
+Since 2026-12-09 the app shows only Aide: the specialists are skills inside it (each message still gets only its
+area's rules and tools, the router's pick), never named or coloured for the user. Their replies speak as Aide in
+the first person; pushes, Live Activities (`name`, `color`), the confirm queue and errors name Aide; a step that
+hands part of a turn to one says what it looks at ("Looking at your courses"), not "Asking Professor". Nothing
+below is removed: `agent` on conversations, objectives, routines and memory, `by`, `routed` and `consulted` in
+the history, and `/v1/team` stay for older builds, and the app ignores them.
+
 `GET /v1/agents` →
 ```json
 {"agents": [

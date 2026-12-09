@@ -20,7 +20,7 @@ from .agenda import Agenda
 from .lang import language
 from .material import FileStore, PdfError, page_image
 from . import activity, usage
-from .agents import (AGENTS, AIDE_VOICE_PROMPT, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, WATCH_REFUSED, WRITES, check_agent,
+from .agents import (AGENTS, AIDE_VOICE_PROMPT, looking, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, WATCH_REFUSED, WRITES, check_agent,
                      mentions)
 from .db import Database, utcnow
 from .engine import Engine, ask_text
@@ -940,7 +940,7 @@ class Agent:
                 raise ValueError(f"already asked {MAX_ASKS} times this turn; answer with what you have")
             self._consulted.append(agent)  # before any await, so parallel asks keep their order
             self._say(sender, agent, request)
-            activity.record(self.db.conn, sender, "ask", f"Asked {AGENTS[agent].name}", request,
+            activity.record(self.db.conn, sender, "ask", looking(agent), request,
                             self._conversation or self._channel)
             # One stateless turn: the specialist sees only the request (and the turn's photos), and nothing is
             # stored in its chats.
@@ -1414,7 +1414,7 @@ STEPS: dict[str, Callable[[dict], str | None]] = {
     "health": lambda a: "Looking at Apple Health",
     "transit_arrivals": lambda a: "Checking the trams",
     "weather": lambda a: "Checking the weather",
-    "ask_agent": lambda a: f"Asking {_agent_name(a.get('agent', ''))}",
+    "ask_agent": lambda a: looking(_agent_id(a.get("agent", ""))),
 }
 
 
@@ -1436,10 +1436,10 @@ def _step_kind(name: str, args: dict) -> str | None:
     return kind(args) if callable(kind) else kind
 
 
-def _agent_name(who: str) -> str:
-    """An ask_agent argument (an id or a name) as the agent's name."""
+def _agent_id(who: str) -> str:
+    """An ask_agent argument (an id or a name) as the agent's id."""
     key = who.strip().casefold()
-    return next((d.name for d in AGENTS.values() if key in (d.id.casefold(), d.name.casefold())), who.strip().title())
+    return next((d.id for d in AGENTS.values() if key in (d.id.casefold(), d.name.casefold())), key)
 
 
 def _quiz_turn(history: list[dict]) -> bool:
@@ -1505,8 +1505,8 @@ def _answered(note: str) -> str | None:
 
 _OLD_QUEUE_MARK = "\n[Queued, waiting for the user's !yes:"  # messages stamped before 2026-11-03
 _READ_MARK = "\n[What the photos show, read by the photo reader]"
-READ_PROMPT = """You look at photos for Coach, an assistant that logs the user's meals and talks about their health \
-and training, and can't see images. Write what the photos show so Coach can act without them.
+READ_PROMPT = """You look at photos for Aide, an assistant that logs the user's meals and talks about their health \
+and training, and can't see images. Write what the photos show so Aide can act without them.
 - Food: each dish and item on its own line: what it is, what it's made of (sauce, cheese, oil or butter you can \
 see or that a dish like this usually has), how it was cooked, and how much there is, in grams or ml, with what you \
 judged it from (the plate or cutlery for scale, how full, the packet). Pasta, rice and grains: give the dry weight \
