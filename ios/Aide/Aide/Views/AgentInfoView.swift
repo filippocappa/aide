@@ -249,7 +249,7 @@ struct ConnectorLogo: View {
     /// The connectors that are outside services (an account, a site, a feed), the ones the Connectors page shows; the
     /// server's other groups are Aide's own features (memory, routines, objectives, settings, habits, food, study…).
     static let outside: Set<String> = ["mail", "calendar", "reminders", "health", "maps", "transit", "weather", "web",
-                                       "browser", "youtube", "university"]
+                                       "browser", "youtube", "university", "moodle", "esse3"]
 
     static func logo(_ id: String) -> String? {
         switch id {
@@ -262,6 +262,8 @@ struct ConnectorLogo: View {
         case "youtube": "logo-youtube"
         case "browser": "logo-chrome"
         case "university": "logo-unito"
+        case "moodle": "logo-moodle"
+        case "esse3": "logo-unito" // UniTo's exams office, which students reach through MyUnito+
         default: nil
         }
     }

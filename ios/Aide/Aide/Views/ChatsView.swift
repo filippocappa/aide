@@ -610,7 +610,7 @@ struct ConnectorsPage: View {
     private static let groups: [(String, [String])] = [
         ("Getting around", ["maps", "transit", "weather"]),
         ("The web", ["web", "browser", "youtube"]),
-        ("University", ["university"]),
+        ("University", ["university", "moodle", "esse3"]),
     ]
 
     private var reaches: [Reach] {
