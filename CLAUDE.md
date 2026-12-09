@@ -393,12 +393,17 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Home (2026-12-09, after Meta's Muse, step 1 of a simpler app): the Team tab is the chat itself (`HomeView`), Aide's
   unless another was picked; ☰ opens the team and the latest chats (`ChatsView`, now a menu), ✎ a new chat with Aide;
   the chat you last wrote in carries on at launch if that was in the last 3 hours (an agent's post doesn't count), else a blank one with Aide on the day's greeting.
+  Steps 2 and 3 (2026-12-09): under Pebble a pill with the agent's name and what it's doing (the step, another chat
+  answering, or what waits for you) opens Activity (waiting, coming up, the feed); the phone's tabs are Chat · Today ·
+  Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
+  that take the page's large title's place, `TopBlock`'s `titleView`). Next, maybe: one endless chat with Aide, as
+  Muse has (old history compressed on the server).
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
   off); each specialist's objectives as plans that start by themselves; routines and watches (#13); weather (#51).
 - **Health:** Apple Health uploads and the scores, a page per metric, weight, bedtime (#53), habits (limit habits,
-  some counted from Health); the phone's tabs are Team · Study · Health (Body · Food) · Screen · Settings (2026-11-29).
+  some counted from Health); Health (Body · Food) is under the phone's You tab.
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
 - **Screen Time:** locks (strict ones don't end early in the app: the emergency pass is hidden on purpose, 2026-11-30, and
   where isn't written here; the user asks Claude), daily limits, the usage report (Screen tab: Usage | Rules); the Mac holds the
@@ -432,7 +437,8 @@ Worth remembering:
 - Checking on the iPhone (Wi-Fi, paired): Xcode's device-interaction tools take only simulators, so build with
   `-destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
   `device process launch --terminate-existing … com.filippocappa.aide -- <launch args>` and `device capture screenshot`.
-  No taps: launch arguments reach the screens.
+  Taps and typing, in any app (Muse too): `~/Developer/tools/phonedrive` (an XCUITest driver: `drive.sh <run> "open
+  <bundle> || tapl <label> || tap 0.5 0.9 || type … || up || shot <name>"`, screenshots and element trees in `out/<run>/`).
   Nudges on the Mac (debug): `defaults write <bundle id> nudgeTest -string bedtime` (or `offtask`, with
   `nudgeTestApps` as the Work list; Notes by default), then `defaults delete` it and `nudgesShown`.
 

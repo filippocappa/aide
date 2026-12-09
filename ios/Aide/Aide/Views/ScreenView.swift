@@ -345,12 +345,13 @@ private struct UsageSkeleton: View {
 struct ScreenTab: View {
     /// Usage or Rules, from the page's switch or the corner's menu.
     @State private var part = ScreenPart.usage
+    @Environment(\.youChips) private var youChips
 
     var body: some View {
         NavigationStack {
             ScreenView(part: $part)
                 .topBar {
-                    TopBlock("Screen") { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
+                    TopBlock("Screen", titleView: youChips) { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
                         .padding(.horizontal, 16)
                 }
                 .toolbar(.hidden, for: .navigationBar)

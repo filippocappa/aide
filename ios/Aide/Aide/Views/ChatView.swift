@@ -27,6 +27,10 @@ struct ChatView: View {
     /// Picked in Past chats; run once the sheet is gone.
     @State private var pastChoice: PastChatsSheet.Choice?
     @State private var showRoutines = false
+    /// The status pill's sheet: what's waiting for you, what's coming, what the team did.
+    @State private var showActivity = false
+    /// A chat picked in that sheet, opened once it's gone.
+    @State private var openAfterActivity: String?
     /// A button on the agent's profile; run once the sheet is gone.
     @State private var infoAction: AgentInfoSheet.Action?
     @State private var showInfo = false
@@ -64,7 +68,7 @@ struct ChatView: View {
     }
 
     private static let headerPebble: CGFloat = 58
-    private static let headerHeight: CGFloat = 66
+    private static let headerHeight: CGFloat = 82
     private static let voicePebble: CGFloat = 250
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isSending && !chat.isOpening && !chat.isLoadingHistory }
@@ -156,6 +160,9 @@ struct ChatView: View {
                            smart: chat.conversationID == nil ? nil
                                : Binding(get: { chat.smart }, set: { on in Task { await chat.setSmart(on) } }),
                            course: chat.course != nil)
+        }
+        .sheet(isPresented: $showActivity, onDismiss: afterActivity) {
+            ActivitySheet(agent: nil) { id in openAfterActivity = id; showActivity = false }
         }
         .macWindowCover(isPresented: $showPractice, onDismiss: {
             Task { await chat.loadHistory() } // Professor's note on the result
@@ -263,7 +270,70 @@ struct ChatView: View {
                 .simultaneousGesture(TapGesture().onEnded {
                     if voice.phase == .waiting || voice.phase == .hearing { voice.sendNow() }
                 })
-            if !voice.isActive { buttons.transition(.opacity) }
+            if !voice.isActive {
+                buttons.transition(.opacity)
+                if !isEmpty || greets {
+                    statusPill
+                        .padding(.top, Self.headerPebble - 6) // over Pebble's foot, as Muse's name sits on its face
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    /// Under Pebble (2026-12-09, after Meta's Muse): who this is and, while anything is going on, what: this chat's
+    /// reply ("Searching the web for …"), another chat's ("Professor is answering · Macro"), or what waits for you. A
+    /// tap opens what's waiting, what's coming up and what the team did (`ActivitySheet`).
+    private var statusPill: some View {
+        Button { showActivity = true } label: {
+            VStack(spacing: 0) {
+                Text(chat.agent.name)
+                    .font(.caption.weight(.semibold))
+                if let status {
+                    Text(status)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: 240)
+                        .contentTransition(.opacity)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .glass(in: Capsule())
+            .animation(.easeInOut(duration: 0.25), value: status)
+        }
+        .buttonStyle(.plain)
+        .disabled(!settings.isConfigured)
+        .accessibilityLabel([chat.agent.name, status].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint("Shows what's waiting, what's coming up and what the team did")
+    }
+
+    private var status: String? {
+        let here = chat.conversationID ?? "main"
+        if replying {
+            return chat.liveStep ?? chat.working[here]?.status ?? "Thinking…"
+        }
+        if let (id, work) = chat.working.first(where: { $0.key != here }).map({ ($0.key, $0.value) }) {
+            let name = chat.agent(work.agent).name
+            let title = chat.conversations.first { $0.id == id }?.title
+            return title.map { "\(name) is answering · \($0)" } ?? "\(name) is answering"
+        }
+        // (On the greeting its own chip says so.)
+        if !(isEmpty && greets), let waiting = home?.waiting.wrappedValue, waiting > 0 {
+            return waiting == 1 ? "1 thing waiting for you" : "\(waiting) things waiting for you"
+        }
+        return nil
+    }
+
+    /// A line tapped in the sheet: its chat ("team" is the team chat, "main" the old shared one, shown as Aide's).
+    private func afterActivity() {
+        guard let id = openAfterActivity else { return }
+        openAfterActivity = nil
+        switch id {
+        case "team": env.showTeam = true
+        case "main": Task { await chat.talk(to: chat.orchestrator) }
+        default: Task { await chat.open(id: id) }
         }
     }
 

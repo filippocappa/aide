@@ -169,52 +169,60 @@ struct ContentView: View {
     @State private var tab = Tab.chat
     /// The Health tab's half (`HealthView`): Food for `aide://food` and the meal buttons.
     @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
-    /// Things waiting for your OK, on the Team tab's badge.
+    /// Things waiting for your OK, on the Today tab's badge.
     @State private var waiting = 0
+    /// The You tab's page.
+    @AppStorage("youPart") private var you = YouPart.health
 
-    /// Team, Study, Health (Body and Food), Screen and Settings (2026-11-29: Screen was Health's third half, Settings a
-    /// sheet from a gear in Team's corner). `env.showSettings` still asks for Settings: it switches to the tab. Money
-    /// is off (the user doesn't use it; `MoneyView` and its routes are kept, the tab isn't shown).
-    enum Tab { case chat, study, health, screen, settings, money }
+    /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
+    /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
+    /// `env.showSettings` and `env.showToday` still ask for those: they switch tabs. Money is off (the user doesn't use
+    /// it; `MoneyView` and its routes are kept, the tab isn't shown).
+    enum Tab { case chat, today, goals, study, you }
 
     var body: some View {
         TabView(selection: $tab) {
             HomeView(waiting: $waiting)
-                .tabItem { Label("Team", systemImage: "person.3") }
+                .tabItem { Label("Chat", systemImage: "bubble.left") }
                 .tag(Tab.chat)
+            TodayView(waiting: $waiting, part: .day)
+                .tabItem { Label("Today", systemImage: "sun.max") }
+                .tag(Tab.today)
                 .badge(waiting)
+            TodayView(waiting: $waiting, part: .goals)
+                .tabItem { Label("Goals", systemImage: "scope") }
+                .tag(Tab.goals)
             StudyView()
                 .tabItem { Label("Study", systemImage: "book") }
                 .tag(Tab.study)
-            HealthView()
-                .tabItem { Label("Health", systemImage: "heart.text.square") }
-                .tag(Tab.health)
-            ScreenTab()
-                .tabItem { Label("Screen", systemImage: "hourglass") }
-                .tag(Tab.screen)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(Tab.settings)
+            YouView(part: $you)
+                .tabItem { Label("You", systemImage: "person.crop.circle") }
+                .tag(Tab.you)
         }
-        // Settings asked for (a link, Siri, onboarding): its tab.
-        .onChange(of: env.showSettings) { _, show in
-            if show { tab = .settings; env.showSettings = false }
+        // Settings asked for (a link, Siri, onboarding): its page in You.
+        .onChange(of: env.showSettings) { _, asked in
+            if asked { show(.settings); env.showSettings = false }
+        }
+        // Today asked for (the greeting's chips, a link): its tab, or Goals for the habits.
+        .onChange(of: env.showToday) { _, asked in
+            if asked { tab = env.todayFocus == .habits ? .goals : .today; env.showToday = false }
         }
         .onAppear {
             // Not set up yet: Settings first.
-            if !settings.isConfigured { tab = .settings }
+            if !settings.isConfigured { show(.settings) }
             #if DEBUG
             // Simulator screenshots: `-previewTab today`, `health`, `food`, `screen`, `study`, `money` or `settings`
             // (Team otherwise).
             if settings.isPreview, let name = UserDefaults.standard.string(forKey: "previewTab") {
-                tab = switch name {
-                case "health", "food": .health
-                case "screen": .screen
-                case "study": .study
-                case "settings": .settings
-                default: .chat
+                switch name {
+                case "health", "food": show(.health)
+                case "screen": show(.screen)
+                case "settings": show(.settings)
+                case "study": tab = .study
+                case "today": tab = .today
+                case "goals": tab = .goals
+                default: tab = .chat
                 }
-                if name == "today" { env.showToday = true }
                 switch name {
                 case "food": healthHalf = .food
                 case "health": healthHalf = .body
@@ -231,42 +239,25 @@ struct ContentView: View {
         .onReceive(push.$route.compactMap { $0 }) { route in
             push.route = nil
             guard settings.isConfigured else { return }
-            let onToday: Bool
             switch route {
-            case .today, .digest, .note, .objectives: tab = .chat; onToday = true
-            case .health: tab = .health; healthHalf = .body; env.showToday = false; return
-            case .food: tab = .health; healthHalf = .food; env.showToday = false; return
-            case .meal(let way): tab = .health; healthHalf = .food; env.showToday = false; env.mealLog = way; return
-            case .screen: tab = .screen; env.showToday = false; return
-            case .money: tab = .chat; env.showToday = false; return // Money is off
-            case .study(let link): tab = .study; env.showToday = false; env.studyLink = link; return
+            case .today, .digest, .note: tab = .today
+            case .objectives: tab = .goals
+            case .health: show(.health); healthHalf = .body; return
+            case .food: show(.health); healthHalf = .food; return
+            case .meal(let way): show(.health); healthHalf = .food; env.mealLog = way; return
+            case .screen: show(.screen); return
+            case .money: tab = .chat; return // Money is off
+            case .study(let link): tab = .study; env.studyLink = link; return
             case .record:
-                tab = .study; env.showToday = false
+                tab = .study
                 Task { await recorder.start() } // already recording: just the recorder
                 return
-            case .settings(let page):
-                Task {
-                    if env.showToday {
-                        env.showToday = false
-                        try? await Task.sleep(for: .milliseconds(450)) // let Today slide away first
-                    }
-                    env.settingsPage = page
-                    tab = .settings
-                }
-                return
-            case .chats: tab = .chat; env.showToday = false; return
-            case .moodle: onToday = false // a sheet over any tab, once Today is out of the way
-            default: tab = .chat; onToday = false
+            case .settings(let page): env.settingsPage = page; show(.settings); return
+            case .chats: tab = .chat; return
+            case .moodle: break // a sheet over any tab
+            default: tab = .chat
             }
-            Task {
-                if onToday {
-                    env.showToday = true
-                } else if env.showToday {
-                    env.showToday = false
-                    try? await Task.sleep(for: .milliseconds(450)) // let Today slide away first
-                }
-                await env.open(route)
-            }
+            Task { await env.open(route) }
         }
         .sheet(isPresented: $env.showMoodle) {
             NavigationStack {
@@ -276,11 +267,13 @@ struct ContentView: View {
         }
         .sheet(item: $env.newFiles) { NewFilesSheet(ids: $0.ids) }
         .sheet(isPresented: $recorder.showSheet) { RecorderSheet() }
-        .sheet(isPresented: $env.showToday) { TodayView(waiting: $waiting) }
-        .sheet(isPresented: Binding(get: { digest.isPresented && !env.showToday }, set: { digest.isPresented = $0 })) {
-            DigestSheet()
-        }
+        .sheet(isPresented: $digest.isPresented) { DigestSheet() }
         .stage(item: $env.browser)
+    }
+
+    private func show(_ part: YouPart) {
+        you = part
+        tab = .you
     }
 }
 

@@ -163,7 +163,7 @@ struct MacRootView: View {
         case .team: HomeView(waiting: $waiting)
         case .today: TodayView(waiting: $waiting)
         case .habits: MacHabitsPage()
-        case .objectives: TodayView(waiting: $waiting, objectivesOnly: true)
+        case .objectives: TodayView(waiting: $waiting, part: .goals)
         case .activity: MacActivityPage()
         case .study: StudyView()
         case .health: HealthView()

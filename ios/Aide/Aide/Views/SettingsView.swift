@@ -13,6 +13,7 @@ struct SettingsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var connection = ConnectionCheck()
     @State private var path = NavigationPath()
+    @Environment(\.youChips) private var youChips
     #if os(macOS)
     @State private var openAtLogin = false
     @AppStorage(MacPeek.enabledKey) private var peekOn = true
@@ -110,6 +111,10 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.grouped)
             .navigationTitle("Settings")
+            #if os(iOS)
+            // In the You tab the chips are the title: the bar's own large title would say Settings twice.
+            .modifier(YouTop(chips: youChips))
+            #endif
             .task(id: settings.serverURL + settings.token) {
                 if connection.state != .unset { try? await Task.sleep(for: .milliseconds(700)) } // typing
                 guard !Task.isCancelled else { return }

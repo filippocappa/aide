@@ -20,8 +20,14 @@ struct TodayView: View {
     @Environment(\.dismiss) private var dismiss
     /// Things waiting for your OK, for the tab's badge.
     @Binding var waiting: Int
-    /// Only the objectives (with their plans waiting): the Mac's Objectives section. False: the whole page.
-    var objectivesOnly = false
+    /// Which part of the page: all of it (the Mac's Today), the day (the phone's Today tab: the digest, what's
+    /// waiting, what's due, the team's notes) or the goals (the phone's Goals tab: objectives and habits; the Mac's
+    /// Objectives section, without the habits, which have their own).
+    var part: Part = .all
+    enum Part { case all, day, goals }
+    private var objectivesOnly: Bool { part == .goals }
+    private var showsDay: Bool { part != .goals }
+    private var showsGoals: Bool { part != .day }
 
     @State private var approvals: Approvals?
     @State private var habits: [Habit] = []
@@ -49,17 +55,14 @@ struct TodayView: View {
                 page
                 .scrollContentBackground(.hidden)
                 .pageGlow(Theme.accent)
-                .navigationTitle(objectivesOnly ? "Objectives" : "Today")
+                .navigationTitle(title)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { addMenu }
-                    #if os(iOS)
-                    // A sheet over Team on the phone; a section of the window on the Mac, with nothing to close.
-                    ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
-                    #endif
+                    if showsGoals { ToolbarItem(placement: .topBarTrailing) { addMenu } }
                 }
                 .navigationDestination(isPresented: $showHabits) { HabitsScreen(habits: $habits).macPageBack() }
                 .onChange(of: env.todayFocus, initial: true) { _, focus in
-                    guard let focus else { return }
+                    // On the phone the habits are on the Goals tab, the rest on Today.
+                    guard let focus, part == .all || (focus == .habits) == (part == .goals) else { return }
                     env.todayFocus = nil
                     Task {
                         if focus == .digest { await digest.loadLatest() }
@@ -104,7 +107,9 @@ struct TodayView: View {
                     } catch { return error.localizedDescription }
                 }
             }
-            .sheet(isPresented: $digest.isPresented) { DigestSheet() } // the Team tab's can't show over this page
+            #if os(macOS)
+            .sheet(isPresented: $digest.isPresented) { DigestSheet() } // on the phone, ContentView shows it over any tab
+            #endif
             .sheet(isPresented: $showActivity, onDismiss: afterActivity) {
                 ActivitySheet(agent: nil, open: { id in openAfterActivity = id; showActivity = false }, showsWaiting: false)
             }
@@ -149,13 +154,13 @@ struct TodayView: View {
             if !settings.isConfigured {
                 Section { Text("Add your server token in Settings to start.").foregroundStyle(.secondary) }
             }
-            if !objectivesOnly {
+            if showsDay {
                 digestSection.id(TodayFocus.digest)
                 WaitingSection(approvals: approvals, agent: nil, reload: { await loadApprovals() }) { open($0) }
                 dueSection
             }
-            objectivesSection
-            if !objectivesOnly { notesSection.id(TodayFocus.notes) }
+            if showsGoals { objectivesSection }
+            if showsDay { notesSection.id(TodayFocus.notes) }
         }
         #endif
     }
@@ -270,7 +275,11 @@ struct TodayView: View {
             if objectivesOnly { plansSection(overview) }
             weekSection(overview)
             todaySection(overview)
+            #if os(iOS)
+            habitsSection.id(TodayFocus.habits)
+            #else
             if !objectivesOnly { habitsSection.id(TodayFocus.habits) }
+            #endif
             monthSection(overview)
         } else if settings.isConfigured && error == nil {
             SkeletonSections(sections: 1, rows: 2)
@@ -400,6 +409,18 @@ struct TodayView: View {
         .disabled(planning != nil)
     }
 
+    private var title: String {
+        switch part {
+        case .all: "Today"
+        case .day: "Today"
+        #if os(macOS)
+        case .goals: "Objectives"
+        #else
+        case .goals: "Goals"
+        #endif
+        }
+    }
+
     private var addMenu: some View {
         Menu {
             Button("Add an objective", systemImage: "scope") { addingObjective = true }
@@ -461,11 +482,12 @@ struct TodayView: View {
 
     private func load() async {
         guard settings.isConfigured else { return }
+        // The approvals for the badge and the plans waiting; the rest only for the part on show.
         async let approvals: Void = loadApprovals()
-        async let habits: Void = loadHabits()
-        async let objectives: Void = loadObjectives()
-        async let notes: Void = loadNotes()
-        async let latest: Void = digest.loadLatest()
+        async let habits: Void = showsGoals ? loadHabits() : ()
+        async let objectives: Void = showsGoals ? loadObjectives() : ()
+        async let notes: Void = showsDay ? loadNotes() : ()
+        async let latest: Void = showsDay ? digest.loadLatest() : ()
         async let due: Void = loadDue()
         await approvals
         await due

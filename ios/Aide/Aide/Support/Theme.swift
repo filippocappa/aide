@@ -320,12 +320,15 @@ struct TopBlock<Content: View, Trailing: View>: View {
     let trailing: Trailing
     /// Something small after the overline (the server's status on Team).
     var overlineAccessory: AnyView?
+    /// In place of the large title: the You tab's chips, which name the page already.
+    var titleView: AnyView?
 
-    init(_ title: String, overline: String? = nil, overlineAccessory: AnyView? = nil,
+    init(_ title: String, overline: String? = nil, overlineAccessory: AnyView? = nil, titleView: AnyView? = nil,
          @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.overline = overline
         self.overlineAccessory = overlineAccessory
+        self.titleView = titleView
         self.content = content()
         self.trailing = trailing()
     }
@@ -340,7 +343,11 @@ struct TopBlock<Content: View, Trailing: View>: View {
                     }
                 }
                 HStack(spacing: 12) {
-                    Text(title).font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    if let titleView {
+                        titleView.frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(title).font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     trailing
                 }
             }

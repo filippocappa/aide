@@ -199,6 +199,7 @@
 		778F4F07569C6A6C4A070D47 /* GuardDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C464F08A7716AB55667B694 /* GuardDelegate.swift */; };
 		77A8815630784AAAA723B773 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C02A40AE154F5373B2E531 /* RoutinesView.swift */; };
 		77F46E3BE8C9B9AF42649FB9 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFEF5446D771554DAAA7229 /* AppSettings.swift */; };
+		791D0AEF6D11FEA15133C721 /* YouView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400DF56B5477C01E10C062A /* YouView.swift */; };
 		793C4A8FEBB8243F501A67C9 /* EventWeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF6CCC9091F2A82B831A7E3A /* EventWeekView.swift */; };
 		79450FD6866BA5F4644FD323 /* MealIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D42096136F2F92641EAC10 /* MealIntents.swift */; };
 		7A1944AB03B3DAB2D824A08E /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44C5DADD1850C6A342CB0F42 /* ChatView.swift */; };
@@ -355,6 +356,7 @@
 		F05817427F823787D3F94ABF /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
 		F149A3F3DB1C3F471EACE643 /* AgentInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 105404D7A7140F4B8B3BBAF8 /* AgentInfoView.swift */; };
 		F2942EA09BFC19DE9E840178 /* MacLoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED75A40C75D31819393889F1 /* MacLoginItem.swift */; };
+		F2D4B4034DF4F2BC4239DD3B /* YouView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400DF56B5477C01E10C062A /* YouView.swift */; };
 		F46163CF3470801C343F1BEF /* ReleaseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1BD6CD4D4C474584D9A8A2 /* ReleaseViews.swift */; };
 		F4C31F271C54C45FDD7148AD /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = F17C4D12EC034EF14E41E00C /* SwiftMath */; };
 		F4CBC49331862920D6DD3CC7 /* HabitIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55FA885056211A769DEA36F2 /* HabitIntents.swift */; };
@@ -700,6 +702,7 @@
 		F32DFE4D7AD03B872AE8A96C /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F3BEC42530F936EC515F8885 /* SiteRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteRule.swift; sourceTree = "<group>"; };
 		F3D59FFBA8C212081C4DD3EA /* Default.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Default.entitlements; sourceTree = "<group>"; };
+		F400DF56B5477C01E10C062A /* YouView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouView.swift; sourceTree = "<group>"; };
 		F4B434BFB9F5B347D240B333 /* ErrandViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandViews.swift; sourceTree = "<group>"; };
 		F5ED0D6A1A2E1D99A90095F3 /* DigestSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestSheet.swift; sourceTree = "<group>"; };
 		F7010333B02FB2C5C4B8EC49 /* LessonViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonViews.swift; sourceTree = "<group>"; };
@@ -801,6 +804,7 @@
 				7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */,
 				EE705887165B8FBB658B0D7C /* WeekGrid.swift */,
 				D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */,
+				F400DF56B5477C01E10C062A /* YouView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -1794,6 +1798,7 @@
 				FC83AC03A4ABF7789B5E28D6 /* VoiceRound.swift in Sources */,
 				CE7DEBF09F4453EB661AFC75 /* WeekGrid.swift in Sources */,
 				3D533DFC5B0CE8E94D3D2FD2 /* WeightViews.swift in Sources */,
+				F2D4B4034DF4F2BC4239DD3B /* YouView.swift in Sources */,
 				EB6BE3F5468E8439B148575C /* iOSCompat.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1931,6 +1936,7 @@
 				313DDC3B1BB41035C1030689 /* WakeUpIntent.swift in Sources */,
 				60AD1A28C3F65060E6416BBE /* WeekGrid.swift in Sources */,
 				058C1D6DDCF73028E25DB202 /* WeightViews.swift in Sources */,
+				791D0AEF6D11FEA15133C721 /* YouView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

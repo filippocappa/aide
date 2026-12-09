@@ -10,6 +10,9 @@ enum HealthHalf: String { case body, food, screen }
 /// page (`FoodPage`). The camera in the corner logs a meal from Body or Food. On the Mac, Body only
 /// (Food and Screen are their own sections there). Habits are on Today.
 struct HealthView: View {
+    #if os(iOS)
+    @Environment(\.youChips) private var youChips
+    #endif
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var chat: ChatViewModel
@@ -90,7 +93,7 @@ struct HealthView: View {
     /// The title with the camera on its line (it logs a meal), and the Body · Food switch.
     private var tabHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TopBlock("Health") { EmptyView() } trailing: {
+            TopBlock("Health", titleView: youChips) { EmptyView() } trailing: {
                 cameraButton
             }
             Picker("Show", selection: Binding(get: { half == .food ? .food : .body },
