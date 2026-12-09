@@ -375,4 +375,4 @@ async def test_never_miss_twice_has_no_push_of_its_own_while_the_evening_digest_
     walk = habits.all()[-1]
     _began(habits, walk.id, 5)
     await nudges.tick(evening)
-    assert Push.sent == ["Coach · Habits"]
+    assert Push.sent == ["Aide · Habits"]

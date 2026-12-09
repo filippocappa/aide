@@ -34,7 +34,7 @@ async def test_a_review_session_goes_in_the_timetable_calendar(nb, reviews):
                                                     minutes=90, topics=["The IS-LM model", "phillips curve"])
     (ev,) = cal.store.values()
     assert (ev.calendar, ev.title, ev.start, ev.end) == ("Work", "Review: Macroeconomics", start, start + timedelta(minutes=90))
-    assert ev.notes == "Review with Professor in Aide.\nTopics: The IS-LM model; Phillips curve"
+    assert ev.notes == "Review with Aide.\nTopics: The IS-LM model; Phillips curve"
     (s,) = store.upcoming()
     assert out == f"Added to the Work calendar: [{s['public_id']}] {start:%a %d %b} 15:00, 90 min · macroeconomics · " \
                   "The IS-LM model; Phillips curve"
@@ -72,7 +72,7 @@ async def test_a_session_that_starts_is_announced_in_the_course_chat(nb, reviews
 
     await watcher.tick((start + timedelta(hours=2, minutes=1)).astimezone(timezone.utc))
     chat = nb.study.chat(nb.macro["id"])
-    assert nb.push.messages == [(chat, "Professor · Macroeconomics",
+    assert nb.push.messages == [(chat, "Aide · Macroeconomics",
                                  "Time for your Macroeconomics review (45 min): The IS-LM model. Shall I quiz you?")]
     history = nb.api.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"]
     assert [m["role"] for m in history] == ["assistant"]  # the note Professor reads isn't shown
@@ -132,11 +132,11 @@ async def test_a_study_session_offers_the_lesson_not_a_quiz(nb, reviews):
     start = tomorrow(10)
     s = await store.add(nb.macro["id"], start, 60, ["The IS-LM model"], "study")
     (ev,) = cal.store.values()
-    assert (ev.title, ev.notes) == ("Study: Macroeconomics", "Study with Professor in Aide.\nTopics: The IS-LM model")
+    assert (ev.title, ev.notes) == ("Study: Macroeconomics", "Study with Aide.\nTopics: The IS-LM model")
     assert store.as_json(s)["kind"] == "study"
     await ReviewWatcher(store, nb.agent, nb.push).tick(start.astimezone(timezone.utc) + timedelta(minutes=1))
     chat = nb.study.chat(nb.macro["id"])
-    assert nb.push.messages == [(chat, "Professor · Macroeconomics",
+    assert nb.push.messages == [(chat, "Aide · Macroeconomics",
                                  "Time to study Macroeconomics (60 min): The IS-LM model. Shall I open the lesson?")]
     history = nb.api.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"]
     assert history[-1]["text"] == "Time to study Macroeconomics. Shall I open the lesson on The IS-LM model?"

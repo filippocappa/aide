@@ -131,7 +131,7 @@ def test_coach_reads_what_the_smart_model_saw(env):
     api, _, _, _, client = env([done("Pasta al pesto, about 100 g dry, on a 26 cm plate."), done("Pasta, 560 kcal.")])
     body = api.post("/v1/food/log", json={"text": "dinner", "photos": [photo]}, headers=AUTH).json()
     look, coach = client.requests
-    assert look["model"] == "smart" and "photos for Coach" in look["system"] and "tools" not in look
+    assert look["model"] == "smart" and "photos for Aide" in look["system"] and "tools" not in look
     assert base64.b64decode(images(look)[0]) == JPEG
     assert coach["model"] == "m" and images(coach) == []
     said = coach["messages"][-1]["content"][0]["text"]
@@ -152,7 +152,7 @@ def test_the_photo_reader_reads_for_coach_and_sonnet_steps_in_when_it_fails(env)
     agent.reader = reader
     api.post("/v1/food/log", json={"text": "dinner", "photos": [photo]}, headers=AUTH)
     [(system, images, text)] = asked
-    assert "photos for Coach" in system and images == [(JPEG, "image/jpeg")] and f"[Photo {photo}]" in text
+    assert "photos for Aide" in system and images == [(JPEG, "image/jpeg")] and f"[Photo {photo}]" in text
     [coach] = client.requests
     assert coach["model"] == "m" and "90 g dry, judged" in coach["messages"][-1]["content"][0]["text"]
 

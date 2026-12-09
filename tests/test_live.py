@@ -409,7 +409,7 @@ async def test_an_agent_turn_asks_writes_and_finishes(env, quick):
     turn.finished("You slept well.\n\nMore below.")
     await settle()
     asking, writing, popped, message, end = apns.payloads()
-    assert asking["aps"]["content-state"] == {"status": "asking", "detail": "Asking Coach", "text": "",
+    assert asking["aps"]["content-state"] == {"status": "asking", "detail": "Looking at your health", "text": "",
                                               "since": turn.since}
     assert writing["aps"]["content-state"]["status"] == "writing"
     # Over: the island pops open with the reply (an update with an alert), the push that goes with it is quiet...
@@ -459,7 +459,7 @@ async def test_updates_are_throttled_to_the_latest(env, quick, monkeypatch):
     turn.team({"from": "aide", "to": "professor", "text": "?"})
     turn.team({"from": "aide", "to": "finance", "text": "?"})
     await settle()
-    assert [p["content-state"]["detail"] for p in aps(apns)] == ["Asking Coach", "Asking Finance"]
+    assert [p["content-state"]["detail"] for p in aps(apns)] == ["Looking at your health", "Looking at your money"]
 
 
 async def test_the_app_ended_it_so_nothing_more_goes(env, quick):
@@ -483,7 +483,7 @@ async def test_a_reply_after_the_app_hung_up_comes_as_a_push(env, quick):
     turn.finished("Here's the plan.\n\nMon: …")
     await settle()
     [p] = apns.payloads()
-    assert p["aps"]["alert"] == {"title": "Professor", "body": "Here's the plan."}
+    assert p["aps"]["alert"] == {"title": "Aide", "body": "Here's the plan."}
     assert p["aide"] == {"kind": "message", "conversation_id": "c1"}
     # With the activity still there, it pops open with the reply and the push is quiet.
     live.register("agent:c1", ACTIVITY, "sandbox")
@@ -679,9 +679,9 @@ async def test_a_notes_run_shows_progress_and_ends_at_once(env, monkeypatch):
     run.start("Writing 3 topics")
     await settle()
     [start] = aps(apns)
-    assert start["attributes"]["key"] == "notes:p_1" and start["attributes"]["agent"] == "professor"
+    assert start["attributes"]["key"] == "notes:p_1" and start["attributes"]["agent"] == "aide"
     assert start["attributes"]["conversation"] == "c_9" and start["attributes"]["title"] == "Macroeconomics"
-    assert start["alert"] == {"title": "Professor · Macroeconomics", "body": "Writing 3 topics"}
+    assert start["alert"] == {"title": "Aide · Macroeconomics", "body": "Writing 3 topics"}
     assert (start["content-state"]["done"], start["content-state"]["total"]) == (0, 3)
     live.register("notes:p_1", ACTIVITY, "sandbox")
     run.step("Writing The IS-LM model")

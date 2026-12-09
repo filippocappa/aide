@@ -307,7 +307,7 @@ async def test_an_exam_notice_is_read_for_dates_with_the_users_name_and_checked_
     assert (event["title"], event["calendar"], event["location"], event["change"]) == \
         ("macroeconomics: 1st mid-term", "Exam", "Aula 5", "proposed")
     assert event["start"].startswith(f"{mid.isoformat()}T11:00") and "For you: Aula 5" in event["notes"]
-    assert nb.push.messages[-1][1] == "Professor · macroeconomics"
+    assert nb.push.messages[-1][1] == "Aide · macroeconomics"
     posts = len(chat_messages(nb))
 
     # Add on the card puts it in the calendar, and the dates say so straight away.

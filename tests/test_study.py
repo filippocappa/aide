@@ -129,7 +129,7 @@ def test_a_recording_is_filed_transcribed_and_noted(env, tmp_path):
     sent = client.requests[0]
     assert sent["model"] == "smart" and "Course: macroeconomics" in sent["messages"][0]["content"][-1]["text"]
     assert "Transcript:\n[0:00] Today" in sent["messages"][0]["content"][-1]["text"]
-    assert push.sent == [(lecture["id"], "Professor · macroeconomics", done_["summary"])]
+    assert push.sent == [(lecture["id"], "Aide · macroeconomics", done_["summary"])]
     # A note in the course's Professor chat: only Professor's message shows, not the note before it.
     chat = api.get("/v1/study", headers=AUTH).json()["courses"][1]["chat"]
     messages = api.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"]
@@ -169,7 +169,7 @@ def test_photos_and_text_skip_whisper_and_an_unmatched_one_is_unfiled(env, tmp_p
     assert lecture["status"] == "ready" and worker.transcribe.calls == []
     assert len(images(client.requests[0])) == 1
     assert "What the student typed:\nSlides 4-9" in client.requests[0]["messages"][0]["content"][-1]["text"]
-    assert push.sent[0][1] == "Professor"  # unfiled: no course chat, but a push
+    assert push.sent[0][1] == "Aide"  # unfiled: no course chat, but a push
     assert api.get("/v1/study", headers=AUTH).json()["unfiled"] == 1
     assert [x["id"] for x in api.get("/v1/lectures?course=none", headers=AUTH).json()["lectures"]] == \
            [lecture["public_id"]]

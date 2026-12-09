@@ -176,7 +176,7 @@ def test_a_run_posts_in_the_chat_and_pushes(env):
     assert [(m["role"], m.get("routine")) for m in history["messages"]] == [
         ("assistant", {"id": r["id"], "title": "Weekly recap"})]  # the prompt stays hidden
     home = client.get("/v1/conversations/home", headers=AUTH).json()["id"]
-    assert push.sent == [(home, "Coach · Weekly recap", "Good week: 4 of 5 sessions.")]  # opens the home chat
+    assert push.sent == [(home, "Aide · Weekly recap", "Good week: 4 of 5 sessions.")]  # opens the home chat
     said = client.get("/v1/history", params={"conversation_id": home}, headers=AUTH).json()["messages"]
     assert [(m["text"], m.get("by"), m.get("routine")) for m in said] == [  # where it's read, as Coach's
         ("Good week: 4 of 5 sessions.\nMore sleep next week.", "coach", {"id": r["id"], "title": "Weekly recap"})]
@@ -227,7 +227,7 @@ def test_a_routine_runs_on_the_claude_plan_when_chosen(env):
     assert run["system"].startswith(AGENTS["secretary"].prompt) and "delete_reminder" in run["tools"]
     assert "Recap my week." in run["prompt"] and agent.client.requests == []
     assert "Old errand" in agent.engine.results[0][0]
-    assert push.sent[0][1:] == ("Secretary · Tidy up", "Cleared one old errand. (1 action waiting for your OK.)")
+    assert push.sent[0][1:] == ("Aide · Tidy up", "Cleared one old errand. (1 action waiting for your OK.)")
     assert not store.get(rem.id).deleted  # queued in Aide's code, as on OpenRouter
     stored = agent.db.history(agent.db.app_conversation(r["conversation_id"])["id"])
     assert [m["role"] for m in stored] == ["user", "assistant"] and "tool_use" not in str(stored)
@@ -272,7 +272,7 @@ def test_queued_actions_wait_and_the_push_says_so(env):
     agent.client.responses = [calls(("delete_reminder", {"reminder_id": rem.id})), done("Cleared one old errand.")]
     r = client.post("/v1/routines", json={**RECAP, "agent": "secretary", "title": "Tidy up"}, headers=AUTH).json()
     client.post(f"/v1/routines/{r['id']}/run", json={}, headers=AUTH)
-    assert push.sent[0][1:] == ("Secretary · Tidy up", "Cleared one old errand. (1 action waiting for your OK.)")
+    assert push.sent[0][1:] == ("Aide · Tidy up", "Cleared one old errand. (1 action waiting for your OK.)")
     assert not store.get(rem.id).deleted
     client.post("/v1/confirm", json={}, headers=AUTH)
     assert store.get(rem.id).deleted
@@ -354,7 +354,7 @@ def test_deleting_by_chat_is_queued(env):
     r = agent.routines.create(**RECAP)
     agent.client.responses = [calls(("delete_routine", {"routine_id": r["id"]})), done("Queued.")]
     body = client.post("/v1/chat", json={"text": "drop the weekly recap"}, headers=AUTH).json()
-    assert "Delete the routine 'Weekly recap' (Coach)" in body["pending"][0]["summary"]
+    assert "Delete the routine 'Weekly recap'; its chat stays" in body["pending"][0]["summary"]
     assert agent.routines.get(r["id"])
     client.post("/v1/confirm", json={}, headers=AUTH)
     assert agent.routines.get(r["id"]) is None and agent.db.app_conversation(r["public_id"])  # the chat stays
@@ -393,7 +393,7 @@ def test_a_watch_that_finds_something_posts_and_pushes(env):
     history = client.get("/v1/history", params={"conversation_id": r["conversation_id"]}, headers=AUTH).json()
     assert [m["text"][:5] for m in history["messages"]] == ["Marco"]  # the check's prompt stays hidden
     home = client.get("/v1/conversations/home", headers=AUTH).json()["id"]
-    assert push.sent == [(home, "Secretary · Mail that needs you", "Marco asked about Friday.")]
+    assert push.sent == [(home, "Aide · Mail that needs you", "Marco asked about Friday.")]
 
 
 def test_nothing_can_be_changed_during_a_watch(env):

@@ -83,7 +83,7 @@ def test_asks_and_the_specialists_changes_are_theirs(env):
     client.post("/v1/chat", json={"text": "bins on monday"}, headers=AUTH)
     items = feed(client)["items"]
     assert [(i["agent"], i["kind"], i["title"]) for i in items] == [
-        ("secretary", "action", "Added a reminder"), ("aide", "ask", "Asked Secretary")]
+        ("secretary", "action", "Added a reminder"), ("aide", "ask", "Looking at your calendar and mail")]
     assert items[1]["detail"] == "Add bins for Monday"
     assert [i["kind"] for i in feed(client, agent="secretary")["items"]] == ["action"]
 

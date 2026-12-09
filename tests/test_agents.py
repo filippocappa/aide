@@ -485,7 +485,7 @@ def test_streamed_chat_sends_team_then_the_reply(env):
     r = client.post("/v1/chat", json={"text": "delete bins", "stream": True}, headers=AUTH)
     assert r.headers["content-type"].startswith("text/event-stream")
     step, *got = events(r)
-    assert step == ("step", {"text": "Asking Secretary", "agent": "aide", "kind": "ask"})
+    assert step == ("step", {"text": "Looking at your calendar and mail", "agent": "aide", "kind": "ask"})
     assert [e for e, _ in got] == ["team", "team", "text", "text", "text", "reply"]
     assert got[0][1]["text"] == "Delete Bins\nplease" and got[1][1]["from"] == "secretary"
     # Only Aide's own reply is streamed, not Secretary's answer, and it starts a fresh draft after the ask.
@@ -821,3 +821,14 @@ def test_moodle_and_esse3_are_connectors_of_their_own():
     assert set(found["esse3"]["tools"]) == {"exam_signups", "sign_up_for_exam", "cancel_exam_signup"}
     assert not found["esse3"]["read_only"]
     assert not {"check_moodle", "exam_signups"} & set(found["study"]["tools"])
+
+
+def test_the_user_sees_only_aide():
+    """Since 2026-12-09 the specialists are skills inside Aide: every prompt tells them to speak as Aide, never naming
+    the others, and whatever the user is shown names Aide."""
+    from aide.agents import AGENTS, AIDE_VOICE_PROMPT, SPECIALISTS, looking, shown
+    for prompt in (*(a.prompt for a in AGENTS.values()), AIDE_VOICE_PROMPT):
+        assert "The user knows only Aide" in prompt
+    for a in SPECIALISTS:
+        assert AGENTS[a].prompt.startswith("You are Aide, the user's personal assistant")
+        assert shown(a).name == "Aide" and AGENTS[a].name not in looking(a)

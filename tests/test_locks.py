@@ -103,7 +103,7 @@ def test_tools_queue_ending_and_deleting(store):
     assert not screen["read_only"]
 
     text = asyncio.run(tools["lock_now"].handler(title="Focus", minutes=45))
-    assert text.startswith("Locked: [1] Focus") and "on now" in text and "set by Coach" in text
+    assert text.startswith("Locked: [1] Focus") and "on now" in text and "set by Aide" in text
     listed = asyncio.run(tools["list_locks"].handler())
     assert "hasn't allowed Screen Time" in listed
     summary = asyncio.run(tools["end_lock"].describe(lock_id=1, reason="done"))

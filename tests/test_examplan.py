@@ -124,7 +124,7 @@ async def test_a_course_with_an_exam_date_is_planned(tmp_path):
     assert all(d["minutes"] <= 240 for d in t["days"])
     assert t["days"][-1]["phases"].get("review") and t["phases"][-1]["to"] < t["date"]
     assert out["today"] and all(b["course"] == macro["id"] for b in out["today"])
-    assert "No past exams yet: the mocks are Professor's own." in t["warnings"]
+    assert "No past exams yet: the mocks are made up from the notes." in t["warnings"]
     assert t["history"] == [{"date": TODAY.isoformat(), "need_min": t["need_min"]}] and t["moved"] is None
 
     text = plan.text(out)
@@ -488,7 +488,7 @@ async def test_proposing_the_week(tmp_path):
     made = await weekly.tick(evening)
     chat, said, cards = agent.posts[0]
     assert made["conversation"] == chat and cards[0]["type"] == "events"
-    assert said.startswith("Your study week from the exam plan") and push.sent[0][1] == "Professor · Study week"
+    assert said.startswith("Your study week from the exam plan") and push.sent[0][1] == "Study week"
     assert db.app_conversation(chat)["home"]  # Professor writes in Aide's home chat
     assert await weekly.tick(evening + timedelta(minutes=30)) is None and len(agent.posts) == 1  # once a week
     assert weekly.chat() == chat
