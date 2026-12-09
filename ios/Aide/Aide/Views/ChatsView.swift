@@ -233,7 +233,12 @@ struct ChatsView: View {
     /// The sidebar's side chats (2026-12-09, as Muse's): only the chats you started with Aide. What the specialists
     /// write on their own is in the home chat now; a course's chat lives on its Study page.
     private var sideChats: [Conversation] {
-        latest.filter { ($0.agent ?? chat.orchestrator.id) == chat.orchestrator.id && $0.course == nil }
+        let mine = chat.conversations.filter { conversation in
+            (conversation.agent ?? chat.orchestrator.id) == chat.orchestrator.id && conversation.course == nil
+                && !conversation.isArchived && conversation.routine == nil && !conversation.isHome
+                && conversation.id != chat.conversationID && (conversation.id != "main" || conversation.preview != nil)
+        }
+        return Array(mine.prefix(Self.recent)) // picked before the cut: the team's chats would crowd them out
     }
 
     private func mood(_ agent: Agent) -> String {

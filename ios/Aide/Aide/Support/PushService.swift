@@ -72,7 +72,7 @@ enum PushRoute: Equatable {
         case "digest": self = .digest(aide["digest"] as? String ?? "daily")
         case "message":
             guard let id = aide["conversation_id"] as? String else { return nil }
-            self = aide["routine"] != nil ? .note(id) : .conversation(id)
+            self = .conversation(id) // a routine's too (2026-12-09): it's in Aide's home chat, which this opens
         case "moodle": self = .moodle(login: aide["login"] as? Bool ?? false, files: aide["files"] as? [String] ?? [])
         case "errand":
             guard let id = (aide["errand_id"] as? Int) ?? (aide["errand_id"] as? NSNumber)?.intValue else { return nil }

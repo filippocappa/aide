@@ -544,7 +544,7 @@ asking an agent ("every Sunday at 18 recap my week").
   (`aide.kind: "message"`, `conversation_id` the home chat's since 2026-12-09, `routine` (its id, since 2026-10-26), title "Coach · Weekly recap",
   body the first line). Actions it queues join the usual confirmation queue, and the push says so.
 - **In the app** (since 2026-10-26) a routine's or watch's posts are notes on the Today page (from
-  `GET /v1/activity?kind=routine,watch`), and a push with `routine` opens Today on that note. The routine's chat
+  `GET /v1/activity?kind=routine,watch`); since 2026-12-09 a push with `routine` opens the home chat, where it's posted. The routine's chat
   stays as its log on the server and opens from the note, to reply; the Chats tab leaves routine chats out.
 - A run missed while the server was down runs once when it's back, if it's less than 2 h late; else it's skipped.
 - **In history**, a message a routine posted has `"routine": {"id": 3, "title": "Weekly recap"}` (absent on others).
