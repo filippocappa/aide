@@ -503,10 +503,8 @@ private struct SideChatRow: View {
 
     var body: some View {
         Button(action: open) {
+            // Just the title (2026-12-10): every side chat is Aide's, so a Pebble on each said nothing.
             HStack(spacing: 14) {
-                PebbleMark(size: 20, figure: agent.figure)
-                    .foregroundStyle(agent.tint)
-                    .frame(width: 28)
                 Text(conversation.title ?? conversation.preview ?? "New chat")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)

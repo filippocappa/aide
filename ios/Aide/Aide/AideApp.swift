@@ -27,9 +27,9 @@ struct AideApp: App {
                 .environmentObject(env.screenTime)
                 .tint(Theme.accent)
                 #if os(iOS)
-                // Never smaller than iOS's own default text: on the smallest Text Size the chat read at 14 pt
-                // against Muse's 16 (2026-12-09). Larger sizes still grow it.
-                .dynamicTypeSize(.large...)
+                // Never smaller than one step under iOS's default text: on the smallest Text Size the chat read at
+                // 14 pt; at the default (Large) 16 felt a little big (2026-12-10), so Medium, 15 pt. Larger still grows.
+                .dynamicTypeSize(.medium...)
                 #endif
                 .task {
                     await env.refreshAll()

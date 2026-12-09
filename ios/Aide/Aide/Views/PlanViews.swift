@@ -54,7 +54,7 @@ struct ObjectivePlanCard: View {
             AgentMark(agent: agent, size: 22).padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(o.title).multilineTextAlignment(.leading)
-                Text([agent.name, ObjectiveWords.planHow(o), ObjectiveWords.due(o)].compactMap { $0 }
+                Text([ObjectiveArea.name(o.agent), ObjectiveWords.planHow(o), ObjectiveWords.due(o)].compactMap { $0 }
                     .joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -126,7 +126,7 @@ struct WeekGoalCard: View {
                 if goal.canTick { TickBox(objective: goal, tint: agent.tint) { tick(goal) } }
                 Button { open(goal) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(agent.name.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(agent.tint)
+                        Text(ObjectiveArea.name(goal.agent).uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         Text(goal.title).font(.body.weight(.semibold))
                             .foregroundStyle(goal.done ? .secondary : .primary)
                             .multilineTextAlignment(.leading)

@@ -89,7 +89,7 @@ enum Theme {
     /// Your messages: the accent, as iMessage's blue.
     static let userBubble = accent
     static let userBubbleText = onAccent
-    /// Words in the chat's bubbles and the message box: 16 pt on the phone, as Muse's (2026-12-09); the Mac's body.
+    /// Words in the chat's bubbles and the message box: 15 pt on the phone (callout at Medium, the app's floor: 2026-12-10); the Mac's body.
     #if os(iOS)
     static let chatText = Font.callout
     #else
