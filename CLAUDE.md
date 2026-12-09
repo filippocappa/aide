@@ -420,6 +420,9 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
   the microphone until there's something to send; the home chat's header is ☰ and … (no ✎: side chats start in the sidebar).
+  Type at Muse's sizes (2026-12-09): chat text and the message box 16 pt (`Theme.chatText`), page titles 22 pt bold
+  (`TopBlock`, and the navigation bar's large title through `UINavigationBar.appearance()`), and the app never below
+  iOS's default Text Size (`.dynamicTypeSize(.large...)`: the phone is on the smallest, which put the chat at 14 pt).
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
