@@ -347,10 +347,11 @@ async def test_never_miss_twice_nudges_once_in_the_evening(api):
     await nudges.tick(evening)
     assert nudges.due(evening) == []  # once a day
     chat = nudges.chat()
-    assert agent.db.app_conversation(chat)["agent"] == "coach"
+    assert agent.db.app_conversation(chat)["home"]  # Aide's home chat, written as Coach's
     said = client.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"]
     assert said[-1]["text"] == ("Never miss twice: Read slipped yesterday. Today keeps it going, even just the "
                                 "two-minute version: one page.")
+    assert said[-1]["by"] == "coach" and "routed" not in said[-1]
     assert fresh.id not in {h.id for h in nudges.due(evening)}
 
 

@@ -982,16 +982,8 @@ class WeekProposer:
             await asyncio.sleep(WEEK_TICK)
 
     def chat(self) -> str:
-        """Professor's Study week chat, made the first time; made again if it was deleted."""
-        s = self.store.settings()
-        db = self.agent.db
-        if s.get("chat") and db.app_conversation(s["chat"]) is not None:
-            return s["chat"]
-        row = db.new_app_conversation("professor")
-        db.set_conversation_title(row["id"], "Study week")
-        s["chat"] = row["public_id"]
-        self.store._save(s)
-        return row["public_id"]
+        """Aide's home chat: Professor writes the study week there (2026-12-09; it was its own Study week chat)."""
+        return self.agent.home_chat()
 
     async def tick(self, now: datetime | None = None) -> dict | None:
         now = now or utcnow()
@@ -1015,7 +1007,8 @@ class WeekProposer:
                 f"{plan['public_id']}); they're not in the calendar until the user taps Add.]")
         if self.store.nudges is not None and (off := self.store.nudges.study_text(now)):
             note = note[:-1] + "\n" + off + "]"
-        await self.agent.post(chat, note, text, [{"type": "events", "events": self.plans.card_items(plan)}])
+        await self.agent.post(chat, note, text, [{"type": "events", "events": self.plans.card_items(plan)}],
+                              by="professor")
         if self.push is not None:
             try:
                 await self.push.send_message(chat, "Professor · Study week", text.split("). ")[0][:178] + ").")

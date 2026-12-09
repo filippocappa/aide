@@ -222,7 +222,7 @@ def test_the_card_merges_and_only_aide_and_professor_read_videos():
     assert youtube["name"] == "YouTube"
 
 
-async def test_the_api_shares_a_video_into_a_new_chat(env):
+async def test_the_api_shares_a_video_into_the_home_chat(env):
     make, db, photos = env
     worker, agent, _ = make(json.dumps(BRIEF), '{"keep": [1]}')
     client = TestClient(create_app(agent, ReminderStore(db.conn), None, ROME, "t", videos=worker))
@@ -231,13 +231,13 @@ async def test_the_api_shares_a_video_into_a_new_chat(env):
                       headers=AUTH).json()
     chat, video = got["conversation_id"], got["video"]
     assert chat.startswith("c_") and video["status"] == "queued" and video["question"] == "Is it hard?"
-    assert db.app_conversation(chat)["agent"] == "aide"
+    assert db.app_conversation(chat)["agent"] == "aide" and db.app_conversation(chat)["home"]
     history = client.get("/v1/history", params={"conversation_id": chat}, headers=AUTH).json()["messages"]
     assert history[0]["role"] == "user" and history[0]["text"] == "https://youtu.be/IHZwWFHWa-w\n\nIs it hard?"
     assert history[1]["attachments"][0]["videos"][0]["id"] == video["id"]
 
     await worker.process(worker.store.get(worker.queue.get_nowait()))
-    assert db.app_conversation(chat)["title"] == "How neural networks learn"
+    assert db.app_conversation(chat)["title"] is None  # the home chat isn't named after a video
     history = client.get("/v1/history", params={"conversation_id": chat}, headers=AUTH).json()["messages"]
     # One card, on the brief; the "on it" line before it shows none.
     assert [len(m["attachments"]) for m in history] == [0, 0, 1]

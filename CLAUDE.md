@@ -115,7 +115,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   less what's known; at most the credits' own study: 25 h a CFU from Esse3 less the lectures in UniTo's timetable)
   against the free days before it, under a daily cap; no model call. Professor's `study_plan`.
 - `dayplan.py` (#84): tomorrow's plan the evening before: at `day_plan_at` (21:00) Aide asks in its Tomorrow
-  chat what else the day holds (the question first, in the push too; the router leaves that chat to Aide); `plan_tomorrow` places those things, the exam plan's review sessions around them
+  chat what else the day holds (the question first, in the push too; the router leaves that chat to Aide until the plan is proposed); `plan_tomorrow` places those things, the exam plan's review sessions around them
   (`ExamPlan.week(days=1, busy=…)`), one card to Add; no answer in 90 min: the study around the calendar alone.
 - `studynow.py`: Study now, one ~25-min round for the nearest exam (what's due, then the exam plan's next lesson,
   practice, mock or review, a recall after a lesson), no model call; it and finishing a lesson write two lessons ahead.
@@ -133,7 +133,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   pages, the words checked on the page for the app to highlight; each thread one folded message in the course chat
   (`ask` card, rewritten after each answer). App: `Views/AskViews.swift` (`FileReader`: side by side when wide, a
   panel from the bottom on the phone).
-- `routines.py`: routines (an agent's scheduled job, posting in its own chat), their schedule and alerts.
+- `routines.py`: routines (an agent's scheduled job, posting in its own chat, its log, and the same message in Aide's
+  home chat), their schedule and alerts.
 - `activity.py`: the feed of what the agents did, behind `/v1/activity`; `/v1/approvals` gathers what waits for the user.
 - `objectives.py`: each specialist's objectives for the day, week and month: the store, progress from the data,
   and the planner (one model call per period, through `engine.py`, before the digest that opens it).
@@ -396,7 +397,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   wrote in carries on at launch if that was in the last 3 hours (an agent's post doesn't count). On the server, every
   chat's turns that fall out of the model's window (`_window`, past 20–29) are summarised by the fast model in the
   background before the window moves (`_summarise_ahead`; `summary`, `summary_turns` on conversations), the summary in
-  the window's note. ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
+  the window's note. One chat (2026-12-09): what the agents write on their own goes in Aide's home chat, a
+  specialist's with `by` (`Agent.post(…, by=)`, `home_chat()`): never miss twice, the study week, tomorrow's
+  question, routines and watches, the digest greeting, shared videos; course chats and the Food log stay their own.
+  ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
   `drawer`, laid out as Muse's: Aide's name, TABS, SIDE CHATS (every agent's, no team list), and Settings, a search
   field and ✎ at the foot); a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as

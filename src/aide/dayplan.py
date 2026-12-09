@@ -54,25 +54,22 @@ class DayPlanner:
             await asyncio.sleep(TICK)
 
     def chat(self) -> str:
-        """Aide's Tomorrow chat, made once (again when deleted, or when it was Secretary's, before 2026-11-30)."""
-        s = self.store.settings()
-        db = self.agent.db
-        if s.get("day_chat") and (row := db.app_conversation(s["day_chat"])) is not None and row["agent"] == AGENT:
-            return s["day_chat"]
-        row = db.new_app_conversation(AGENT)
-        db.set_conversation_title(row["id"], "Tomorrow")
-        s["day_chat"] = row["public_id"]
-        self.store._save(s)
-        return row["public_id"]
+        """Aide's home chat (2026-12-09; it was its own Tomorrow chat)."""
+        return self.agent.home_chat()
 
     def _mark(self, key: str, day: date) -> None:
         s = self.store.settings()
         s[key] = day.isoformat()
         self.store._save(s)
 
-    def routes_here(self, conversation: str | None) -> bool:
-        """The Tomorrow chat: Aide answers there itself, with plan_tomorrow (no router pick)."""
-        return conversation is not None and conversation == self.store.settings().get("day_chat")
+    def routes_here(self, conversation: str | None, now: datetime | None = None) -> bool:
+        """While tonight's question waits for its answer, Aide answers in the home chat itself, with plan_tomorrow
+        (no router pick): from the question to the plan, or the fallback."""
+        if conversation is None or conversation != self.chat():
+            return False
+        s = self.store.settings()
+        tomorrow = ((now or utcnow()).astimezone(self.tz).date() + timedelta(days=1)).isoformat()
+        return s.get("day_asked") == tomorrow and s.get("day_planned") != tomorrow
 
     async def tick(self, now: datetime | None = None) -> str | None:
         """Asks at day_plan_at, proposes the fallback FALLBACK_AFTER later; each once per evening. Returns what it

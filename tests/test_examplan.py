@@ -466,8 +466,12 @@ async def test_proposing_the_week(tmp_path):
         def __init__(self):
             self.db, self.posts = db, []
 
-        async def post(self, chat, note, text, attachments=None):
+        def home_chat(self):
+            return db.home_conversation("aide")["public_id"]
+
+        async def post(self, chat, note, text, attachments=None, by=None):
             self.posts.append((chat, text, attachments))
+            assert by == "professor"
 
     class Push:
         sent = []
@@ -483,9 +487,9 @@ async def test_proposing_the_week(tmp_path):
     evening = datetime.combine(sunday, time(18), ROME).astimezone(timezone.utc)
     made = await weekly.tick(evening)
     chat, said, cards = agent.posts[0]
-    assert made["conversation"] == chat == plan.settings()["chat"] and cards[0]["type"] == "events"
+    assert made["conversation"] == chat and cards[0]["type"] == "events"
     assert said.startswith("Your study week from the exam plan") and push.sent[0][1] == "Professor · Study week"
-    assert db.app_conversation(chat)["title"] == "Study week"
+    assert db.app_conversation(chat)["home"]  # Professor writes in Aide's home chat
     assert await weekly.tick(evening + timedelta(minutes=30)) is None and len(agent.posts) == 1  # once a week
     assert weekly.chat() == chat
 

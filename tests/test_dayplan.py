@@ -18,6 +18,9 @@ class Agent_:
     def __init__(self, db):
         self.db, self.posts = db, []
 
+    def home_chat(self):
+        return self.db.home_conversation("aide")["public_id"]
+
     async def post(self, chat, note, text, attachments=None):
         self.posts.append((chat, note, text, attachments))
 
@@ -61,13 +64,14 @@ async def test_it_asks_once_in_the_evening_then_falls_back(tmp_path):
     assert "Call the bank (10:00)" in text and "Study from the exam plan: Macroeconomics" in text
     assert "plan_tomorrow" in note and cards is None
     assert push.sent[0][1] == "Aide · Tomorrow" and push.sent[0][2] == text.split("?")[0] + "?"
-    row = db.app_conversation(chat)
-    assert row["title"] == "Tomorrow" and row["agent"] == "aide"
-    assert planner.routes_here(chat) and not planner.routes_here("c_other") and not planner.routes_here(None)
+    assert db.app_conversation(chat)["home"] and db.app_conversation(chat)["agent"] == "aide"  # Aide's home chat
+    at = evening(21, 10)
+    assert planner.routes_here(chat, at) and not planner.routes_here("c_other", at) and not planner.routes_here(None, at)
     assert await planner.tick(evening(21, 30)) is None and len(agent.posts) == 1  # once an evening
     assert await planner.tick(evening(22, 40)) == "fallback"  # no answer in 90 minutes
     _, _, said, cards = agent.posts[1]
     assert said.startswith("No answer") and cards[0]["type"] == "events"
+    assert not planner.routes_here(chat, evening(22, 45))  # planned: the router is back in the home chat
     assert all(session_course(e["title"]) == "Macroeconomics" for e in cards[0]["events"])
     assert len(push.sent) == 2 and push.sent[1][1] == "Aide · Tomorrow"
     assert push.sent[1][2].startswith("Tomorrow's plan is ready: ") and "Tap Add" in push.sent[1][2]
@@ -116,13 +120,14 @@ async def test_no_question_without_study_tomorrow(tmp_path):
     assert plan.caps()["day_plan"] is False and plan.update_caps(day_plan_at="21:30")["day_plan_at"] == "21:30"
 
 
-async def test_secretarys_old_tomorrow_chat_gives_way_to_aides(tmp_path):
+async def test_the_old_tomorrow_chat_gives_way_to_the_home_chat(tmp_path):
     db, study, plan, plans, planner, agent, push = await setup(tmp_path)
-    old = db.new_app_conversation("secretary")["public_id"]
-    plan._save(plan.settings() | {"day_chat": old})
+    old = db.new_app_conversation("aide")["public_id"]
+    plan._save(plan.settings() | {"day_chat": old, "day_asked": TOMORROW.isoformat()})
     chat = planner.chat()
-    assert chat != old and db.app_conversation(chat)["agent"] == "aide" and planner.chat() == chat
-    assert planner.routes_here(chat) and not planner.routes_here(old)
+    assert chat != old and db.app_conversation(chat)["home"] and planner.chat() == chat
+    assert planner.routes_here(chat, evening(21, 10)) and not planner.routes_here(old, evening(21, 10))
+    assert not planner.routes_here(chat, evening(21, 10) + timedelta(days=1))  # a question from another evening
 
 
 async def test_a_newer_plan_for_the_day_drops_the_older_card(tmp_path):

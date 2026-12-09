@@ -425,7 +425,7 @@ class VideoWorker:
             raise VideoError(f"It's {stamp(duration)} long: I read videos up to {MAX_SECONDS // 3600} hours.")
         if self.agent is not None and v["conversation"] and v["title"]:  # a shared video's chat has no title yet
             row = self.agent.db.app_conversation(v["conversation"])
-            if row is not None and row["title"] is None:
+            if row is not None and row["title"] is None and not row["home"]:
                 self.agent.db.set_conversation_title(row["id"], v["title"][:60])
 
         text, source, language = await self._transcript(v, info)

@@ -367,8 +367,16 @@ The app keeps many chats. Every chat endpoint takes an optional `conversation_id
 | Endpoint | Body / query | Response |
 |---|---|---|
 | `GET /v1/conversations` | | `{"conversations": [{"id": "c_91f…", "agent": "aide", "title": "Dentist on Friday" \| null, "preview": "last message text…", "updated_at": "2026-10-18T11:20:00+02:00"}]}` newest first. Includes the first chat (`id` `main`), titled "First chat". A chat with a turn running has `"working": true` (since 2026-10-29). `?q=dentist` (since 2026-10-30): only the chats whose title or messages have it (any case), each with `match`, the latest message line that has it cut to ~50 characters each side (`null` when only the title has it). `pinned` and `archived` (since 2026-11-23, #81; always present): see below. `home` (since 2026-12-09; always present): the agent's home chat, see below. |
-| `POST /v1/conversations` | `{}`, `{"agent": "coach"}`, or `{"digest": "daily" \| "evening"}` | The new conversation (same shape as a list row, `title: null`). `agent` defaults to `aide`; an unknown one is `400`. With `digest`, the chat is Aide's (`agent` is ignored) and starts with that digest's greeting as Aide's first message: it's in `/v1/history` and `preview`, and the model knows it said it. See Digest. |
+| `POST /v1/conversations` | `{}`, `{"agent": "coach"}`, or `{"digest": "daily" \| "evening"}` | The new conversation (same shape as a list row, `title: null`). `agent` defaults to `aide`; an unknown one is `400`. With `digest` (since 2026-12-09), the greeting is added at the end of Aide's home chat as Aide's message, and that chat is returned (`"home": true`; `agent` is ignored): it's in `/v1/history` and `preview`, and the model knows it said it. See Digest. |
 | `GET /v1/conversations/home` | `?agent=aide` (the default) | The agent's home chat (since 2026-12-09, after Meta's Muse): one endless chat the app opens on, made the first time it's asked for (a list row with `"home": true`). It's never archived (`PATCH` with `archived: true` is `400`); deleted, the next call makes a new one. An unknown or switched-off agent is `400`. In any chat, the turns that fall out of what the model reads (all but the last 20–29) are summarised by the fast model in the background, before the window moves, and the summary stands in for them. |
+
+**One chat (since 2026-12-09).** What the agents write on their own goes in Aide's home chat, not in chats of
+their own: Coach's never miss twice, Professor's study week, tomorrow's plan question, every routine's and watch's
+note (a copy: the routine's own chat stays its log), the digest greeting, a shared video with no chat. A message there
+written by a specialist carries `"by": "coach"` in `/v1/history` (absent on Aide's own, and never with `routed`): show
+it as that agent's. The pushes for them open the home chat. What a course does (lecture notes, notebook proposals,
+reviews, focus, Ask threads) stays in the course's chat, and Coach's Food log stays its own; chats the user starts
+are side chats.
 | `PATCH /v1/conversations/{id}` | `{"pinned": true}`, `{"archived": true}` (either or both) | The chat's list row (since 2026-11-23, #81). `main` is `400`, an unknown id `404`. |
 | `DELETE /v1/conversations/{id}` | | `{"ok": true}`. The shared conversation can't be deleted (400). |
 | `POST /v1/chat` | `{"text": "…", "conversation_id": "c_91f…"}` | Same as before, plus `"conversation_id"`. The server sets `title` from the first exchange. |
@@ -531,8 +539,9 @@ asking an agent ("every Sunday at 18 recap my week").
 | `DELETE /v1/routines/{id}` | | `{"ok": true}` |
 | `POST /v1/routines/{id}/run` | `{}` | runs it now, as a scheduled run would (also when disabled), and returns `{"routine": …, "conversation_id": "c_7ab…", "spoke": true}` once the message is posted. `spoke` is false when a watch found nothing (nothing was posted). Can take 30 s. |
 
-- **Each run** posts the agent's reply in the routine's chat, then sends an alert push
-  (`aide.kind: "message"`, `conversation_id`, `routine` (its id, since 2026-10-26), title "Coach · Weekly recap",
+- **Each run** posts the agent's reply in the routine's chat and, since 2026-12-09, the same message in Aide's home
+  chat (`by` the routine's agent, unless it's Aide's, and `routine`), then sends an alert push
+  (`aide.kind: "message"`, `conversation_id` the home chat's since 2026-12-09, `routine` (its id, since 2026-10-26), title "Coach · Weekly recap",
   body the first line). Actions it queues join the usual confirmation queue, and the push says so.
 - **In the app** (since 2026-10-26) a routine's or watch's posts are notes on the Today page (from
   `GET /v1/activity?kind=routine,watch`), and a push with `routine` opens Today on that note. The routine's chat
@@ -1293,18 +1302,18 @@ hour), else pieces of whole quarter hours, at least 30 min, around the events, 1
 for the course that day comes off its minutes and its time. Topics run on across the days (learning in order, practice
 where most is left, the review the weakest), so the days don't repeat; mock days have none. `notes`: "From the exam
 plan, before the written exam on Wed 20 Jan: learn 30 min, practise 15 min.\nTopics: …".
-- Each Sunday from 17:00 (once a week) the coming Monday–Sunday is proposed in Professor's "Study week" chat (made the
-  first time, made again if deleted; a normal Professor chat), with a `message` push "Professor · Study week". Nothing
+- Each Sunday from 17:00 (once a week) the coming Monday–Sunday is proposed by Professor in Aide's home chat (`by:
+  "professor"`; until 2026-12-09 its own "Study week" chat), with a `message` push "Professor · Study week". Nothing
   when the plan has no study in those days.
 - Professor's `propose_study_week` (`start`: the first day, today by default) does the same in the chat it's asked in
   ("plan my week").
 
 Tomorrow's plan (since 2026-11-25, #84; `day_plan`, `day_plan_at`): each evening at `day_plan_at`, when the exam plan
-has study for the next day, Aide writes in its "Tomorrow" chat (made the first time; a normal Aide chat; before
-2026-11-30 it was Secretary's, and that old chat is left as it is), with a `message` push "Aide · Tomorrow" whose body
+has study for the next day, Aide writes in its home chat (until 2026-12-09 its own "Tomorrow" chat, left as it is),
+with a `message` push "Aide · Tomorrow" whose body
 is the question, "Anything else tomorrow besides 4.5 h of study?". The message opens with the same question, then the
-next day's timed events, the reminders due and the study the plan wants. The answer is a normal Aide turn (the router
-doesn't hand that chat's messages to a specialist): `plan_tomorrow` places what the user said first (at its time, or
+next day's timed events, the reminders due and the study the plan wants. The answer is a normal Aide turn (from the question until
+the plan is proposed, the router doesn't hand the home chat's messages to a specialist): `plan_tomorrow` places what the user said first (at its time, or
 in the free time of the morning, afternoon or evening), the exam plan's review sessions around it and the calendar,
 and proposes the whole day as one `events` card (the user's things in the default calendar, the study in the study
 calendar; nothing added until Add). No answer 90 minutes after the question: the review sessions around the calendar
@@ -2103,7 +2112,8 @@ Habit object: `{"id": 3, "name": "Gym", "cadence": {"type": "daily"} | {"type": 
 - `missed_yesterday` says a daily habit wasn't done yesterday (and existed then). `misses_7d` counts the days of the
   7 before today it wasn't done, from the day it began. Both are `false`/`0` on weekly habits; on limit habits a miss
   is a day over the limit.
-- Each evening (from 19:00) Coach writes once in its "Habits" chat, with a push (none while the evening digest is on,
+- Each evening (from 19:00) Coach writes once in Aide's home chat (`by: "coach"`; until 2026-12-09 its own "Habits"
+  chat), with a push (none while the evening digest is on,
   since 2026-11-26: the digest's greeting names them, in the evening's one notification), about the daily habits missed
   yesterday and not done yet today, offering the two-minute version. When one keeps slipping (3 or more misses in
   7 days), Coach offers a smaller version in chat and sets `minimum` only on the user's OK; when that slips too, it
@@ -3372,7 +3382,7 @@ App to server (only while `control` is true):
 
 Send Aide a YouTube video and get back what happens in it and what to know (since 2026-10-30). There are two ways in:
 - paste a link in any chat with Aide or Professor (the model calls `summarize_video`);
-- share it from YouTube or Safari through the app's share extension (`POST /v1/videos`, which opens a new Aide chat).
+- share it from YouTube or Safari through the app's share extension (`POST /v1/videos`, which posts in Aide's home chat).
 
 The server reads the video in the background, one at a time:
 1. yt-dlp gets the details and captions: the video's own captions in its language, else YouTube's automatic ones.
@@ -3434,7 +3444,7 @@ Moments are in time order, 4 to 10 of them. Frames are 1280 px wide JPEGs, serve
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `POST /v1/videos` | `{"url": "https://youtu.be/…", "question": "what does he say about X?", "conversation_id": null}` | `{"video": Video, "conversation_id": "c_…"}`. `url` may be any text with a YouTube link in it. Without `conversation_id` it makes a new Aide chat, titled after the video once that's known. The chat gets the link (and the question) as your message and "Reading it now" with the card. `400`: no YouTube link; `404`: unknown `conversation_id` |
+| `POST /v1/videos` | `{"url": "https://youtu.be/…", "question": "what does he say about X?", "conversation_id": null}` | `{"video": Video, "conversation_id": "c_…"}`. `url` may be any text with a YouTube link in it. Without `conversation_id` it goes in Aide's home chat (since 2026-12-09; before, a new Aide chat titled after the video). The chat gets the link (and the question) as your message and "Reading it now" with the card. `400`: no YouTube link; `404`: unknown `conversation_id` |
 | `GET /v1/videos?q=neural&limit=100` | | `{"videos": [VideoCard], "enabled": true}`, newest first; `q` matches the title, channel and brief |
 | `GET /v1/videos/{id}` | | the Video; `404` |
 | `DELETE /v1/videos/{id}` | | `{"ok": true}`: the video, its brief, its frames and its vault page go; `404` |

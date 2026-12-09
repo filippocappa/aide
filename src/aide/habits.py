@@ -484,16 +484,8 @@ class HabitNudges:
         return "Never miss twice:\n" + "\n".join(f"- {l}" for l in lines)
 
     def chat(self) -> str:
-        """Coach's Habits chat, made the first time it's needed."""
-        db = self.agent.db
-        row = self.store.conn.execute("SELECT value FROM settings WHERE key = 'habits_chat'").fetchone()
-        if row and db.app_conversation(json.loads(row["value"])) is not None:
-            return json.loads(row["value"])
-        made = db.new_app_conversation("coach")
-        db.set_conversation_title(made["id"], "Habits")
-        self.store.conn.execute("INSERT INTO settings (key, value) VALUES ('habits_chat', ?) "
-                                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(made["public_id"]),))
-        return made["public_id"]
+        """Aide's home chat: Coach writes there (2026-12-09; it was its own Habits chat)."""
+        return self.agent.home_chat()
 
     async def tick(self, now: datetime) -> None:
         habits = self.due(now)
@@ -510,7 +502,7 @@ class HabitNudges:
                 + ". If the user answers, help: check it off when done; when one keeps slipping, offer a two-minute "
                   "version (update_habit minimum) and set it only on their OK.]")
         chat = self.chat()
-        await self.agent.post(chat, note, text)
+        await self.agent.post(chat, note, text, by="coach")
         if self.push is not None and not (self.quiet and self.quiet()):
             await self.push.send_message(chat, "Coach · Habits", text[:180])
         log.info("habit nudge: %s", ", ".join(h.name for h in habits))

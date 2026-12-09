@@ -154,11 +154,12 @@ class RoutineStore:
             self.conn.execute("UPDATE routines SET summary = ? WHERE summary IS NULL AND title = ?", (summary, title))
 
     def watch_notes_today(self, now: datetime | None = None) -> int:
-        """Notes posted by watches since local midnight."""
+        """Notes posted by watches since local midnight (in their own chats: the copy at home isn't counted)."""
         midnight = datetime.combine((now or utcnow()).astimezone(self.tz).date(), time(), self.tz)
         return self.conn.execute(
             "SELECT COUNT(*) FROM messages WHERE routine IS NOT NULL AND ts >= ? "
-            "AND json_extract(routine, '$.id') IN (SELECT id FROM routines WHERE watch = 1)",
+            "AND json_extract(routine, '$.id') IN (SELECT id FROM routines WHERE watch = 1) "
+            "AND conversation_id IN (SELECT conversation_id FROM routines)",
             (midnight.astimezone(timezone.utc).isoformat(),)).fetchone()[0]
 
     def update(self, routine_id: int, **changes) -> dict:
@@ -223,7 +224,7 @@ def first_line(text: str) -> str:
 
 
 async def deliver(agent: "Agent", channel: str, routine: dict, push: Push | None) -> str | None:
-    """Run a routine now, post the reply in its chat, then push it. Returns the reply,
+    """Run a routine now, post the reply in its chat and in Aide's home chat, then push it (opening home). Returns the reply,
     or None when a watch found nothing that needs the user (then nothing is posted or sent)."""
     reply, queued = await agent.run_routine(channel, routine)
     if reply is None:
@@ -234,7 +235,7 @@ async def deliver(agent: "Agent", channel: str, routine: dict, push: Push | None
     sent = False
     if push:
         try:
-            sent = await push.send_message(routine["public_id"], title, body, routine=routine["id"])
+            sent = await push.send_message(agent.home_chat(), title, body, routine=routine["id"])
         except Exception:
             log.exception("routine %s push failed", routine["id"])
     if not sent:

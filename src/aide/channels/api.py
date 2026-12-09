@@ -1426,8 +1426,10 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     @app.post("/v1/conversations", dependencies=[Depends(auth)])
     async def new_conversation(body: NewConversationIn | None = None):
         body = body or NewConversationIn()
-        if body.digest:  # the chat is Aide's: agent is ignored
-            return conversation_json(agent.new_conversation(await digest.opening(check_kind(body.digest))))
+        if body.digest:  # the greeting goes at the end of Aide's home chat (2026-12-09), which is returned
+            await agent.post(agent.home_chat(), f"[The user opened the app from the {check_kind(body.digest)} digest: "
+                             "greet them with it.]", await digest.opening(check_kind(body.digest)), record=False)
+            return conversation_json(agent.home_conversation())
         return conversation_json(agent.new_conversation(agent=check_agent(body.agent)))
 
     @app.get("/v1/agents", dependencies=[Depends(auth)])
@@ -3883,7 +3885,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         question = (body.question or "").strip() or None
         if body.conversation_id and db.app_conversation(body.conversation_id) is None:
             raise HTTPException(404, f"no conversation {body.conversation_id}")
-        conversation = body.conversation_id or db.new_app_conversation(ORCHESTRATOR)["public_id"]
+        conversation = body.conversation_id or agent.home_chat()
         v = worker.start(url, conversation, question)
         await agent.post(conversation, url + (f"\n\n{question}" if question else ""),
                          "Reading it now: the brief comes here in a few minutes.",

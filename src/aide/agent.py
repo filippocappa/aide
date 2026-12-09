@@ -299,20 +299,32 @@ class Agent:
                 "pinned": bool(row["pinned"]), "archived": False, "home": True,
                 "preview": (visible[-1]["text"] or "Photo") if visible else None, "updated_at": row["last_active_at"]}
 
+    def home_chat(self) -> str:
+        """Aide's home chat, where every agent's own posts go (2026-12-09: one chat, as Muse's): Coach's habits,
+        Professor's study week, tomorrow's plan, the routines."""
+        return self.db.home_conversation(ORCHESTRATOR)["public_id"]
+
     async def post(self, conversation: str, note: str, text: str, attachments: list[dict] | None = None,
-                   record: bool = True) -> None:
-        """A message from the chat's agent that no user turn asked for (a lecture's notes are ready). `note` goes
-        before it as the user turn the API needs: the model reads it, the app doesn't show it. Without record it
-        stays out of the activity feed (what it says is there already)."""
+                   record: bool = True, by: str | None = None) -> None:
+        """A message that no user turn asked for (a lecture's notes are ready), from the chat's agent or, with `by`,
+        from a specialist writing in Aide's chat (it's shown as theirs: `by` in the history). `note` goes before it
+        as the user turn the API needs: the model reads it, the app doesn't show it. Without record it stays out
+        of the activity feed (what it says is there already)."""
         async with self._lock:
             conversation_id = self._resolve(CONVERSATION, conversation)
+            row = self.db.app_conversation(conversation)
+            owner = row["agent"] if row else ORCHESTRATOR
+            by = by if by and by != owner else None
+            if by:
+                note = f"[{AGENTS[by].name} wrote this here, not you.] {note}"
             self.db.append_turn(conversation_id, "app", [
                 {"role": "user", "content": f"[{datetime.now(self.tz):%a %d %b %Y %H:%M}] {note}"},
-                {"role": "assistant", "content": [{"type": "text", "text": text}]}], attachments=attachments)
-            row = self.db.app_conversation(conversation)
+                {"role": "assistant", "content": [{"type": "text", "text": text}]}], attachments=attachments,
+                routed={"agent": by, "post": True} if by else None)
             if record:
-                activity.record(self.db.conn, row["agent"] if row else ORCHESTRATOR, "message",
-                                (row["title"] if row else None) or "Wrote to you", text, conversation)
+                activity.record(self.db.conn, by or owner, "message",
+                                (row["title"] if row and not row["home"] else None) or "Wrote to you", text,
+                                conversation)
 
     def delete_conversation(self, channel: str, conversation: str) -> None:
         if conversation == channel:
@@ -358,7 +370,7 @@ class Agent:
             if text:
                 out.append({"id": mid, "role": role, "text": text, "ts": ts, "attachments": attachments,
                             "consulted": consulted, "team": team, **({"routine": routine} if routine else {}),
-                            **({"routed": routed} if routed else {})})
+                            **_who_wrote(routed)})
         return out
 
     def pending(self, channel: str) -> list[str]:
@@ -560,7 +572,7 @@ class Agent:
         specialist."""
         out = []
         for m in self._visible(conversation_id)[-ROUTE_CONTEXT:]:
-            who = "User" if m["role"] == "user" else _who((m.get("routed") or {}).get("agent", ORCHESTRATOR))
+            who = "User" if m["role"] == "user" else _who(m.get("by") or (m.get("routed") or {}).get("agent", ORCHESTRATOR))
             text = m["text"] if len(m["text"]) <= ROUTE_LINE else m["text"][:ROUTE_LINE] + "…"
             out.append(f"{who}: {text}")
         return out
@@ -824,8 +836,19 @@ class Agent:
                 activity.record(self.db.conn, routine["agent"], "quiet", routine["title"],
                                 "Checked: nothing needed you.", conversation)
                 return None, 0
-            self.db.append_turn(conversation_id, "app", turn, _merge(self._attachments), list(self._consulted),
-                                list(self._team), {"id": routine["id"], "title": routine["title"]})
+            cards = _merge(self._attachments)
+            meta = {"id": routine["id"], "title": routine["title"]}
+            self.db.append_turn(conversation_id, "app", turn, cards, list(self._consulted), list(self._team), meta)
+            # What it said goes in Aide's home chat too (2026-12-09): the routine's own chat keeps its history, the
+            # user reads and answers it at home.
+            home = self.db.home_conversation(ORCHESTRATOR)
+            by = routine["agent"] if routine["agent"] != ORCHESTRATOR else None
+            self.db.append_turn(home["id"], "app", [
+                {"role": "user", "content": f"[{datetime.now(self.tz):%a %d %b %Y %H:%M}] "
+                                            + (f"[{AGENTS[by].name} wrote this here, not you.] " if by else "")
+                                            + f"[Routine \"{routine['title']}\" ran; this is what it said.]"},
+                {"role": "assistant", "content": [{"type": "text", "text": reply}]}], cards, [], [], meta,
+                {"agent": by, "post": True} if by else None)
             self.routines.mark_run(routine["id"])
             activity.record(self.db.conn, routine["agent"], "watch" if routine.get("watch") else "routine",
                             routine["title"], reply, conversation)
@@ -1543,6 +1566,13 @@ def _transcript(history: list[dict], every: bool = False, cut_at: int = OLD_RESU
     said = [i for i, (tool, _) in enumerate(lines) if not tool]
     start = said[-PLAN_CONTEXT] if len(said) > PLAN_CONTEXT and not every else 0
     return "\n\n".join(line for _, line in lines[start:])
+
+
+def _who_wrote(routed: dict | None) -> dict:
+    """A message's `routed` (the router's pick) or `by` (a specialist's own post in Aide's chat), for the history."""
+    if not routed:
+        return {}
+    return {"by": routed["agent"]} if routed.get("post") else {"routed": routed}
 
 
 def _who(agent: str) -> str:

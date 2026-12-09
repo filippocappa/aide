@@ -175,7 +175,11 @@ def test_a_run_posts_in_the_chat_and_pushes(env):
     history = client.get("/v1/history", params={"conversation_id": r["conversation_id"]}, headers=AUTH).json()
     assert [(m["role"], m.get("routine")) for m in history["messages"]] == [
         ("assistant", {"id": r["id"], "title": "Weekly recap"})]  # the prompt stays hidden
-    assert push.sent == [(r["conversation_id"], "Coach · Weekly recap", "Good week: 4 of 5 sessions.")]
+    home = client.get("/v1/conversations/home", headers=AUTH).json()["id"]
+    assert push.sent == [(home, "Coach · Weekly recap", "Good week: 4 of 5 sessions.")]  # opens the home chat
+    said = client.get("/v1/history", params={"conversation_id": home}, headers=AUTH).json()["messages"]
+    assert [(m["text"], m.get("by"), m.get("routine")) for m in said] == [  # where it's read, as Coach's
+        ("Good week: 4 of 5 sessions.\nMore sleep next week.", "coach", {"id": r["id"], "title": "Weekly recap"})]
     assert push.routines == [r["id"]]  # the app opens Today on the note
     assert conversations(client)[r["conversation_id"]]["preview"].startswith("Good week")
 
@@ -388,7 +392,8 @@ def test_a_watch_that_finds_something_posts_and_pushes(env):
     assert body["spoke"] is True
     history = client.get("/v1/history", params={"conversation_id": r["conversation_id"]}, headers=AUTH).json()
     assert [m["text"][:5] for m in history["messages"]] == ["Marco"]  # the check's prompt stays hidden
-    assert push.sent == [(r["conversation_id"], "Secretary · Mail that needs you", "Marco asked about Friday.")]
+    home = client.get("/v1/conversations/home", headers=AUTH).json()["id"]
+    assert push.sent == [(home, "Secretary · Mail that needs you", "Marco asked about Friday.")]
 
 
 def test_nothing_can_be_changed_during_a_watch(env):
