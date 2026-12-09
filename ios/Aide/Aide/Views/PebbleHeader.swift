@@ -34,7 +34,8 @@ struct PebbleHeader<Trailing: View>: View {
             .padding(.top, 6)
             // Pebble takes a tap itself (a poke, it bounces), so the sheet opens alongside it, as in the chat.
             ZStack(alignment: .top) {
-                PebbleFrame(agent: aide, mood: settings.isConfigured ? "calm" : "sleeping", size: Self.pebble)
+                PebbleFrame(agent: aide, mood: !settings.isConfigured ? "sleeping" : chat.working.isEmpty ? "calm" : "thinking",
+                            size: Self.pebble) // at work on a reply in some chat: thinking here too
                 Text(aide.name)
                     .font(.footnote.weight(.semibold))
                     .lineLimit(1)

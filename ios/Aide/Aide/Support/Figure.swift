@@ -64,14 +64,14 @@ enum Figure: Equatable {
         }
     }
 
-    /// The eye holes for an expression. Open eyes (awake, thinking) take `look`, `radius` and `openness`, so they
+    /// The eye holes for an expression. Open eyes (awake, thinking, the working faces) take `look`, `radius` and `openness`, so they
     /// can glance and blink; the others are drawn as in brand/source/pebble.py.
     func eyeHoles(face: String, look: CGSize, radius: CGFloat, openness: CGFloat) -> Path {
         let (y, dx, k) = eyes
         var p = Path()
         for cx in [128 - dx, 128 + dx] {
             switch face {
-            case "awake", "thinking":
+            case "awake", "thinking", "searching", "reading", "writing", "doing":
                 let r = radius * k, ry = max(r * openness, 1.2)
                 let at = CGPoint(x: cx + (look.width + gaze.width) * k, y: y + (look.height + gaze.height) * k)
                 p.addEllipse(in: CGRect(x: at.x - r, y: at.y - ry, width: 2 * r, height: 2 * ry))
@@ -149,6 +149,11 @@ struct FigureShape: Shape {
         switch face {
         case "awake": (.zero, 10)
         case "thinking": (CGSize(width: 8, height: -10), 9) // looking up and to the side
+        // At work (2026-12-10): the eyes move over this in LivePebble (`LivePebble.workLook`).
+        case "searching": (.zero, 10)
+        case "reading": (CGSize(width: 0, height: 3), 9)
+        case "writing": (CGSize(width: -3, height: 9), 8.5) // down at the words
+        case "doing": (CGSize(width: 0, height: 6), 10)
         default: nil
         }
     }

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Pebble, or one of its family (`Figure`), with a pulse: it squashes and stretches as it breathes, blinks while
-/// awake, wobbles while thinking, hops when happy, and leans toward the finger. Each figure moves at its own pace.
+/// awake, wobbles while thinking, hops when happy, searches, reads, writes and presses while at work (`workLook`),
+/// and leans toward the finger. Each figure moves at its own pace.
 /// Eyes are drawn in code so they can really close: blinks and switches between open and closed expressions
 /// shut the lids first instead of jumping between two pictures.
 /// Holds still when Reduce Motion is on.
@@ -46,13 +47,15 @@ struct LivePebble: View {
             let lookX: CGFloat = !still && face == "awake" && glance < 2.2 ? sin(glance / 2.2 * 2 * .pi) * 9 : 0
             let eyes = FigureShape.openEyes(for: face)
             let look = (eyes?.look ?? .zero)
-            FigureShape(figure: figure, face: face, look: CGSize(width: look.width + lookX, height: look.height),
+            let work = Self.workLook(face, at: t, still: still)
+            FigureShape(figure: figure, face: face,
+                        look: CGSize(width: look.width + lookX + work.look.width, height: look.height + work.look.height),
                         radius: eyes?.radius ?? 10,
-                        openness: lids * Self.blink(at: t, still: still))
+                        openness: lids * Self.blink(at: t, still: still) * work.open)
             .shaded()
             .frame(width: size, height: size)
-            .scaleEffect(x: 1 + breath, y: 1 - breath, anchor: .bottom)
-            .rotationEffect(.degrees(wobble + sway + tilt))
+            .scaleEffect(x: 1 + breath + work.press * 0.04, y: 1 - breath - work.press * 0.07, anchor: .bottom)
+            .rotationEffect(.degrees(wobble + sway + tilt + work.turn))
             .offset(y: bob + hop - curious * size * 0.07)
             .scaleEffect(x: 1 + squash - energy * 0.05, y: 1 - squash + energy * 0.14, anchor: .bottom)
             .animation(.easeOut(duration: 0.12), value: energy)
@@ -67,6 +70,73 @@ struct LivePebble: View {
         .onChange(of: mood) { _, new in
             bounce(0.12)
             Task { await change(to: new) }
+        }
+    }
+
+    /// How Pebble works (2026-12-10: one Pebble for everything, so it shows what kind of work it's at). Searching:
+    /// the eyes sweep side to side, the body turning with them. Reading: the eyes run along a line, snap back, a line
+    /// lower, three lines and again. Writing: eyes down and narrowed, following the words, a small nod. Doing
+    /// (clicking through a page, an errand, a confirmed action): a press every 1.1 s, a glance to the next thing.
+    /// `look` adds to the face's own look, `open` narrows the eyes, `turn` is degrees, `press` 0…1.
+    private static func workLook(_ face: String, at t: TimeInterval, still: Bool)
+        -> (look: CGSize, open: CGFloat, turn: Double, press: CGFloat) {
+        guard !still else { return (.zero, face == "writing" ? 0.7 : 1, 0, 0) }
+        switch face {
+        case "searching":
+            let s = sin(t * 1.7)
+            return (CGSize(width: s * 12, height: cos(t * 0.85) * 3), 1, s * 3, 0)
+        case "reading":
+            let p = t.truncatingRemainder(dividingBy: 1.6) / 1.6
+            let line = Double(Int(t / 1.6) % 3)
+            let x = p < 0.82 ? -10 + 20 * p / 0.82 : 10 - 20 * (p - 0.82) / 0.18
+            return (CGSize(width: x, height: line * 3.5 - 3.5), 0.85, x * 0.15, 0)
+        case "writing":
+            return (CGSize(width: sin(t * 2.2) * 5, height: 0), 0.7, sin(t * 4.4) * 1.5, 0)
+        case "doing":
+            let p = t.truncatingRemainder(dividingBy: 1.1)
+            let press = p < 0.24 ? sin(p / 0.24 * .pi) : 0
+            let side: CGFloat = Int(t / 1.1) % 2 == 0 ? -6 : 6
+            return (CGSize(width: side, height: press * 3), 1, 0, press)
+        default:
+            return (.zero, 1, 0, 0)
+        }
+    }
+
+    /// Pebble's face for a reply on its way: writing once the words come, else what the step is at (the server's
+    /// step `kind`, as `stepSymbol` reads it), thinking before the first step or while it consults.
+    static func working(kind: String?, writing: Bool) -> String {
+        if writing { return "writing" }
+        switch kind {
+        case nil, "ask": return "thinking"
+        case "read", "look", "mail", "calendar", "reminders", "health": return "reading"
+        case "click", "errand": return "doing"
+        default: return "searching"
+        }
+    }
+
+    /// The small sign on Pebble's frame while it works: what the step is at, a pencil while it writes.
+    static func workBadge(kind: String?, writing: Bool) -> String? {
+        if writing { return "pencil" }
+        guard let kind, kind != "ask" else { return nil }
+        return stepSymbol(kind)
+    }
+
+    /// The symbol for a step's kind (the chat's thinking row and Pebble's badge).
+    static func stepSymbol(_ kind: String?) -> String {
+        switch kind {
+        case "read": "doc.text.magnifyingglass"
+        case "look": "eye"
+        case "click": "hand.tap"
+        case "calendar": "calendar"
+        case "reminders": "checklist"
+        case "mail": "envelope"
+        case "health": "heart"
+        case "transit": "tram"
+        case "weather": "cloud.sun"
+        case "map": "map"
+        case "ask": "bubble.left.and.bubble.right"
+        case "errand": "cart"
+        default: "magnifyingglass"
         }
     }
 
@@ -121,6 +191,8 @@ struct PebbleFrame: View {
     var framed = true
     var energy: CGFloat = 0
     var bounceTrigger = 0
+    /// A symbol in a small glass circle on the frame's shoulder: what Pebble is at (`LivePebble.workBadge`).
+    var badge: String? = nil
 
     var body: some View {
         LivePebble(mood: mood, size: size * (framed ? 0.78 : 1), energy: energy, bounceTrigger: bounceTrigger,
@@ -141,6 +213,22 @@ struct PebbleFrame: View {
                     .allowsHitTesting(false)
             }
             .animation(.easeInOut(duration: 0.3), value: framed)
+            .overlay(alignment: .topTrailing) {
+                if let badge, framed {
+                    Image(systemName: badge)
+                        .font(.system(size: size * 0.15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: size * 0.34, height: size * 0.34)
+                        .glass(in: Circle())
+                        .symbolEffect(.pulse, options: .repeating)
+                        .offset(x: size * 0.08, y: -size * 0.02)
+                        .id(badge)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: badge)
     }
 
     /// The ball: the agent's colour where the light falls, near black away from it, darker still at the bottom.

@@ -917,13 +917,14 @@ final class ChatViewModel: ObservableObject {
             }, onTeam: { [weak self] message in
                 guard let self else { return }
                 if message.from == speaker, message.to != "user", message.to != "team" {
-                    working[turn]?.status = "Asking \(self.agent(message.to).name)…"
-                    live?.agentUpdate(conversation: turn, status: "asking", detail: "Asking \(self.agent(message.to).name)")
+                    // Only Aide shows (2026-12-10): a consult inside it is just more thinking.
+                    working[turn]?.status = "Thinking it through…"
+                    live?.agentUpdate(conversation: turn, status: "asking", detail: "Thinking it through")
                 }
                 if here() { liveTeam.append(message) }
             }, onStep: { [weak self] who, label, kind in
                 guard let self else { return }
-                let said = who == speaker ? label : "\(self.agent(who).name): \(label)"
+                let said = label // whoever inside Aide took the step, it's Aide's
                 working[turn]?.status = said
                 if here() { liveStep = said; liveStepKind = kind }
             }, onPage: { [weak self] jpeg in

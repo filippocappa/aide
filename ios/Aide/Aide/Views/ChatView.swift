@@ -64,7 +64,9 @@ struct ChatView: View {
         if !settings.isConfigured || chat.loadError != nil { return "sleeping" }
         if voice.isListening { return "awake" }
         if voice.isSpeaking { return "happy" }
-        if chat.isSending || chat.isActing || chat.isOpening { return "thinking" }
+        if chat.isActing { return "doing" }
+        if chat.isSending { return LivePebble.working(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty) }
+        if chat.isOpening { return "thinking" }
         if justReplied { return "happy" }
         return composerFocused ? "awake" : "calm"
     }
@@ -267,7 +269,9 @@ struct ChatView: View {
                 .opacity(voice.isActive ? 0 : 1)
                 .allowsHitTesting(false)
             HeaderPebble(mood: mood, size: Self.voicePebble, energy: voice.isListening ? voice.level : 0,
-                         messages: chat.messages.count, agent: chat.agent, framed: !voice.isActive)
+                         messages: chat.messages.count, agent: chat.agent, framed: !voice.isActive,
+                         badge: chat.isSending && !voice.isActive
+                            ? LivePebble.workBadge(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty) : nil)
                 .scaleEffect(voice.isActive ? 1 : Self.headerPebble / Self.voicePebble, anchor: .top)
                 // level with the buttons
                 .offset(y: voice.isActive ? 40 : 0)
@@ -1587,23 +1591,7 @@ private struct ThinkingRow: View {
     var symbol: String?
 
     /// The icon for a step's kind (docs/API.md, `step`); a search's glass for one without a kind or an unknown one.
-    static func symbol(for kind: String?) -> String {
-        switch kind {
-        case "read": "doc.text.magnifyingglass"
-        case "look": "eye"
-        case "click": "hand.tap"
-        case "calendar": "calendar"
-        case "reminders": "checklist"
-        case "mail": "envelope"
-        case "health": "heart"
-        case "transit": "tram"
-        case "weather": "cloud.sun"
-        case "map": "map"
-        case "ask": "bubble.left.and.bubble.right"
-        case "errand": "cart"
-        default: "magnifyingglass"
-        }
-    }
+    static func symbol(for kind: String?) -> String { LivePebble.stepSymbol(kind) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -1687,11 +1675,12 @@ private struct HeaderPebble: View {
     let agent: Agent
     /// In its round frame, as Muse's avatar; not in a voice chat, where it's big.
     var framed = true
+    var badge: String? = nil
     @State private var tapCount = 0
 
     var body: some View {
         PebbleFrame(agent: agent, mood: mood, size: size, framed: framed, energy: energy,
-                    bounceTrigger: tapCount + messages)
+                    bounceTrigger: tapCount + messages, badge: badge)
             .animation(.easeInOut(duration: 0.3), value: agent.id)
             .background(TouchTracker(tapCount: $tapCount))
     }

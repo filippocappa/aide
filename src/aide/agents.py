@@ -721,7 +721,7 @@ _LATER_WATCHES = (
 LATER_WATCHES = tuple((n, a, dict(i, days=list(i["days"]))) for n, a, i in _LATER_WATCHES)
 
 AGENTS: dict[str, AgentDef] = {a.id: a for a in (
-    AgentDef("aide", "Aide", "Talks to all of them", "#34413F",
+    AgentDef("aide", "Aide", "Your days, study and health", "#34413F",
              ("What's on today?", "Plan my week", "Remind me to "), AIDE_PROMPT, (*WEB, *VIDEO, *MAPS, *WEATHER, *TRANSIT, *BROWSER, *SETTINGS,
                                        *TOMORROW),
              orchestrator=True,

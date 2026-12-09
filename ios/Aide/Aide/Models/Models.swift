@@ -400,7 +400,7 @@ struct Agent: Decodable, Identifiable, Hashable {
     }
 
     /// What the app shows when the server has no agents yet: Aide alone, as before.
-    static let aide = Agent(id: "aide", name: "Aide", role: "Talks to all of them", color: "#34413F", orchestrator: true,
+    static let aide = Agent(id: "aide", name: "Aide", role: "Your days, study and health", color: "#34413F", orchestrator: true,
                             starters: ["What's on my calendar today?", "Remind me to ", "Remember that "])
 
     /// The hex value, or nil if it isn't "#RRGGBB".

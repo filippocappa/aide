@@ -412,7 +412,7 @@ the history, and `/v1/team` stay for older builds, and the app ignores them.
 `GET /v1/agents` →
 ```json
 {"agents": [
-  {"id": "aide", "name": "Aide", "role": "Talks to all of them", "color": "#34413F", "orchestrator": true,
+  {"id": "aide", "name": "Aide", "role": "Your days, study and health", "color": "#34413F", "orchestrator": true,
    "starters": ["What's on today?", "Plan my week", "Remind me to "]},
   {"id": "secretary", "name": "Secretary", "role": "Calendar, reminders and mail", "color": "#3B6FD8",
    "starters": ["What's on my calendar today?", "Any mail I need to answer?", "Remind me to "]},
