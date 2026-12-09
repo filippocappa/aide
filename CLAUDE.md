@@ -401,7 +401,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   specialist's with `by` (`Agent.post(…, by=)`, `home_chat()`): never miss twice, the study week, tomorrow's
   question, routines and watches, the digest greeting, shared videos; course chats and the Food log stay their own.
   ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
-  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors: what each agent can reach), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
+  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors, a sheet laid out as Muse's: the accounts, then cards by kind, Aide's own tools last, each with the Pebbles that use it; products show their App Store icons, `ConnectorLogo`, `Assets.xcassets/Logos`), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
   field and ✎ at the foot); a drag from the chat's left edge opens it (`HomeView`'s `edgeSwipe`, `drawerPull`), a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
   the menu, with the team).

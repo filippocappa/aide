@@ -23,6 +23,8 @@ struct ChatsView: View {
     @State private var infoAction: (Agent, AgentInfoSheet.Action)?
     /// A side chat to delete, once asked.
     @State private var doomed: Conversation?
+    /// The Connectors page, from the sidebar's More.
+    @State private var connectors = false
     /// The team's group chat, which `HomeView` pushes once the menu is gone.
     let openTeam: () -> Void
     /// On the phone (2026-12-09, after Meta's Muse) this is a sidebar the whole app slides aside for, not a sheet: the
@@ -137,11 +139,9 @@ struct ChatsView: View {
             items(drawer)
             Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
             section("More")
-            NavigationLink {
-                ConnectorsPage()
-            } label: {
-                Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted")
-                    .font(.body)
+            Button { connectors = true } label: {
+                Label("Connectors", systemImage: "powerplug")
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
                     .labelStyle(DrawerLabel())
                     .padding(.horizontal, 14)
@@ -149,6 +149,8 @@ struct ChatsView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(RowPress(radius: 14))
+            // A sheet, not a page in the sidebar: Muse's has the whole width.
+            .sheet(isPresented: $connectors) { ConnectorsPage() }
             Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
             section("Side chats")
             if sideChats.isEmpty {
@@ -161,7 +163,9 @@ struct ChatsView: View {
                     SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
                         Task { await chat.open(conversation) }
                     }
-                    .contextMenu { sideChatMenu(conversation) }
+                    .contextMenu { sideChatMenu(conversation) } preview: {
+                        SideChatPreview(conversation: conversation, agent: chat.agent(conversation.agent))
+                    }
                 }
             }
             if !archivedSideChats.isEmpty {
@@ -169,14 +173,15 @@ struct ChatsView: View {
                     ArchivedChatsPage(menu: sideChatMenu)
                 } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "archivebox").font(.body).frame(width: 26)
-                        Text("Archived").frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "archivebox").font(.system(size: 20, weight: .medium)).frame(width: 30)
+                        Text("Archived").font(.system(size: 17, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Text("\(archivedSideChats.count)").foregroundStyle(.secondary)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
+                    .frame(minHeight: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowPress(radius: 14))
@@ -213,11 +218,11 @@ struct ChatsView: View {
             ForEach(drawer.items) { item in
                 Button(action: item.pick) {
                     Label(item.title, systemImage: item.icon)
-                        .font(.body.weight(item.selected ? .semibold : .regular))
+                        .font(.system(size: 17, weight: item.selected ? .semibold : .medium))
                         .foregroundStyle(.primary)
                         .labelStyle(DrawerLabel())
                         .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
                         .background(item.selected ? Theme.row : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(Rectangle())
                 }
@@ -398,7 +403,7 @@ struct ChatsView: View {
 private struct DrawerLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 14) {
-            configuration.icon.font(.body).frame(width: 26)
+            configuration.icon.font(.system(size: 22, weight: .medium)).frame(width: 30)
             configuration.title
         }
     }
@@ -514,11 +519,11 @@ private struct SideChatRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 14) {
-                PebbleMark(size: 18, figure: agent.figure)
+                PebbleMark(size: 22, figure: agent.figure)
                     .foregroundStyle(agent.tint)
-                    .frame(width: 26)
+                    .frame(width: 30)
                 Text(conversation.title ?? conversation.preview ?? "New chat")
-                    .font(.body)
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -540,6 +545,24 @@ private struct SideChatRow: View {
         #endif
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(conversation.title ?? "New chat"), with \(agent.name)")
+    }
+}
+
+/// A side chat lifted by a long press: the row on a rounded card (the row itself has no background to lift).
+private struct SideChatPreview: View {
+    let conversation: Conversation
+    let agent: Agent
+
+    var body: some View {
+        HStack(spacing: 14) {
+            PebbleMark(size: 22, figure: agent.figure).foregroundStyle(agent.tint).frame(width: 30)
+            Text(conversation.title ?? conversation.preview ?? "New chat")
+                .font(.system(size: 17, weight: .medium))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 16)
+        .frame(width: 300, height: 52, alignment: .leading)
+        .background(Theme.row)
     }
 }
 
@@ -566,27 +589,38 @@ private struct SidebarPageTitle: View {
     }
 }
 
-/// What the team can reach (2026-12-09: out of each agent's Identity, where the list made it long; Muse keeps its
-/// Connectors in the sidebar too): each service once, who uses it, and whether it only reads.
-private struct ConnectorsPage: View {
+/// What the team can reach (2026-12-09: out of each agent's Identity, where the list made it long), laid out as Muse's
+/// Connectors: the accounts first, each with its app's icon and a line on what the team does with it, then the rest in
+/// cards by kind, the tools that are Aide's own last; each row with the Pebbles of the agents that use it. A sheet, so
+/// it has the whole width.
+struct ConnectorsPage: View {
     @EnvironmentObject private var chat: ChatViewModel
+    @Environment(\.dismiss) private var dismiss
 
-    private struct Reach: Identifiable {
+    fileprivate struct Reach: Identifiable {
         let id: String
         let name: String
-        var agents: [String]
+        var agents: [Agent]
         var readOnly: Bool
     }
+
+    /// The accounts, then the groups; anything else is Aide's own.
+    private static let accounts = ["mail", "calendar", "reminders", "health"]
+    private static let groups: [(String, [String])] = [
+        ("Getting around", ["maps", "transit", "weather"]),
+        ("The web", ["web", "browser", "youtube"]),
+        ("University", ["university", "study"]),
+    ]
 
     private var reaches: [Reach] {
         var found: [Reach] = []
         for agent in chat.agents {
             for c in agent.connectors {
                 if let i = found.firstIndex(where: { $0.id == c.id }) {
-                    found[i].agents.append(agent.name)
+                    found[i].agents.append(agent)
                     found[i].readOnly = found[i].readOnly && c.readOnly
                 } else {
-                    found.append(Reach(id: c.id, name: c.name, agents: [agent.name], readOnly: c.readOnly))
+                    found.append(Reach(id: c.id, name: c.name, agents: [agent], readOnly: c.readOnly))
                 }
             }
         }
@@ -594,24 +628,135 @@ private struct ConnectorsPage: View {
     }
 
     var body: some View {
+        let all = reaches
+        let grouped = Set(Self.accounts + Self.groups.flatMap(\.1))
+        let accounts = Self.accounts.compactMap { id in all.first { $0.id == id } }
+        let own = all.filter { !grouped.contains($0.id) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-                SidebarPageTitle(title: "Connectors")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Connectors")
+                    .font(.largeTitle.weight(.bold))
+                    .padding(.top, 4)
                 Text("What the team can reach. Anything that sends, changes or deletes waits for your OK.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 12)
-                ForEach(reaches) { r in
-                    PlainRow(icon: ConnectorRow.icon(r.id), tint: .primary, title: r.name,
-                             detail: (r.readOnly ? "Read only · " : "") + ListFormatter.localizedString(byJoining: r.agents))
+                    .padding(.top, 4)
+                if !accounts.isEmpty {
+                    heading("Accounts")
+                    card(accounts) { AccountRow(reach: $0) }
+                }
+                ForEach(Self.groups, id: \.0) { group in
+                    let rows = group.1.compactMap { id in all.first { $0.id == id } }
+                    if !rows.isEmpty {
+                        heading(group.0)
+                        card(rows) { ReachRow(reach: $0) }
+                    }
+                }
+                if !own.isEmpty {
+                    heading("Built into \(chat.orchestrator.name)")
+                    card(own) { ReachRow(reach: $0) }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 30)
+            .pageColumn()
         }
-        .toolbar(.hidden, for: .navigationBar)
+        // The list scrolls on under the close button, faded out as the other pages' tops.
+        .topBar {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .glass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+        }
         .background(Theme.background)
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text)
+            .font(.headline)
+            .padding(.leading, 12)
+            .padding(.top, 26)
+            .padding(.bottom, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func card<Row: View>(_ rows: [Reach], @ViewBuilder row: @escaping (Reach) -> Row) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, reach in
+                if index > 0 { Divider().overlay(Theme.line).padding(.leading, 16) }
+                row(reach)
+            }
+        }
+        .background(Theme.row, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// An account as Muse's featured rows: the name, what the team does with it, the app's icon big on the right.
+private struct AccountRow: View {
+    let reach: ConnectorsPage.Reach
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(reach.name).font(.body.weight(.medium))
+                Text(ConnectorLogo.about(reach.id, readOnly: reach.readOnly))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ConnectorPebbles(agents: reach.agents).padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ConnectorLogo(id: reach.id, size: 62)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A connector as Muse's list rows: the icon, the name, who uses it on the right.
+private struct ReachRow: View {
+    let reach: ConnectorsPage.Reach
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ConnectorLogo(id: reach.id, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(reach.name)
+                if reach.readOnly {
+                    Text("Read only").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ConnectorPebbles(agents: reach.agents)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 58)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The agents that use a connector, as their Pebbles.
+private struct ConnectorPebbles: View {
+    let agents: [Agent]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(agents) { AgentMark(agent: $0, size: 20) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Used by " + ListFormatter.localizedString(byJoining: agents.map(\.name)))
     }
 }
 
@@ -644,7 +789,9 @@ private struct ArchivedChatsPage<Menu: View>: View {
                     SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
                         Task { await chat.open(conversation) }
                     }
-                    .contextMenu { menu(conversation) }
+                    .contextMenu { menu(conversation) } preview: {
+                        SideChatPreview(conversation: conversation, agent: chat.agent(conversation.agent))
+                    }
                 }
             }
             .padding(.horizontal, 10)

@@ -50,8 +50,18 @@ struct AgentInfoSheet: View {
                         DetailCard("Can reach",
                                    note: "Anything that sends, changes or deletes waits for your OK.", padding: 0) {
                             ForEach(Array(agent.connectors.enumerated()), id: \.element.id) { i, connector in
-                                if i > 0 { RowDivider(leading: 52) }
-                                ConnectorRow(connector: connector)
+                                if i > 0 { RowDivider(leading: 56) }
+                                HStack(spacing: 12) {
+                                    ConnectorLogo(id: connector.id, size: 28)
+                                    Text(connector.name)
+                                    Spacer()
+                                    if connector.readOnly {
+                                        Text("Read only").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                         VStack(spacing: 0) {
@@ -207,44 +217,76 @@ struct InstructionsPage: View {
     }
 }
 
-/// A connector: what it reaches, and whether it can only read.
-struct ConnectorRow: View {
-    let connector: Agent.Connector
+/// A connector's icon: the product's own app icon (from the App Store, 2026-12-09, in `Assets.xcassets/Logos`) where
+/// it's a product, else a tile in a colour with a symbol, shaped as an app icon either way.
+struct ConnectorLogo: View {
+    let id: String
+    var size: CGFloat = 34
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: size * 0.225, style: .continuous) }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: Self.icon(connector.id)).foregroundStyle(.secondary).frame(width: 28)
-            Text(connector.name)
-            Spacer()
-            if connector.readOnly {
-                Text("Read only")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.chip, in: Capsule())
+        Group {
+            if let logo = Self.logo(id) {
+                Image(logo).resizable().scaledToFill()
+            } else {
+                let (symbol, color) = Self.tile(id)
+                ZStack {
+                    LinearGradient(colors: [color.opacity(0.8), color], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.48, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .accessibilityElement(children: .combine)
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .accessibilityHidden(true)
     }
 
-    static func icon(_ id: String) -> String {
+    static func logo(_ id: String) -> String? {
         switch id {
-        case "calendar": "calendar"
-        case "reminders": "checklist"
-        case "mail": "envelope"
-        case "health": "heart"
-        case "habits": "flame"
-        case "food": "fork.knife"
-        case "web": "globe"
-        case "maps": "map"
-        case "weather": "cloud.sun"
-        case "memory": "brain"
-        case "routines": "alarm"
-        case "team": "person.3"
-        default: "puzzlepiece.extension"
+        case "mail": "logo-gmail"
+        case "calendar": "logo-calendar"
+        case "reminders": "logo-reminders"
+        case "health": "logo-health"
+        case "maps": "logo-maps"
+        case "transit": "logo-gtt"
+        case "youtube": "logo-youtube"
+        case "browser": "logo-chrome"
+        case "university": "logo-unito"
+        default: nil
+        }
+    }
+
+    static func tile(_ id: String) -> (String, Color) {
+        switch id {
+        case "weather": ("cloud.sun.fill", .blue)
+        case "web": ("globe", .blue)
+        case "study": ("book.closed.fill", .purple)
+        case "screen_time": ("hourglass", .indigo)
+        case "habits": ("flame.fill", .orange)
+        case "food": ("fork.knife", .green)
+        case "payments": ("creditcard.fill", .green)
+        case "purchases": ("bag.fill", .orange)
+        case "memory": ("brain.head.profile", .pink)
+        case "routines": ("alarm.fill", .orange)
+        case "objectives": ("scope", .red)
+        case "settings": ("gearshape.fill", .gray)
+        case "team": ("person.3.fill", .teal)
+        default: ("puzzlepiece.extension.fill", .gray)
+        }
+    }
+
+    /// What the team does with an account, for the Connectors page.
+    static func about(_ id: String, readOnly: Bool) -> String {
+        switch id {
+        case "mail": readOnly ? "Reads your mail" : "Reads your mail and drafts replies; sends only after your OK"
+        case "calendar": readOnly ? "Reads your iCloud calendars" : "Reads and plans your days; changes wait for your OK"
+        case "reminders": "Kept in step with Apple Reminders on your phone"
+        case "health": "Sleep, heart, workouts and weight from your iPhone and Watch"
+        default: readOnly ? "Read only" : "Changes wait for your OK"
         }
     }
 }
