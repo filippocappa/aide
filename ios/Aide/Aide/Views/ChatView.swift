@@ -895,7 +895,7 @@ struct MessageBox<Buttons: View>: View {
         .padding(.top, 8)
         .padding(.bottom, 16)
         #else
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16) // in from the edges as far as Muse's
         .padding(.vertical, 8)
         #endif
     }
@@ -1008,11 +1008,9 @@ private extension View {
     @ViewBuilder func messageBoxSurface(_ tint: Color, focused: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         if #available(iOS 26, macOS 26, *) {
-            // Dark glass, as Muse's box (2026-12-09; the agent's colour in it read as a milky grey): the messages
-            // only just show through, a faint light rim, a little lighter while you type.
-            glassEffect(.regular.tint(Color(white: focused ? 0.16 : 0.11).opacity(0.82)).interactive(), in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.14 : 0.09), lineWidth: 0.75).allowsHitTesting(false))
-                .animation(.easeOut(duration: 0.25), value: focused)
+            // The system's own glass, untinted, as Muse's box (2026-12-09: the agent's colour in it read as a milky
+            // grey, and no glow under it).
+            glassEffect(.regular.interactive(), in: shape)
         } else {
             background(Theme.card, in: shape).overlay(shape.stroke(Theme.line, lineWidth: 0.5))
         }

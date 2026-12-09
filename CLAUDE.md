@@ -404,7 +404,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Steps 2 and 3 (2026-12-09): Pebble sits in a round frame (`PebbleFrame`) with a small name tag under it (the step
   while this chat's reply comes); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
   Pebble, Connected, then Activity · Waiting · Coming up · Identity, the first three `ActivitySheet`'s `part`s,
-  Identity the Instructions and Memory cards and what it can reach). The message box is dark glass with a faint rim.
+  Identity the Instructions and Memory cards and what it can reach). The message box is the system's glass, untinted, as Muse's.
   The phone's tabs are Chat · Today ·
   Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
   that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
