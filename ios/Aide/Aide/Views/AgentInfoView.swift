@@ -194,7 +194,7 @@ struct AgentInfoSheet: View {
 }
 
 /// What an agent is told before every chat, to read.
-private struct InstructionsPage: View {
+struct InstructionsPage: View {
     let agent: Agent
 
     var body: some View {
@@ -212,7 +212,7 @@ private struct InstructionsPage: View {
 }
 
 /// A connector: what it reaches, and whether it can only read.
-private struct ConnectorRow: View {
+struct ConnectorRow: View {
     let connector: Agent.Connector
 
     var body: some View {

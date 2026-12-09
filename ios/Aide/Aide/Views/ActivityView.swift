@@ -42,8 +42,24 @@ struct ActivitySheet: View {
     @State private var openDays: Set<Date> = []
     /// False on Today, which shows what's waiting above its own link here.
     var showsWaiting = true
+    /// One part only, with no chips and no page around it: a tab of the agent's sheet (`AgentSheet`). Nil: all of it.
+    var part: Part? = nil
+
+    enum Part { case activity, waiting, upcoming }
 
     var body: some View {
+        if part != nil {
+            list
+                .scrollContentBackground(.hidden)
+                .background(Theme.grouped)
+                .refreshable { await load() }
+                .task(id: agent?.id) { await load() }
+        } else {
+            sheet
+        }
+    }
+
+    private var sheet: some View {
         NavigationStack {
             page
             .scrollContentBackground(.hidden)
@@ -80,20 +96,37 @@ struct ActivitySheet: View {
             }
         }
         #else
+        list
+        #endif
+    }
+
+    /// The phone's page, and a tab of the agent's sheet on either.
+    private var list: some View {
         List {
             if let error {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
             }
-            Section { chips }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            if showsWaiting {
-                WaitingSection(approvals: approvals, agent: agent, reload: { await load() }, open: go)
+            if part == nil {
+                Section { chips }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             }
-            upcomingSection
-            feed
+            if showsWaiting && (part == nil || part == .waiting) {
+                WaitingSection(approvals: approvals, agent: agent, reload: { await load() }, open: go)
+                if part == .waiting, loaded, (approvals?.waiting ?? 0) == 0 {
+                    Section { Text("Nothing waiting for you.").foregroundStyle(.secondary) }
+                        .listRowBackground(Theme.row)
+                }
+            }
+            if part == nil || part == .upcoming {
+                upcomingSection
+                if part == .upcoming, loaded, (approvals?.upcoming ?? []).filter(mine(\.agent)).isEmpty {
+                    Section { Text("Nothing planned.").foregroundStyle(.secondary) }
+                        .listRowBackground(Theme.row)
+                }
+            }
+            if part == nil || part == .activity { feed }
         }
-        #endif
     }
 
     /// The days, the newest open, the earlier ones folded.

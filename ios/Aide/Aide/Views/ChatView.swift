@@ -67,8 +67,8 @@ struct ChatView: View {
         return composerFocused ? "awake" : "calm"
     }
 
-    private static let headerPebble: CGFloat = 58
-    private static let headerHeight: CGFloat = 82
+    private static let headerPebble: CGFloat = 66
+    private static let headerHeight: CGFloat = 90
     private static let voicePebble: CGFloat = 250
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isSending && !chat.isOpening && !chat.isLoadingHistory }
@@ -168,7 +168,7 @@ struct ChatView: View {
                            course: chat.course != nil)
         }
         .sheet(isPresented: $showActivity, onDismiss: afterActivity) {
-            ActivitySheet(agent: nil) { id in openAfterActivity = id; showActivity = false }
+            AgentSheet(agent: chat.agent) { id in openAfterActivity = id; showActivity = false }
         }
         .macWindowCover(isPresented: $showPractice, onDismiss: {
             Task { await chat.loadHistory() } // Professor's note on the result
@@ -264,72 +264,64 @@ struct ChatView: View {
                 .opacity(voice.isActive ? 0 : 1)
                 .allowsHitTesting(false)
             HeaderPebble(mood: mood, size: Self.voicePebble, energy: voice.isListening ? voice.level : 0,
-                         messages: chat.messages.count, agent: chat.agent)
-                // a little bigger while it answers
-                .scaleEffect((voice.isActive ? 1 : Self.headerPebble / Self.voicePebble) * (replying ? 1.3 : 1), anchor: .top)
+                         messages: chat.messages.count, agent: chat.agent, framed: !voice.isActive)
+                .scaleEffect(voice.isActive ? 1 : Self.headerPebble / Self.voicePebble, anchor: .top)
                 // level with the buttons
                 .offset(y: voice.isActive ? 40 : 0)
                 .frame(maxWidth: .infinity)
                 .frame(height: voice.isActive ? Self.voiceHeader : Self.headerHeight, alignment: .top)
                 .opacity(isEmpty && !voice.isActive && !greets ? 0 : 1)
-                // In a voice chat, tapping Pebble while it listens sends what you said without waiting for the pause.
+                // In a voice chat, tapping Pebble while it listens sends what you said without waiting for the pause;
+                // elsewhere it opens who it is and what it did, as Muse's avatar does.
                 .simultaneousGesture(TapGesture().onEnded {
-                    if voice.phase == .waiting || voice.phase == .hearing { voice.sendNow() }
+                    if voice.isActive {
+                        if voice.phase == .waiting || voice.phase == .hearing { voice.sendNow() }
+                    } else if settings.isConfigured, !isEmpty || greets {
+                        showActivity = true
+                    }
                 })
             if !voice.isActive {
                 buttons.transition(.opacity)
                 if !isEmpty || greets {
                     statusPill
-                        .padding(.top, Self.headerPebble - 6) // over Pebble's foot, as Muse's name sits on its face
+                        .padding(.top, Self.headerPebble - 9) // over the frame's foot, as Muse's name sits
                         .transition(.opacity)
                 }
             }
         }
     }
 
-    /// Under Pebble (2026-12-09, after Meta's Muse): who this is and, while anything is going on, what: this chat's
-    /// reply ("Searching the web for …"), another chat's ("Professor is answering · Macro"), or what waits for you. A
-    /// tap opens what's waiting, what's coming up and what the team did (`ActivitySheet`).
+    /// Under Pebble (2026-12-09, after Meta's Muse): a small tag with its name, or what it's doing while this chat's
+    /// reply comes ("Searching the web for …"). A tap opens the agent's sheet (`AgentSheet`), as Pebble does.
+    /// (What waits for you is the Today tab's badge and the sheet's second tab; another chat's work, the sheet's state.)
     private var statusPill: some View {
         Button { showActivity = true } label: {
-            VStack(spacing: 0) {
-                Text(chat.agent.name)
-                    .font(.caption.weight(.semibold))
-                if let status {
-                    Text(status)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 240)
-                        .contentTransition(.opacity)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .glass(in: Capsule())
-            .animation(.easeInOut(duration: 0.25), value: status)
+            Text(tag)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(status == nil ? .primary : .secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .glass(in: Capsule())
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: status)
         }
         .buttonStyle(.plain)
         .disabled(!settings.isConfigured)
         .accessibilityLabel([chat.agent.name, status].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("Shows what's waiting, what's coming up and what the team did")
+        .accessibilityHint("Shows what \(chat.agent.name) did, what's waiting and who it is")
+    }
+
+    /// The tag's words, as wide as they are: a long step is cut here (a frame with a most width stretched short ones).
+    private var tag: String {
+        guard let status else { return chat.agent.name }
+        return status.count > 32 ? String(status.prefix(31)) + "…" : status
     }
 
     private var status: String? {
+        guard replying else { return nil }
         let here = chat.conversationID ?? "main"
-        if replying {
-            return chat.liveStep ?? chat.working[here]?.status ?? "Thinking…"
-        }
-        if let (id, work) = chat.working.first(where: { $0.key != here }).map({ ($0.key, $0.value) }) {
-            let name = chat.agent(work.agent).name
-            let title = chat.conversations.first { $0.id == id }?.title
-            return title.map { "\(name) is answering · \($0)" } ?? "\(name) is answering"
-        }
-        // (On the greeting its own chip says so.)
-        if !(isEmpty && greets), let waiting = home?.waiting.wrappedValue, waiting > 0 {
-            return waiting == 1 ? "1 thing waiting for you" : "\(waiting) things waiting for you"
-        }
-        return nil
+        return chat.liveStep ?? chat.working[here]?.status ?? "Thinking…"
     }
 
     /// A line tapped in the sheet: its chat ("team" is the team chat, "main" the old shared one, shown as Aide's).
@@ -1016,9 +1008,10 @@ private extension View {
     @ViewBuilder func messageBoxSurface(_ tint: Color, focused: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         if #available(iOS 26, macOS 26, *) {
-            // Glass with a hint of the agent's colour, a little more while you type, and its glow underneath.
-            glassEffect(.regular.tint(tint.opacity(focused ? 0.26 : 0.18)).interactive(), in: shape)
-                .shadow(color: tint.opacity(focused ? 0.18 : 0.09), radius: focused ? 14 : 10, y: 4)
+            // Dark glass, as Muse's box (2026-12-09; the agent's colour in it read as a milky grey): the messages
+            // only just show through, a faint light rim, a little lighter while you type.
+            glassEffect(.regular.tint(Color(white: focused ? 0.16 : 0.11).opacity(0.82)).interactive(), in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.14 : 0.09), lineWidth: 0.75).allowsHitTesting(false))
                 .animation(.easeOut(duration: 0.25), value: focused)
         } else {
             background(Theme.card, in: shape).overlay(shape.stroke(Theme.line, lineWidth: 0.5))
@@ -1805,11 +1798,13 @@ private struct HeaderPebble: View {
     let energy: CGFloat
     let messages: Int
     let agent: Agent
+    /// In its round frame, as Muse's avatar; not in a voice chat, where it's big.
+    var framed = true
     @State private var tapCount = 0
 
     var body: some View {
-        LivePebble(mood: mood, size: size, energy: energy, bounceTrigger: tapCount + messages, figure: agent.figure)
-            .foregroundStyle(agent.tint)
+        PebbleFrame(agent: agent, mood: mood, size: size, framed: framed, energy: energy,
+                    bounceTrigger: tapCount + messages)
             .animation(.easeInOut(duration: 0.3), value: agent.id)
             .background(TouchTracker(tapCount: $tapCount))
     }

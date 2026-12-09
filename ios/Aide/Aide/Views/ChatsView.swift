@@ -40,50 +40,16 @@ struct ChatsView: View {
     }
 
     /// How many of the latest chats the menu lists; the rest are in each agent's Past chats.
-    private static let recent = 8
+    private static let recent = 12
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let drawer {
-                        items(drawer).padding(.top, 8)
-                        heading("Team")
-                    } else {
-                        TopBlock("Chats") {
-                            EmptyView()
-                        } trailing: {
-                            EmptyView()
-                        }
-                    }
-                    VStack(spacing: 0) {
-                        TeamRow(agents: chat.agents, latest: chat.team.last,
-                                name: { $0 == "user" ? "You" : chat.agent($0).name }, open: openTeam)
-                        if chat.agentsLoaded {
-                            ForEach(chat.agents) { agent in
-                                RowDivider(leading: 72)
-                                row(agent)
-                            }
-                        } else {
-                            ForEach(0..<4, id: \.self) { _ in RowDivider(leading: 72); AgentRowPlaceholder() }
-                        }
-                    }
-                    .card(padding: 0)
-                    if !latest.isEmpty {
-                        heading(drawer == nil ? "Recent" : "Side chats")
-                        VStack(spacing: 0) {
-                            ForEach(Array(latest.enumerated()), id: \.element.id) { index, conversation in
-                                if index > 0 { RowDivider(leading: 50) }
-                                RecentRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
-                                    Task { await chat.open(conversation) }
-                                }
-                            }
-                        }
-                        .card(padding: 0)
-                    }
+                if let drawer {
+                    sidebar(drawer)
+                } else {
+                    sheetPage
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
             }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) { if let drawer { bottomBar(drawer) } }
@@ -108,6 +74,85 @@ struct ChatsView: View {
             }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    /// The Mac's menu sheet: the team's group chat, each agent with its latest chat, then the latest chats.
+    private var sheetPage: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TopBlock("Chats") {
+                EmptyView()
+            } trailing: {
+                EmptyView()
+            }
+            VStack(spacing: 0) {
+                TeamRow(agents: chat.agents, latest: chat.team.last,
+                        name: { $0 == "user" ? "You" : chat.agent($0).name }, open: openTeam)
+                if chat.agentsLoaded {
+                    ForEach(chat.agents) { agent in
+                        RowDivider(leading: 72)
+                        row(agent)
+                    }
+                } else {
+                    ForEach(0..<4, id: \.self) { _ in RowDivider(leading: 72); AgentRowPlaceholder() }
+                }
+            }
+            .card(padding: 0)
+            if !latest.isEmpty {
+                heading("Recent")
+                VStack(spacing: 0) {
+                    ForEach(Array(latest.enumerated()), id: \.element.id) { index, conversation in
+                        if index > 0 { RowDivider(leading: 50) }
+                        RecentRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
+                            Task { await chat.open(conversation) }
+                        }
+                    }
+                }
+                .card(padding: 0)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
+    /// The phone's sidebar, laid out as Muse's (2026-12-09): Aide's name, the tabs, then the side chats, plain rows
+    /// under small headings with a hairline between. No team list: Aide is the one you talk to, and the specialists'
+    /// chats are side chats like any other (each with its Pebble).
+    private func sidebar(_ drawer: Drawer) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(chat.orchestrator.name)
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 22)
+            section("Tabs")
+            items(drawer)
+            Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
+            section("Side chats")
+            if latest.isEmpty {
+                Text(loading ? "Loading…" : "Will appear here if you start one")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+            } else {
+                ForEach(latest) { conversation in
+                    SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
+                        Task { await chat.open(conversation) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 16)
+    }
+
+    /// A sidebar heading in small capitals, as Muse's TABS and SIDE CHATS.
+    private func section(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.caption.weight(.medium))
+            .tracking(0.6)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
     }
 
     private var loading: Bool { settings.isConfigured && !chat.conversationsLoaded }
@@ -140,25 +185,30 @@ struct ChatsView: View {
         }
     }
 
-    /// Settings and search at the sidebar's foot, and a new chat with Aide, as Muse has them.
+    /// Settings, search and a new chat at the sidebar's foot, as Muse has them: a round button, a search field, a
+    /// round button.
     private func bottomBar(_ drawer: Drawer) -> some View {
         HStack(spacing: 10) {
             Button(action: drawer.settings) { DrawerGlyph(name: "gearshape") }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings")
-            Button { pastChats = chat.orchestrator } label: { DrawerGlyph(name: "magnifyingglass") }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Search chats")
-            Spacer()
-            Button { Task { await chat.startChat(with: chat.orchestrator) } } label: {
-                Label("New chat", systemImage: "square.and.pencil")
-                    .font(.body.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .frame(height: 48)
-                    .glass(in: Capsule())
+            Button { pastChats = chat.orchestrator } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Text("Search").foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .font(.body)
+                .padding(.horizontal, 16)
+                .frame(height: 48)
+                .glass(in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(!settings.isConfigured)
+            .accessibilityLabel("Search chats")
+            Button { Task { await chat.startChat(with: chat.orchestrator) } } label: { DrawerGlyph(name: "square.and.pencil") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New chat")
+                .disabled(!settings.isConfigured)
         }
         .padding(.horizontal, 16)
         .padding(.top, 24)
@@ -381,6 +431,34 @@ private struct AgentRowPlaceholder: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .shimmering()
         .accessibilityHidden(true)
+    }
+}
+
+/// A side chat in the sidebar: a plain row, its agent's Pebble, the title and when.
+private struct SideChatRow: View {
+    let conversation: Conversation
+    let agent: Agent
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 14) {
+                PebbleMark(size: 18, figure: agent.figure)
+                    .foregroundStyle(agent.tint)
+                    .frame(width: 26)
+                Text(conversation.title ?? conversation.preview ?? "New chat")
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(conversation.title ?? "New chat"), with \(agent.name)")
     }
 }
 

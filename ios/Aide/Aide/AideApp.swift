@@ -176,8 +176,6 @@ struct ContentView: View {
     @EnvironmentObject private var chat: ChatViewModel
     /// The sidebar (2026-12-09, after Meta's Muse): ☰ on the chat slides the whole app aside for it.
     @State private var drawer = false
-    /// A drag on the app while the sidebar shows: how far back toward closing (≤ 0).
-    @State private var drawerDrag: CGFloat = 0
 
     /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
     /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
@@ -186,48 +184,10 @@ struct ContentView: View {
     enum Tab { case chat, today, goals, study, you }
 
     var body: some View {
-        GeometryReader { geo in
-            let width = min(geo.size.width * 0.84, 360)
-            let shift = drawer ? max(0, width + drawerDrag) : 0
-            ZStack(alignment: .leading) {
-                Theme.background.ignoresSafeArea()
-                ChatsView(openTeam: openTeam, drawer: drawerItems)
-                    .frame(width: width)
-                    .opacity(Double(shift / width))
-                    .offset(x: (shift - width) * 0.2)
-                    .allowsHitTesting(drawer)
-                    .accessibilityHidden(!drawer)
-                tabs
-                    .environment(\.openDrawer, openDrawer)
-                    .mask { RoundedRectangle(cornerRadius: shift > 0 ? 44 : 0, style: .continuous).ignoresSafeArea() }
-                    .overlay {
-                        // The app aside: a tap or a drag to the left brings it back.
-                        Color.black.opacity(0.0001 + 0.12 * Double(shift / width))
-                            .ignoresSafeArea()
-                            .allowsHitTesting(drawer)
-                            .onTapGesture { closeDrawer() }
-                            .gesture(DragGesture(minimumDistance: 8)
-                                .onChanged { drawerDrag = min(0, $0.translation.width) }
-                                .onEnded { value in
-                                    if value.predictedEndTranslation.width < -width / 3 {
-                                        closeDrawer()
-                                    } else {
-                                        withAnimation(.snappy) { drawerDrag = 0 }
-                                    }
-                                })
-                            .accessibilityLabel("Close the sidebar")
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityHidden(!drawer)
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 44, style: .continuous)
-                            .strokeBorder(.white.opacity(0.1 * Double(shift / width)), lineWidth: 1)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: .black.opacity(shift > 0 ? 0.18 : 0), radius: 24)
-                    .offset(x: shift)
-            }
+        SideDrawer(open: drawer, close: closeDrawer) {
+            ChatsView(openTeam: openTeam, drawer: drawerItems)
+        } main: {
+            tabs.environment(\.openDrawer, openDrawer)
         }
         // Something picked in the sidebar opened a chat: the app comes back on it.
         .onChange(of: chat.isChatOpen) { _, open in
@@ -341,14 +301,12 @@ struct ContentView: View {
     }
 
     private func openDrawer() {
-        drawerDrag = 0
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { drawer = true }
     }
 
     private func closeDrawer() {
         withAnimation(.spring(duration: 0.34, bounce: 0.08)) {
             drawer = false
-            drawerDrag = 0
         }
         chat.isChatOpen = true
     }
@@ -387,5 +345,60 @@ enum Outbox {
         let request = BGAppRefreshTaskRequest(identifier: id)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// The sidebar and the app over it (2026-12-09, after Meta's Muse): ☰ slides the whole app aside, a tap or a drag to
+/// the left on it brings it back. The drag lives here, so a finger moving redraws only this, not the tabs or the
+/// sidebar (their views are built once by `ContentView`); it's measured on the screen, not on the app as it moves
+/// (that fed back into itself and stuttered); and the app has no shadow, which is costly to draw while moving.
+private struct SideDrawer<Side: View, Main: View>: View {
+    let open: Bool
+    let close: () -> Void
+    @ViewBuilder let side: Side
+    @ViewBuilder let main: Main
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = min(geo.size.width * 0.84, 360)
+            let shift = open ? max(0, width + drag) : 0
+            let shown = Double(shift / width)
+            ZStack(alignment: .leading) {
+                Theme.background.ignoresSafeArea()
+                side
+                    .frame(width: width)
+                    .opacity(shown)
+                    .offset(x: (shift - width) * 0.2)
+                    .allowsHitTesting(open)
+                    .accessibilityHidden(!open)
+                main
+                    .mask { RoundedRectangle(cornerRadius: open ? 44 : 0, style: .continuous).ignoresSafeArea() }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 44, style: .continuous)
+                            .strokeBorder(.white.opacity(0.12 * shown), lineWidth: 1)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                    .offset(x: shift)
+                // Over the app while it's aside: taps and drags close it. Not moved with it, so the drag is steady.
+                if open {
+                    // Laid out at the right edge, not offset: an offset view is hit where it was laid out.
+                    Color.black.opacity(0.0001 + 0.12 * shown)
+                        .frame(width: max(0, geo.size.width - shift))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                        .ignoresSafeArea()
+                        .onTapGesture(perform: close)
+                        .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                            .updating($drag) { value, state, _ in state = min(0, value.translation.width) }
+                            .onEnded { value in
+                                if value.predictedEndTranslation.width < -width / 3 { close() }
+                            })
+                        .accessibilityLabel("Close the sidebar")
+                        .accessibilityAddTraits(.isButton)
+                }
+            }
+            .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
+        }
     }
 }

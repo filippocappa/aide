@@ -397,10 +397,15 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   chat's turns that fall out of the model's window (`_window`, past 20–29) are summarised by the fast model in the
   background before the window moves (`_summarise_ahead`; `summary`, `summary_turns` on conversations), the summary in
   the window's note. ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
-  `drawer`): the tabs, the team, side chats, and Settings, search and New chat at the foot; a tap or drag on the app
-  closes it. On the Mac ☰ is still a sheet (`ChatsView` as the menu).
-  Steps 2 and 3 (2026-12-09): under Pebble a pill with the agent's name and what it's doing (the step, another chat
-  answering, or what waits for you) opens Activity (waiting, coming up, the feed); the phone's tabs are Chat · Today ·
+  `drawer`, laid out as Muse's: Aide's name, TABS, SIDE CHATS (every agent's, no team list), and Settings, a search
+  field and ✎ at the foot); a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
+  measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
+  the menu, with the team).
+  Steps 2 and 3 (2026-12-09): Pebble sits in a round frame (`PebbleFrame`) with a small name tag under it (the step
+  while this chat's reply comes); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
+  Pebble, Connected, then Activity · Waiting · Coming up · Identity, the first three `ActivitySheet`'s `part`s,
+  Identity the Instructions and Memory cards and what it can reach). The message box is dark glass with a faint rim.
+  The phone's tabs are Chat · Today ·
   Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
   that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from

@@ -101,3 +101,37 @@ struct LivePebble: View {
         }
     }
 }
+
+/// Pebble in a round frame (2026-12-09), as Muse's avatar sits in its circle: a dark disc lit a little in the agent's
+/// colour from below, a faint rim, and Pebble moving inside it with its foot cut by the edge. `framed` false lets the
+/// frame go (a voice chat's big Pebble); the change fades and scales instead of jumping.
+struct PebbleFrame: View {
+    let agent: Agent
+    var mood: String
+    var size: CGFloat
+    var framed = true
+    var energy: CGFloat = 0
+    var bounceTrigger = 0
+
+    var body: some View {
+        LivePebble(mood: mood, size: size * (framed ? 0.8 : 1), energy: energy, bounceTrigger: bounceTrigger,
+                   figure: agent.figure)
+            .foregroundStyle(agent.tint)
+            .offset(y: framed ? size * 0.07 : 0)
+            .frame(width: size, height: size)
+            .background {
+                Circle()
+                    .fill(RadialGradient(colors: [agent.tint.opacity(0.22), Color(white: 0.08)],
+                                         center: .bottom, startRadius: 0, endRadius: size * 0.95))
+                    .opacity(framed ? 1 : 0)
+            }
+            // A circle twice the size takes in the whole square: no cut at all once unframed.
+            .mask { Circle().scale(framed ? 1 : 2) }
+            .overlay {
+                Circle()
+                    .strokeBorder(.white.opacity(framed ? 0.12 : 0), lineWidth: max(1, size / 68))
+                    .allowsHitTesting(false)
+            }
+            .animation(.easeInOut(duration: 0.3), value: framed)
+    }
+}

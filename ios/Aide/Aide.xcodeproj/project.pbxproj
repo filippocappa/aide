@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		007F5D563C8413AC0A0FE70D /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
 		012ACF433600814E41F434CD /* MealControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95CA5950A59DD5065B084678 /* MealControl.swift */; };
+		01CC8705AD6330D3A8ADFE4C /* AgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */; };
 		021318DEB15AFC2013FC0ACE /* MacScreenTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9883DFA94F62FDEC76F14602 /* MacScreenTime.swift */; };
 		024F2D8A495A2AAA4CCB1A65 /* SleepSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8264AE9B1D2C00FDE268AD /* SleepSummary.swift */; };
 		029ECB5468639E54D5ADA3A2 /* MacFonts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18F516CEE4E57ACE6B7713F /* MacFonts.swift */; };
@@ -262,6 +263,7 @@
 		AA3680675B432D6D50CD97E9 /* VoiceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCA4BE14158F7F5103D13AB0 /* VoiceController.swift */; };
 		AA3A37D30E4DCE329F1D78A5 /* RichText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E717ACC950E43DC53B945E /* RichText.swift */; };
 		AAEBF323BEFFB372CAD82193 /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEB482052BA9CB53D3B8410 /* ChatsView.swift */; };
+		AB47C78813A7D9D6A36C00BD /* AgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */; };
 		AE0859B5C95E576736CFC536 /* UsageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0907972D2ED227BDE1E5A9 /* UsageMath.swift */; };
 		AE18902BD0E8216C3EAD480D /* MacUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B681840D8379B92E739C78A /* MacUsage.swift */; };
 		AE4481965DD74DA5C291F29E /* LockMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1292B0F4A4E45229FB6C10E0 /* LockMonitor.swift */; };
@@ -632,6 +634,7 @@
 		ADE4DEA766E09C8CD558DC9B /* WidgetSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSupport.swift; sourceTree = "<group>"; };
 		ADFBADD392732DE9CADE7601 /* Dictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
 		AE34FAE9A713F5C8D1AE1DA5 /* TransitAlertsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitAlertsView.swift; sourceTree = "<group>"; };
+		AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSheet.swift; sourceTree = "<group>"; };
 		B080CFFD5248A57D95546299 /* TodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidget.swift; sourceTree = "<group>"; };
 		B21264FA61ED8665DC82B517 /* ShieldConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldConfig.swift; sourceTree = "<group>"; };
 		B2712472C5856CDCD16C4FAB /* LineBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineBadge.swift; sourceTree = "<group>"; };
@@ -741,6 +744,7 @@
 			children = (
 				81B15B4A9C146D208E461D58 /* ActivityView.swift */,
 				105404D7A7140F4B8B3BBAF8 /* AgentInfoView.swift */,
+				AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */,
 				5166C602CE23BCA8B2755EBA /* AppEnvironment.swift */,
 				467B6FCEEB1CB9F7935A70F4 /* AskViews.swift */,
 				FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */,
@@ -1677,6 +1681,7 @@
 				0CD0E22F88733316E0A2FC75 /* APIClient.swift in Sources */,
 				E38AF09600F9A9D466F5A20D /* ActivityView.swift in Sources */,
 				F149A3F3DB1C3F471EACE643 /* AgentInfoView.swift in Sources */,
+				AB47C78813A7D9D6A36C00BD /* AgentSheet.swift in Sources */,
 				20C61E5CE021F79C266224C3 /* AideMacApp.swift in Sources */,
 				FB1CD644516DF31D443DDF99 /* AppEnvironment.swift in Sources */,
 				D00FE2AE1795496FD3D24903 /* AppSettings.swift in Sources */,
@@ -1823,6 +1828,7 @@
 				22723056AB8C45B0D23646D9 /* APIClient.swift in Sources */,
 				1275B54C0A7633E05DEE0CE9 /* ActivityView.swift in Sources */,
 				0A464A123A92E74B5F7E6ACB /* AgentInfoView.swift in Sources */,
+				01CC8705AD6330D3A8ADFE4C /* AgentSheet.swift in Sources */,
 				A839EDCD73AEB1F1DBD6E437 /* AideApp.swift in Sources */,
 				0AC8B5D8AC5743C33B9BCBC3 /* AppEnvironment.swift in Sources */,
 				77F46E3BE8C9B9AF42649FB9 /* AppSettings.swift in Sources */,
