@@ -197,7 +197,7 @@ struct ContentView: View {
 
     var body: some View {
         SideDrawer(open: drawer, close: closeDrawer) {
-            ChatsView(openTeam: openTeam, drawer: drawerItems)
+            ChatsView(drawer: drawerItems)
         } main: {
             tabs.environment(\.openDrawer, openDrawer)
         }
@@ -350,13 +350,6 @@ struct ContentView: View {
             drawer = false
         }
         chat.isChatOpen = true
-    }
-
-    /// The team's group chat, from the sidebar: on the Chat tab, pushed over the chat.
-    private func openTeam() {
-        tab = .chat
-        closeDrawer()
-        env.showTeam = true
     }
 
     private func show(_ part: YouPart) {

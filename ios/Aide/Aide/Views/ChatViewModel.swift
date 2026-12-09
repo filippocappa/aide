@@ -73,8 +73,11 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var conversationID: String? {
         didSet { UserDefaults.standard.set(conversationID, forKey: Self.conversationKey) }
     }
-    /// Aide first, then the specialists, in the server's order. Just Aide until the server says otherwise.
+    /// Just Aide (2026-12-09): the specialists are skills inside it on the server, never shown, so any agent id the
+    /// server sends (a reply's, an objective's, a memory's) shows as Aide through `agent(_:)`.
     @Published private(set) var agents: [Agent] = [.aide]
+    /// Every agent the server has, Aide first: only for what Aide can reach (Connectors), the union of theirs.
+    @Published private(set) var everyone: [Agent] = [.aide]
     /// The first answers are in (or failed): until then the chat list shows placeholders.
     @Published private(set) var agentsLoaded = false
     @Published private(set) var conversationsLoaded = false
@@ -113,8 +116,6 @@ final class ChatViewModel: ObservableObject {
     private var inFlight: Set<UUID> = []
     private var flushing = false
     private var reconnect: Task<Void, Never>?
-    /// Team chat messages waiting for the answers on their way.
-    @Published private(set) var teamQueue: [String] = []
     /// Chats with a reply on its way, by conversation id, also after you've left them: the agent's card says so.
     @Published private(set) var working: [String: Working] = [:]
     /// Think harder is on in the open chat (`/v1/history`'s `smart`).
@@ -149,11 +150,6 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var liveStepKind: String?
     /// The page Aide is browsing, as it shows now (a `page` event), until the reply starts.
     @Published private(set) var livePage: Data?
-    /// The agents' group chat, oldest first (docs/API.md, "Team talk").
-    @Published private(set) var team: [TeamMessage] = []
-    /// The agent writing in the Team chat right now.
-    @Published private(set) var teamWorking: String?
-    @Published private(set) var isPostingTeam = false
     @Published private(set) var routines: [Routine] = []
     /// The course notebook being written, when this is the course's chat: the progress bar (docs/API.md, "Notebook").
     @Published private(set) var writing: NotebookProgress?
@@ -206,7 +202,9 @@ final class ChatViewModel: ObservableObject {
         // Offline: the ones last seen. An older server: Aide alone.
         guard let list = (try? await api.agents()) ?? api.cached("agents", as: AgentList.self)?.0.agents,
               !list.isEmpty else { return }
-        agents = list
+        everyone = list
+        let aide = list.filter(\.orchestrator)
+        agents = aide.isEmpty ? [.aide] : aide
     }
 
     // MARK: Conversations
@@ -280,7 +278,8 @@ final class ChatViewModel: ObservableObject {
     }
 
     private func allChats(with agent: Agent) -> [Conversation] {
-        conversations.filter { self.agent($0.agent).id == agent.id && $0.routine == nil && ($0.id != "main" || $0.preview != nil) }
+        // By the chat's own agent: a specialist's old chats (and course chats) aren't Aide's side chats.
+        conversations.filter { ($0.agent ?? orchestrator.id) == agent.id && $0.routine == nil && ($0.id != "main" || $0.preview != nil) }
     }
 
     /// Pins a chat (out of the Archive) or unpins it: shown at once, put back when the server says no.
@@ -405,11 +404,6 @@ final class ChatViewModel: ObservableObject {
                  writtenAt: writtenAt)
     }
 
-    func unqueueTeam(at index: Int) {
-        guard teamQueue.indices.contains(index) else { return }
-        teamQueue.remove(at: index)
-    }
-
     /// Sends this chat's next waiting message once nothing is on its way.
     private func sendNextQueued() {
         guard !isSending, !isOpening, !isOffline,
@@ -443,7 +437,7 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    /// The server answered. Back from offline: the list, the Team chat and the open chat load again, and what waited
+    /// The server answered. Back from offline: the list and the open chat load again, and what waited
     /// goes out (`loadConversations` sends it).
     private func cameOnline() {
         lastLoaded = .now
@@ -454,7 +448,6 @@ final class ChatViewModel: ObservableObject {
         reconnect = nil
         Task {
             await loadConversations()
-            await loadTeam()
             if isChatOpen { await loadHistory() }
         }
     }
@@ -619,68 +612,10 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    /// An older server has no team chat: it stays empty. Offline, it's what was kept.
-    func loadTeam() async {
-        do {
-            team = try await api.team()
-            cameOnline()
-        } catch APIError.transport {
-            if team.isEmpty { team = api.cached("team", as: TeamList.self)?.0.messages ?? [] }
-            wentOffline()
-        } catch {
-            team = []
-        }
-    }
-
-    /// Writes in the Team chat. Your message shows at once; the answers come in one by one, with whoever is
-    /// writing shown as thinking. A failure shows as a note from Aide, like in a chat.
-    func postTeam(_ raw: String) async {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        guard !isPostingTeam else { teamQueue.append(text); return }
-        team.append(TeamMessage(from: "user", to: "team", text: text, ts: Wire.local(Date())))
-        isPostingTeam = true
-        defer {
-            isPostingTeam = false
-            teamWorking = nil
-            if !teamQueue.isEmpty {
-                let next = teamQueue.removeFirst()
-                Task { await postTeam(next) }
-            }
-        }
-        live?.agentStarted(conversation: "team", agent: mentioned(in: text) ?? orchestrator)
-        do {
-            let reply = try await api.postTeam(text) { [weak self] event in
-                guard let self else { return }
-                switch event {
-                case .working(let agent):
-                    teamWorking = agent
-                    live?.agentUpdate(conversation: "team", status: "writing", detail: "\(self.agent(agent).name) is writing")
-                case .team(let message) where message.from != "user": team.append(message)
-                default: break
-                }
-            }
-            live?.agentFinished(conversation: "team", reply: reply.messages.last.map { "\(agent($0.from).name): \($0.text)" } ?? "")
-            pending = reply.pending
-            await loadTeam()
-            await onServerChange?()
-        } catch {
-            live?.agentFinished(conversation: "team", reply: error.localizedDescription, failed: true)
-            team.append(TeamMessage(from: orchestrator.id, to: "team", text: error.localizedDescription))
-        }
-    }
-
-    /// The first agent @mentioned, who answers first in the Team chat.
-    private func mentioned(in text: String) -> Agent? {
-        let words = text.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "@" })
-        return words.lazy.compactMap { word in
-            word.hasPrefix("@") ? self.agents.first { $0.id == word.dropFirst() || $0.name.lowercased() == word.dropFirst() } : nil
-        }.first
-    }
-
     // MARK: Routines
 
-    func routines(of agent: Agent) -> [Routine] { routines.filter { $0.agent == agent.id } }
+    /// Aide's are every routine (a specialist's too: they're Aide's to the user).
+    func routines(of agent: Agent) -> [Routine] { agent.orchestrator ? routines : routines.filter { $0.agent == agent.id } }
 
     /// An older server has no routines: the list stays empty.
     func loadRoutines() async {

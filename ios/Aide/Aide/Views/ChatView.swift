@@ -327,12 +327,11 @@ struct ChatView: View {
         return chat.liveStep ?? chat.working[here]?.status ?? "Thinking…"
     }
 
-    /// A line tapped in the sheet: its chat ("team" is the team chat, "main" the old shared one, shown as Aide's).
+    /// A line tapped in the sheet: its chat ("main" the old shared one, shown as Aide's).
     private func afterActivity() {
         guard let id = openAfterActivity else { return }
         openAfterActivity = nil
         switch id {
-        case "team": env.showTeam = true
         case "main": Task { await chat.talk(to: chat.orchestrator) }
         default: Task { await chat.open(id: id) }
         }
@@ -375,21 +374,12 @@ struct ChatView: View {
                             if stamped.contains(message.id), let at = message.at {
                                 TimeStamp(date: at)
                             }
-                            if let by = message.by {
-                                ByRow(agent: chat.agent(by), routine: message.routine?.title)
-                            } else if let routine = message.routine {
+                            // A specialist's post, reply or asks show as Aide's own (2026-12-09): no name over it.
+                            if let routine = message.routine {
                                 Label(routine.title, systemImage: "alarm")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 2)
-                            }
-                            if let routed = message.routed {
-                                RoutedRow(agent: chat.agent(routed.agent))
-                            }
-                            if !message.team.isEmpty {
-                                TeamThread(messages: message.team)
-                            } else if message.routed == nil, !message.consulted.isEmpty {
-                                ConsultedRow(agents: message.consulted.map { chat.agent($0) })
                             }
                             if let call = message.call {
                                 CallRow(call: call, agent: chat.agent(call.agent))
@@ -403,9 +393,6 @@ struct ChatView: View {
                     }
                     if greetsToday { greeting.padding(.top, 20).transition(.opacity) }
                     if chat.isOpening { ThinkingRow(label: "Getting your digest…") }
-                    if chat.isSending, !chat.liveTeam.isEmpty {
-                        TeamThread(messages: chat.liveTeam, live: true).transition(.opacity)
-                    }
                     let draft = chat.liveReply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if chat.isSending, !draft.isEmpty {
                         HStack(spacing: 0) {
@@ -1592,120 +1579,6 @@ private struct QueuedRow: View {
         .accessibilityLabel("\(label.0): \(waiting.text)")
         .accessibilityAction(named: "Edit", edit)
         .accessibilityAction(named: "Don't send", remove)
-    }
-}
-
-/// Above a reply to Aide that a specialist answered straight away (the router's pick, #59).
-struct RoutedRow: View {
-    let agent: Agent
-
-    var body: some View {
-        HStack(spacing: 6) {
-            AgentMark(agent: agent, size: 22)
-            Text("\(agent.name) answered")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 2)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Above a message a specialist wrote on its own in Aide's home chat: its Pebble and name, and the routine's title
-/// when a routine wrote it ("Coach · Recovery check").
-struct ByRow: View {
-    let agent: Agent
-    var routine: String?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            AgentMark(agent: agent, size: 22)
-            Text([agent.name, routine].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 2)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Above a reply: the specialists Aide asked for it, as small Pebbles in their colours.
-struct ConsultedRow: View {
-    let agents: [Agent]
-
-    var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: -6) {
-                ForEach(agents) { AgentMark(agent: $0, size: 22) }
-            }
-            Text("Asked " + agents.map(\.name).formatted(.list(type: .and)))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 2)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// What Aide and the agents it asked said to each other, as a little group chat above Aide's reply. While Aide is
-/// still working it fills in live, with the asked agent thinking until its answer comes. Tap to read it all.
-struct TeamThread: View {
-    @EnvironmentObject private var chat: ChatViewModel
-    let messages: [TeamMessage]
-    var live = false
-    @State private var expanded = false
-
-    /// The agent Aide asked last, still working on its answer.
-    private var working: Agent? {
-        guard live, let last = messages.last, last.from == chat.orchestrator.id else { return nil }
-        return chat.agent(last.to)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Team", systemImage: "person.3.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
-                row(message).transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if let working {
-                HStack(spacing: 10) {
-                    LivePebble(mood: "thinking", size: 26, figure: working.figure)
-                        .foregroundStyle(working.tint)
-                        .allowsHitTesting(false)
-                    Text("\(working.name) is thinking…").font(.footnote).foregroundStyle(.secondary)
-                }
-                .transition(.opacity)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: messages.count)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(expanded ? "Shows less" : "Shows all of it")
-    }
-
-    private func row(_ message: TeamMessage) -> some View {
-        let from = chat.agent(message.from), to = chat.agent(message.to)
-        return HStack(alignment: .top, spacing: 10) {
-            AgentMark(agent: from, size: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(from.name)
-                    Image(systemName: "arrow.right").imageScale(.small).foregroundStyle(.tertiary)
-                    Text(to.name).foregroundStyle(.secondary)
-                }
-                .font(.caption.weight(.semibold))
-                Text(message.text.markdown)
-                    .font(.callout)
-                    .lineLimit(expanded ? nil : 4)
-            }
-        }
     }
 }
 

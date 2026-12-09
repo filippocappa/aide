@@ -47,7 +47,8 @@ enum WidgetCache {
 
     /// The agents, for names and colours; Aide alone before the first answer.
     static func agents() async -> [Agent] {
-        let list = await load(AgentList.self, "/v1/agents")?.value.agents ?? []
+        // Aide alone (2026-12-09): any other agent's id shows as Aide through `agent(_:)`.
+        let list = (await load(AgentList.self, "/v1/agents")?.value.agents ?? []).filter(\.orchestrator)
         return list.isEmpty ? [.aide] : list
     }
 }

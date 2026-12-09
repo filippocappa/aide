@@ -25,8 +25,6 @@ struct ChatsView: View {
     @State private var doomed: Conversation?
     /// The Connectors page, from the sidebar's More.
     @State private var connectors = false
-    /// The team's group chat, which `HomeView` pushes once the menu is gone.
-    let openTeam: () -> Void
     /// On the phone (2026-12-09, after Meta's Muse) this is a sidebar the whole app slides aside for, not a sheet: the
     /// tabs on top, Settings, search and a new chat at the bottom. Nil: the sheet (the Mac).
     var drawer: Drawer? = nil
@@ -86,7 +84,7 @@ struct ChatsView: View {
         .presentationDragIndicator(.visible)
     }
 
-    /// The Mac's menu sheet: the team's group chat, each agent with its latest chat, then the latest chats.
+    /// The Mac's menu sheet: Aide with its latest chat, then the latest chats.
     private var sheetPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             TopBlock("Chats") {
@@ -95,16 +93,7 @@ struct ChatsView: View {
                 EmptyView()
             }
             VStack(spacing: 0) {
-                TeamRow(agents: chat.agents, latest: chat.team.last,
-                        name: { $0 == "user" ? "You" : chat.agent($0).name }, open: openTeam)
-                if chat.agentsLoaded {
-                    ForEach(chat.agents) { agent in
-                        RowDivider(leading: 72)
-                        row(agent)
-                    }
-                } else {
-                    ForEach(0..<4, id: \.self) { _ in RowDivider(leading: 72); AgentRowPlaceholder() }
-                }
+                if chat.agentsLoaded { row(chat.orchestrator) } else { AgentRowPlaceholder() }
             }
             .card(padding: 0)
             if !latest.isEmpty {
@@ -346,28 +335,25 @@ struct ChatsView: View {
 
     private func load() async {
         async let agents: Void = chat.loadAgents()
-        async let team: Void = chat.loadTeam()
         async let routines: Void = chat.loadRoutines()
         await chat.loadConversations()
         await agents
-        await team
         await routines
     }
 
-    /// A line tapped in the Activity sheet: its chat. "team" is the team chat, "main" the old shared chat, which the
+    /// A line tapped in the Activity sheet: its chat. "main" the old shared chat, which the
     /// app shows as Aide's latest.
     private func afterActivity() {
         guard let id = openAfterActivity else { return }
         openAfterActivity = nil
         switch id {
-        case "team": openTeam()
         case "main": Task { await chat.talk(to: chat.orchestrator) }
         default: Task { await chat.open(id: id) }
         }
     }
 
     #if DEBUG
-    /// Simulator screenshots: `-previewOpen team` opens the Team chat, `-previewOpen coach` Coach's latest chat,
+    /// Simulator screenshots: `-previewOpen coach` Coach's latest chat,
     /// `-previewOpen digest` the latest briefing, `-previewOpen routines:coach` Coach's routines, `-previewOpen past:coach` its past chats, `-previewOpen new:coach` a blank one (nothing is sent until you write), `-previewOpen files:f_1,f_2` a Moodle
     /// notification's files.
     private func openForPreview() async {
@@ -378,7 +364,6 @@ struct ChatsView: View {
             return
         }
         guard settings.isPreview, let target = UserDefaults.standard.string(forKey: "previewOpen") else { return }
-        if target == "team" { openTeam(); return }
         if target == "digest" { await digest.loadLatest(); digest.showLatest(); return }
         if target.hasPrefix("errand:"), let id = Int(target.dropFirst(7)) { env.browser = .errand(id, title: "Errand"); return }
         if target.hasPrefix("chat:") { await chat.open(id: String(target.dropFirst(5))); return }
@@ -615,7 +600,7 @@ struct ConnectorsPage: View {
 
     private var reaches: [Reach] {
         var found: [Reach] = []
-        for agent in chat.agents {
+        for agent in chat.everyone {
             for c in agent.connectors {
                 if let i = found.firstIndex(where: { $0.id == c.id }) {
                     found[i].readOnly = found[i].readOnly && c.readOnly
@@ -809,47 +794,6 @@ private struct RecentRow: View {
         .buttonStyle(RowPress())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(conversation.title ?? "New chat"), with \(agent.name)")
-    }
-}
-
-/// The way into the team's group chat, the first row: everyone stacked, with the latest message.
-private struct TeamRow: View {
-    let agents: [Agent]
-    let latest: TeamMessage?
-    let name: (String) -> String
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(alignment: .top, spacing: 12) {
-                HStack(spacing: -14) {
-                    ForEach(agents) { agent in
-                        PebbleMark(size: 22, figure: agent.figure).foregroundStyle(agent.tint)
-                    }
-                }
-                .frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Team chat").font(.headline).foregroundStyle(.primary)
-                        Spacer(minLength: 4)
-                        if let date = latest?.ts.flatMap(Wire.parse) {
-                            Text(ConversationRow.when(date)).font(.caption).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Text(latest.map { "\(name($0.from)): \($0.text)" } ?? "Talk to all of them at once")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2, reservesSpace: true)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPress())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the team chat")
     }
 }
 

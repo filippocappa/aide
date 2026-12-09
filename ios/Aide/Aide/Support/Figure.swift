@@ -15,14 +15,10 @@ enum Figure: Equatable {
     /// Finance: a gold ingot.
     case ingot
 
+    /// Every agent is Pebble to the user since 2026-12-09 (the specialists are skills inside Aide); the other shapes
+    /// stay for the brand kit.
     init(agent id: String?) {
-        switch id {
-        case "secretary": self = .card
-        case "professor": self = .dome
-        case "coach": self = .ball
-        case "finance": self = .ingot
-        default: self = .pebble
-        }
+        self = .pebble
     }
 
     var body: Path {

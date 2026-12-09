@@ -63,7 +63,6 @@ struct PebbleHeader<Trailing: View>: View {
         openAfter = nil
         push.route = .chats
         switch id {
-        case "team": env.showTeam = true
         case "main": Task { await chat.talk(to: chat.orchestrator) }
         default: Task { await chat.open(id: id) }
         }

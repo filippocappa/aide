@@ -560,14 +560,10 @@ struct MacPeekBoard: View {
         let live = chat.isSending && reply == nil
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                if let reply, !reply.consulted.isEmpty {
-                    ConsultedRow(agents: reply.consulted.map { chat.agent($0) })
-                } else {
-                    AgentMark(agent: answer.agent, size: 22)
-                    Text(answer.agent.orchestrator ? "Aide" : "Asked \(answer.agent.name)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+                AgentMark(agent: chat.orchestrator, size: 22)
+                Text(chat.orchestrator.name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
                 if let done = answer.done {
                     Text("· \(max(1, Int(done.timeIntervalSince(answer.started).rounded()))) s")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -576,7 +572,6 @@ struct MacPeekBoard: View {
                 Text(answer.question).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
             }
             if live {
-                if !chat.liveTeam.isEmpty { TeamThread(messages: chat.liveTeam, live: true) }
                 let draft = chat.liveReply.trimmingCharacters(in: .whitespacesAndNewlines)
                 if draft.isEmpty {
                     HStack(spacing: 8) {

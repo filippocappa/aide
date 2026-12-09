@@ -28,8 +28,6 @@ final class AppEnvironment: ObservableObject {
     @Published var showSettings = false
     /// The files a `moodle` notification was about, listed in a sheet.
     @Published var newFiles: NewFiles?
-    /// The Team chat, from a widget or a Live Activity (`aide://team`); the home screen opens it and clears this.
-    @Published var showTeam = false
     /// Where Today should scroll to; Today clears it.
     @Published var todayFocus: TodayFocus?
     /// The Today page, open over the Team tab.
@@ -217,11 +215,9 @@ final class AppEnvironment: ObservableObject {
             await chat.open(id: id)
         case .moodle(let login, let files):
             if login || files.isEmpty { showMoodle = true } else { newFiles = NewFiles(ids: files) }
-        case .team:
-            showTeam = true
-        case .agent(let id):
-            if chat.conversations.isEmpty { await chat.loadConversations() }
-            await chat.talk(to: chat.agent(id))
+        case .team, .agent:
+            // Only Aide now (2026-12-10): the old Team chat and an agent's chat open Aide's home chat.
+            await chat.openHome()
         case .voice:
             let off = talkOff // live calls off: the widget's Talk opens the box to type
             if off { chat.typeOnOpen = true }

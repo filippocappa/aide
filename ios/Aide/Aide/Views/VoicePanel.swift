@@ -59,9 +59,6 @@ struct VoicePanel: View {
                             }
                         }
                         if let yours { you(yours) }
-                        if !chat.liveTeam.isEmpty { // the team's messages while the turn works
-                            TeamThread(messages: chat.liveTeam, live: true)
-                        }
                         if let draft {
                             HStack {
                                 RichText(text: draft, isError: false)
@@ -100,14 +97,9 @@ struct VoicePanel: View {
         }
     }
 
-    /// A reply, as in the chat: who was asked, the words, its cards.
+    /// A reply, as in the chat: the words, its cards.
     @ViewBuilder
     private func answer(_ message: ChatViewModel.Message) -> some View {
-        if !message.team.isEmpty {
-            TeamThread(messages: message.team)
-        } else if !message.consulted.isEmpty {
-            ConsultedRow(agents: message.consulted.map { chat.agent($0) })
-        }
         HStack {
             RichText(text: message.text, isError: message.isError)
             Spacer(minLength: 32)
