@@ -392,7 +392,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   leaves the agent's memory as it is; no compression yet.
   Home (2026-12-09, after Meta's Muse, step 1 of a simpler app): the Team tab is the chat itself (`HomeView`), Aide's
   unless another was picked; ☰ opens the team and the latest chats (`ChatsView`, now a menu), ✎ a new chat with Aide;
-  the last chat carries on at launch if used in the last 3 hours, else a blank one with Aide on the day's greeting.
+  the chat you last wrote in carries on at launch if that was in the last 3 hours (an agent's post doesn't count), else a blank one with Aide on the day's greeting.
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
@@ -428,7 +428,11 @@ Worth remembering:
 - Family Controls works in development builds; TestFlight needs Apple's approval (a request form).
 - The first install on a phone needs the App Group and the `.widgets` bundle ID on the team (automatic signing adds them).
 - yt-dlp must be kept current (README, "YouTube videos").
-- Debug launch arguments: `-previewMonth 2026-10`, `-previewRoute <aide:// link>`, `-shieldTest 2` (Mac).
+- Debug launch arguments: `-previewMonth 2026-10`, `-previewRoute <aide:// link>`, `-shieldTest 2` (Mac), `-homeMenu YES` (the ☰ menu).
+- Checking on the iPhone (Wi-Fi, paired): Xcode's device-interaction tools take only simulators, so build with
+  `-destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
+  `device process launch --terminate-existing … com.filippocappa.aide -- <launch args>` and `device capture screenshot`.
+  No taps: launch arguments reach the screens.
   Nudges on the Mac (debug): `defaults write <bundle id> nudgeTest -string bedtime` (or `offtask`, with
   `nudgeTestApps` as the Work list; Notes by default), then `defaults delete` it and `nudgesShown`.
 

@@ -32,6 +32,25 @@ final class ChatViewModel: ObservableObject {
 
     private static let conversationKey = "conversationID"
     private static let agentKey = "agentID"
+    private static let wroteKey = "chatWroteAt"
+    private static let wroteChatKey = "chatWroteIn"
+
+    /// How long the chat you last wrote in stays the one the app opens on (the home, 2026-12-09). An agent posting in a
+    /// chat (a routine, Coach's evening line) doesn't count: only what you wrote does.
+    static let carryOn: TimeInterval = 3 * 3600
+
+    private static func wroteRecently(in chat: String?) -> Bool {
+        let defaults = UserDefaults.standard
+        guard let chat, defaults.string(forKey: wroteChatKey) == chat,
+              let at = defaults.object(forKey: wroteKey) as? Date else { return false }
+        return Date().timeIntervalSince(at) < carryOn
+    }
+
+    private func wrote(in chat: String?) {
+        guard let chat else { return }
+        UserDefaults.standard.set(Date(), forKey: Self.wroteKey)
+        UserDefaults.standard.set(chat, forKey: Self.wroteChatKey)
+    }
 
     @Published private(set) var messages: [Message] = []
     @Published private(set) var pending: [PendingAction] = []
@@ -145,8 +164,15 @@ final class ChatViewModel: ObservableObject {
     init(api: APIClient, cache: ChatCache? = nil) {
         self.api = api
         self.cache = cache ?? .shared
-        conversationID = UserDefaults.standard.string(forKey: Self.conversationKey)
-        agentID = UserDefaults.standard.string(forKey: Self.agentKey) ?? Agent.aide.id
+        // The app opens on the chat you last wrote in if that was in the last three hours, else on a blank chat with Aide.
+        let last = UserDefaults.standard.string(forKey: Self.conversationKey)
+        if Self.wroteRecently(in: last) {
+            conversationID = last
+            agentID = UserDefaults.standard.string(forKey: Self.agentKey) ?? Agent.aide.id
+        } else {
+            conversationID = nil
+            agentID = Agent.aide.id
+        }
         queue = self.cache.loadOutbox()
         self.cache.trimPhotos()
     }
@@ -872,6 +898,7 @@ final class ChatViewModel: ObservableObject {
         // A reply is on its way: this one goes after it (#69). Or the server can't be reached: it goes when it's back.
         guard !isSending, !isOpening, !isOffline else {
             queue.append(outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt))
+            wrote(in: conversationID)
             if isOffline { wentOffline() }
             return
         }
@@ -903,6 +930,7 @@ final class ChatViewModel: ObservableObject {
                                                            conversationID: conversationID ?? "main").id)
             }
             let turn = conversationID ?? "main"
+            wrote(in: conversationID)
             // You may leave the chat while the reply is on its way: from then on it only updates the agent's card,
             // and the reply lands in the chat's history (shown when you open it again).
             let here = { [weak self] in (self?.conversationID ?? "main") == turn }

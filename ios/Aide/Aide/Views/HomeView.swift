@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The Team tab, the app's home (2026-12-09, after Meta's Muse: you open the app and you're in the chat, with no list
 /// to choose from first). It's the chat itself: Aide's, or whichever was picked last. ☰ opens the team and the latest
-/// chats (`ChatsView`), ✎ a new chat with Aide. At launch the last chat carries on if it was used in the last
-/// three hours; otherwise a new chat with Aide opens on the day's greeting. The router hands each message in Aide's
+/// chats (`ChatsView`), ✎ a new chat with Aide. At launch the chat you last wrote in carries on if that was in the
+/// last three hours (`ChatViewModel.carryOn`); otherwise a new chat with Aide opens on the day's greeting. The router hands each message in Aide's
 /// chat to the specialist it's for, so there's rarely a reason to open another agent's chat.
 struct HomeView: View {
     @EnvironmentObject private var chat: ChatViewModel
@@ -18,9 +18,6 @@ struct HomeView: View {
     /// Picked with "Open chat" in the team chat; opened once that screen is gone.
     @State private var openAfterTeam: String?
     @State private var started = false
-
-    /// How long the last chat stays the one the app opens on.
-    private static let carryOn: TimeInterval = 3 * 3600
 
     var body: some View {
         NavigationStack {
@@ -65,8 +62,8 @@ struct HomeView: View {
         }
     }
 
-    /// The chat the app opens on: the last one if it's recent, else a new one with Aide. A chat opened meanwhile (a
-    /// notification's tap that launched the app) is left as it is.
+    /// Which chat the app opens on is decided before anything loads (`ChatViewModel.init`: the one you last wrote in,
+    /// if that was in the last three hours, else a blank one with Aide); here the chat is just marked on screen.
     private func start() async {
         guard settings.isConfigured, !started else { return }
         started = true
@@ -74,17 +71,13 @@ struct HomeView: View {
         #if DEBUG
         // Simulator screenshots with `-previewOpen`: the menu runs them (`ChatsView.openForPreview`).
         if settings.isPreview, UserDefaults.standard.string(forKey: "previewOpen") != nil { showMenu = true; return }
+        // On the phone over the cable, `-homeMenu YES` opens the menu (to look at it, with no taps).
+        if UserDefaults.standard.bool(forKey: "homeMenu") { openMenu(); return }
         #endif
-        let before = (chat.conversationID, chat.agentID)
-        async let agents: Void = chat.loadAgents()
-        await chat.loadConversations()
-        await agents
-        guard (chat.conversationID, chat.agentID) == before, chat.messages.isEmpty else { return }
-        if let id = chat.conversationID,
-           let used = chat.conversations.first(where: { $0.id == id })?.updatedAt.flatMap(Wire.parse),
-           Date().timeIntervalSince(used) < Self.carryOn {
-            await chat.open(id: id)
-        } else {
+        // Aide's id on this server, if it isn't the usual one.
+        await chat.loadAgents()
+        if chat.conversationID == nil, chat.messages.isEmpty, chat.agentID == Agent.aide.id,
+           chat.orchestrator.id != Agent.aide.id {
             await chat.newChat(with: chat.orchestrator)
         }
     }
