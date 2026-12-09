@@ -261,8 +261,11 @@ def test_whisper_output_becomes_paragraphs_a_minute_apart():
 
 
 def test_the_study_connector_can_change_notes():
-    assert connectors(list(STUDY)) == [{"id": "study", "name": "Study notes", "read_only": False,
-                                        "tools": list(STUDY)}]
+    # Moodle's and Esse3's tools are connectors of their own (2026-12-09).
+    from aide.agents import ESSE3, MOODLE
+    study, = [c for c in connectors(list(STUDY)) if c["id"] == "study"]
+    assert study == {"id": "study", "name": "Study notes", "read_only": False,
+                     "tools": [t for t in STUDY if t not in (*MOODLE, *ESSE3)]}
 
 
 # -- files ---------------------------------------------------------------------------
