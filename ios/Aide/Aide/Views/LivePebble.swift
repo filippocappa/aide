@@ -216,11 +216,13 @@ struct PebbleFrame: View {
             .overlay(alignment: .topTrailing) {
                 if let badge, framed {
                     Image(systemName: badge)
-                        .font(.system(size: size * 0.15, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: size * 0.16, weight: .bold))
+                        .foregroundStyle(.white)
                         .frame(width: size * 0.34, height: size * 0.34)
-                        .glass(in: Circle())
-                        .symbolEffect(.pulse, options: .repeating)
+                        // Solid, not glass: over the dark frame, glass and a pulse left it hard to see (2026-12-10).
+                        .background(Circle().fill(Color(white: 0.2)))
+                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: max(1, size / 120)))
+                        .shadow(color: .black.opacity(0.5), radius: size * 0.03)
                         .offset(x: size * 0.08, y: -size * 0.02)
                         .id(badge)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))

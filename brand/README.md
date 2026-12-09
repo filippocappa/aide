@@ -54,6 +54,11 @@ Pebble's expression follows what's happening in a chat. SVGs on a Sand tile in `
 
 <p align="center"><img src="promo/faces.png" width="100%" alt="Calm, awake, thinking, happy and sleeping"></p>
 
+At work on a reply (2026-12-10) the app moves the open eyes by what the step is at: searching (a sweep side to side),
+reading (along a line and back, three lines), writing (down and narrowed, a small nod) and doing (a press, a glance to
+the next thing), with the step's symbol on the frame's shoulder (`LivePebble.workLook`, `workBadge`). They're motion,
+so there are no pictures of them here.
+
 ## Colours
 
 <p align="center"><img src="promo/palette.png" width="100%" alt="Slate, Sand, Sage and the agents' colours"></p>
