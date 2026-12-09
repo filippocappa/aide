@@ -13,7 +13,7 @@ ORCHESTRATOR = "aide"
 ROUTINES = ("list_routines", "create_routine", "update_routine", "rewrite_routine", "delete_routine")
 OBJECTIVES = ("list_objectives", "add_objective", "update_objective", "accept_objectives", "plan_objectives")
 # read_file: a PDF sent in any chat (#78) is read again in a later turn.
-COMMON_TOOLS = ("get_current_time", "remember", "forget", "cancel_queued", "open_page", "read_file", *ROUTINES,
+COMMON_TOOLS = ("get_current_time", "remember", "forget", "change_style", "cancel_queued", "open_page", "read_file", *ROUTINES,
                 *OBJECTIVES)
 SETTINGS = ("settings", "change_setting", "run_digest")
 CALENDAR_READ = ("list_calendars", "list_events", "search_events", "free_time")
@@ -812,7 +812,7 @@ _CONNECTORS = (
     ("payments", "Payments", FINANCE, {"log_payment", "recategorize", "set_budget", "set_subscription",
                                                    "card_owed", "delete_payment"}),
     ("purchases", "Purchases", PURCHASES, set()),
-    ("memory", "Memory", ("remember", "forget"), {"remember", "forget"}),
+    ("memory", "Memory", ("remember", "forget", "change_style"), {"remember", "forget", "change_style"}),
     ("routines", "Routines", ROUTINES, {"create_routine", "update_routine", "rewrite_routine", "delete_routine"}),
     ("objectives", "Objectives", OBJECTIVES, {"add_objective", "update_objective", "accept_objectives",
                                               "plan_objectives"}),

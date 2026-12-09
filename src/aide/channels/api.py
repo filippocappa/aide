@@ -450,6 +450,10 @@ class MemoryIn(BaseModel):
     agent: str | None = None  # None: shared
 
 
+class PersonaIn(BaseModel):
+    text: str  # empty: back to the default
+
+
 class Cadence(BaseModel):
     type: str = "daily"
     per_week: int | None = None
@@ -1500,6 +1504,24 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if not db.delete_memory(memory_id):
             raise HTTPException(404, f"no memory {memory_id}")
         return {"ok": True}
+
+    @app.get("/v1/persona", dependencies=[Depends(auth)])
+    async def persona():
+        return agent.persona.json()
+
+    @app.put("/v1/persona", dependencies=[Depends(auth)])
+    async def set_persona(body: PersonaIn):
+        try:
+            agent.persona.set(body.text, "user")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return agent.persona.json()
+
+    @app.post("/v1/persona/undo", dependencies=[Depends(auth)])
+    async def undo_persona():
+        if not agent.persona.undo():
+            raise HTTPException(404, "nothing to undo")
+        return agent.persona.json()
 
     @app.get("/v1/habits", dependencies=[Depends(auth)])
     async def list_habits():

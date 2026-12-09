@@ -24,6 +24,7 @@ import anthropic
 from . import activity
 from .db import utcnow
 from .engine import ask_text
+from .persona import Persona
 from .gmail import Gmail, headers
 from .habits import HabitStore
 from .health import HealthStore, hours
@@ -448,7 +449,9 @@ class DigestService:
             text = await ask_text(
                 self.engine, self.client, self.model,
                 PROMPT.format_map({**dict(zip(("title", "closing"), CLOSING.get(kind, LOOKING_AHEAD))),
-                                   "extra": {"wake": WAKE, "evening": EVENING_EXTRA}.get(kind, "")}),
+                                   "extra": {"wake": WAKE, "evening": EVENING_EXTRA}.get(kind, "")})
+                + "\n\nWrite the greeting in the voice of this personality (its tone and what it calls them; the "
+                  "rules above come first):\n" + Persona(self.conn).text,
                 "\n".join(lines), 2000, small=True)
         except Exception:
             log.warning("digest: the model failed; sending it without its text", exc_info=True)

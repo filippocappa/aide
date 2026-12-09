@@ -29,6 +29,8 @@ from .router import Router
 from .routines import RoutineStore
 from .tools import Tool, ToolRegistry
 from .tools.memory import memory_tools
+from .tools.persona import style_tools
+from .persona import Persona
 from .tools.routines import routine_tools
 from .voicequiz import VoiceQuiz, spoken_reply
 
@@ -174,17 +176,19 @@ class Agent:
         # can ask a teammate too, for what only the other has the tools for (Professor's study sessions go into the
         # calendar through Secretary). (delegate=False gives Aide every tool, as before; the tests use that.)
         cancel = self._cancel_tool()
+        self.persona = Persona(db.conn)  # how Aide talks to the user, after every agent's fixed prompt
+        style = style_tools(self.persona)
         self.registries: dict[str, ToolRegistry] = {}
         for a in AGENTS.values():
             allowed = None if a.orchestrator and not delegate else {*a.tools, *COMMON_TOOLS}
             own = [t for t in tools if allowed is None or t.name in allowed]
             extra = [self._ask_tool(a.id)]
             self.registries[a.id] = ToolRegistry(
-                [*own, *memory_tools(db, a.id, scoped=not a.orchestrator),
+                [*own, *memory_tools(db, a.id, scoped=not a.orchestrator), *style,
                  *routine_tools(self.routines, a.id, any_agent=a.orchestrator),
                  *(agent_tools(a.id, a.orchestrator) if agent_tools else []), cancel, *extra])
         # Every tool, to run whatever any agent queued once the user confirms.
-        self.tools = ToolRegistry([*tools, *memory_tools(db, ORCHESTRATOR, scoped=False),
+        self.tools = ToolRegistry([*tools, *memory_tools(db, ORCHESTRATOR, scoped=False), *style,
                                    *routine_tools(self.routines, ORCHESTRATOR, any_agent=True),
                                    *(agent_tools(ORCHESTRATOR, True) if agent_tools else []), cancel])
         self._channel = ""  # channel of the turn in progress; set under the lock
@@ -1293,7 +1297,9 @@ class Agent:
 
     def _system(self, agent: str = ORCHESTRATOR) -> list[dict]:
         prompt = AIDE_VOICE_PROMPT if self._direct(agent) else AGENTS[agent].prompt
-        system = [{"type": "text", "text": prompt, "cache_control": STABLE}]
+        # The personality in the same cached block: it changes rarely, and a block of its own would take a cache
+        # breakpoint.
+        system = [{"type": "text", "text": f"{prompt}\n\n{self.persona.prompt()}", "cache_control": STABLE}]
         orchestrator = AGENTS[agent].orchestrator
         if memories := self.db.memories(None if orchestrator else agent):
             # Its own cached block: it changes rarely, and the prompt above stays byte-stable.

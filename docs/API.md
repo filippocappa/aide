@@ -808,6 +808,24 @@ existed are shared. An item saved with `"agent": "aide"` is stored as shared (`n
 | `POST /v1/memory` | `{"text": "Vegetarian"}`, or with `"agent": "coach"` | The new item (`agent` omitted or null: shared; unknown agent: `400`) |
 | `DELETE /v1/memory/{id}` | | `{"ok": true}` |
 
+## Personality
+
+How Aide talks to you (since 2026-12-10, after Muse's SOUL.md): one short markdown text with its tone, what it
+calls you and what it does and doesn't do in a reply. It starts from a default; you edit it in the app (the agent
+sheet's Identity tab), and Aide changes it itself when you ask in chat ("call me Fil", "be more formal": its
+`change_style` tool, run at once, not queued, in every area) and says so. Every chat turn and the digests'
+greeting read it, after the fixed rules, which come first.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `GET /v1/persona` | | `{"text": "# How I talk to you\n…", "by": "aide", "updated_at": "2026-12-10T09:12:00+00:00", "default": "# How I talk to you\n…", "can_undo": true}` |
+| `PUT /v1/persona` | `{"text": "…"}` (empty: back to the default) | the same as `GET`. `400` over 4000 characters. |
+| `POST /v1/persona/undo` | | the same as `GET`, the version before the last change. `404` when there's none. |
+
+- `by`: who made the last change, `user` (the app) or `aide` (in chat); `null`, with `updated_at` `null`, while it's
+  the default. Say "Aide changed this" when it's `aide`.
+- `text` is markdown: a `#` heading, an italic line, `- ` bullets with **bold** leads.
+
 ## Digest
 
 A summary the server builds on a schedule: morning (`daily`), evening, weekly or monthly, plus the wake-up
