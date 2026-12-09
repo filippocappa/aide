@@ -92,6 +92,7 @@ targets:
       - Aide/Support/Keychain.swift
       - Aide/Support/Theme.swift
       - Aide/Support/Figure.swift
+      - Aide/Support/PebbleProps.swift
       - ScreenTime/ScreenLock.swift
     info:
       path: AideWidgets/Info.plist
@@ -120,6 +121,7 @@ targets:
       - Aide/Support/Keychain.swift
       - Aide/Support/Theme.swift
       - Aide/Support/Figure.swift
+      - Aide/Support/PebbleProps.swift
       - ScreenTime/ScreenLock.swift
     info:
       path: AideShare/Info.plist
@@ -348,6 +350,7 @@ targets:
       - Aide/Support/Keychain.swift
       - Aide/Support/Theme.swift
       - Aide/Support/Figure.swift
+      - Aide/Support/PebbleProps.swift
       - Aide/Views/LivePebble.swift
       # The browser extension, which the Guard copies where Chrome loads it from (MacExtension.install).
       - path: Extension

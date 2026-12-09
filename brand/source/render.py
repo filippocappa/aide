@@ -108,6 +108,8 @@ def logo_pngs():
     for face in EXPRESSIONS:
         yield (f"png/expressions/{face}.png", 256, 256, 2,
                f'<div style="background:{SAND}">{mark(pebble_d(face), SLATE, 256, scale=1.2)}</div>')
+    for face in pebble.WORKING:
+        yield f"png/working/{face}.png", 256, 256, 2, pebble.working_svg(face).replace("<svg ", '<svg width="256" height="256" ', 1)
     for agent, (name, colour, *_r) in FAMILY.items():
         yield f"png/family/{agent}.png", 256, 256, 2, mark(family_path(agent), colour, 256, shade=True)
     # The app icon, flat (iOS and macOS add the glass): Slate on Sand in light, sage on near-black in dark.

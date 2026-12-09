@@ -58,9 +58,11 @@
 		1CCAA7C64E276A1A286C23BE /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63500D066A75FEEDD7B682E9 /* Keychain.swift */; };
 		1D5892CA68C6C7B2DCF22E87 /* TramIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7C9CF1D510AAD3545C8E8E /* TramIntents.swift */; };
 		1DBEECC5B0EF66AE05F8EE3C /* TransitAlertsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE34FAE9A713F5C8D1AE1DA5 /* TransitAlertsView.swift */; };
+		2043D2A2F6140EFE02C9C64A /* PebbleProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3773AC18005BE46D24F03F3 /* PebbleProps.swift */; };
 		20C61E5CE021F79C266224C3 /* AideMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5EB8695757560B5E023263D /* AideMacApp.swift */; };
 		21E0517025A6773464F6A637 /* ServerStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7946D4FEED715A031B2FC16 /* ServerStatus.swift */; };
 		22723056AB8C45B0D23646D9 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7386B4E42939B32072754CC0 /* APIClient.swift */; };
+		22E75D4A4C6FC3CE7021520E /* PebbleProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3773AC18005BE46D24F03F3 /* PebbleProps.swift */; };
 		23CBF643A29FA97BE6CA689B /* LockBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 938D864748A9931323F00F20 /* LockBook.swift */; };
 		23E40DD753D79D4F35F5BA25 /* PlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 525C202EFF430C8A11DDC8AA /* PlanViews.swift */; };
 		2579E2DB5FA916A8857DA36A /* SiteRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3BEC42530F936EC515F8885 /* SiteRule.swift */; };
@@ -90,6 +92,7 @@
 		32929000119CE3BE2D9FD69A /* TramLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA0AF3C34ADA2A7F1F3492E /* TramLiveActivity.swift */; };
 		32D3037B122B24697D7B5CA6 /* LockBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 938D864748A9931323F00F20 /* LockBook.swift */; };
 		332CC0AC8469889503399340 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
+		335D1FACE41BEC21B96DA8AA /* PebbleProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3773AC18005BE46D24F03F3 /* PebbleProps.swift */; };
 		341C05338838D65A3020EBDC /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D443D985D7B7DABE315411B /* HomeView.swift */; };
 		37C256159F3B5D5EBF6B2A03 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 6E1B259BBCE24A81EE5735B1 /* AppIcon.icon */; };
 		37E7FDC4F3AD9DD0671521BB /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */; };
@@ -221,6 +224,7 @@
 		86BC72CD9352AE2184F5B2B3 /* MacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2632A04AC09C5B2F3DB4C2 /* MacBrowser.swift */; };
 		879BFFF09ECF6F6D4A039B00 /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A4AEC9022A036D36BF776D /* NotesView.swift */; };
 		88216F10B071EDF3FE45BDCF /* SiteRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3BEC42530F936EC515F8885 /* SiteRule.swift */; };
+		884C0431B99D7D342F835641 /* PebbleProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3773AC18005BE46D24F03F3 /* PebbleProps.swift */; };
 		8A76B0055985969D90CC1733 /* Figure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77E5D11C27686D088BF88108 /* Figure.swift */; };
 		8B4A1003235F6492C7AD31A2 /* Figure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77E5D11C27686D088BF88108 /* Figure.swift */; };
 		8C12BEC5BA7C518E79179CEE /* LockAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A27717CCBE7DCD67AFE9CE /* LockAction.swift */; };
@@ -239,6 +243,7 @@
 		9391CA921BA0BA9BC5E1E6BA /* StudyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24233F28207417C05A177C18 /* StudyView.swift */; };
 		93C91AA0FC22D5E3A9EDF839 /* BodyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD7E67230FC828BB66C66EC /* BodyViews.swift */; };
 		9458E33FE7340C8EDED1D46F /* LineBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2712472C5856CDCD16C4FAB /* LineBadge.swift */; };
+		947C05D33B6F5347969649FF /* PebbleProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3773AC18005BE46D24F03F3 /* PebbleProps.swift */; };
 		9524750C01A1EFBCCCCB1BB2 /* ExtensionFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0928182D21C8097D7F33B00 /* ExtensionFiles.swift */; };
 		9639A748EFB51BC856C3E26E /* UsageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0907972D2ED227BDE1E5A9 /* UsageMath.swift */; };
 		966838D20529F6FCCB1F74CE /* iOSCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A9F5F8A8D6464DACCB6EB02 /* iOSCompat.swift */; };
@@ -632,6 +637,7 @@
 		9F8EEE348C3BB16776A000F3 /* AppGroup.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AppGroup.entitlements; sourceTree = "<group>"; };
 		9FFC7D2BBFEF73430F661C02 /* AideShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AideShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A30691E2ED29BB030AC1CC08 /* UsageReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageReport.swift; sourceTree = "<group>"; };
+		A3773AC18005BE46D24F03F3 /* PebbleProps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PebbleProps.swift; sourceTree = "<group>"; };
 		A9B460E43DC41726DAA0D2B8 /* HeartSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartSummary.swift; sourceTree = "<group>"; };
 		AB1BD6CD4D4C474584D9A8A2 /* ReleaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseViews.swift; sourceTree = "<group>"; };
 		ACCD638FA0D9F230CF15238B /* LockShield.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LockShield.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -893,6 +899,7 @@
 				BDD7CC531B6DFD14673ABD6C /* LocationService.swift */,
 				B99A286A9FB7D7162D31C93A /* OfflineRounds.swift */,
 				11CFF731DF48A1AB94AD7194 /* PaymentIntent.swift */,
+				A3773AC18005BE46D24F03F3 /* PebbleProps.swift */,
 				87678035748931339F27CC91 /* Photos.swift */,
 				36387E8AE9A51ED3851F3281 /* PushService.swift */,
 				BFB93C74FEC5DEE8099EE743 /* ScreenTimeExtras.swift */,
@@ -1573,6 +1580,7 @@
 				70842C47D9897E63260FF2EB /* MacUsage.swift in Sources */,
 				2E2D4D65EDD74ECBA2461C1F /* MacWayOut.swift in Sources */,
 				3E45F7185648EB7476FC3F4D /* Models.swift in Sources */,
+				884C0431B99D7D342F835641 /* PebbleProps.swift in Sources */,
 				26DDBA1AD64BDF6CE09AA253 /* ScreenLock.swift in Sources */,
 				47FDA6F374F75CD3171D36BB /* SiteRule.swift in Sources */,
 				332CC0AC8469889503399340 /* Theme.swift in Sources */,
@@ -1627,6 +1635,7 @@
 				8A76B0055985969D90CC1733 /* Figure.swift in Sources */,
 				A6494043BE2E86935829D09F /* Keychain.swift in Sources */,
 				A891853AB48F96C89D780237 /* Models.swift in Sources */,
+				2043D2A2F6140EFE02C9C64A /* PebbleProps.swift in Sources */,
 				F05817427F823787D3F94ABF /* ScreenLock.swift in Sources */,
 				8DEDC99EDEE76B8C3E97CBB8 /* ShareView.swift in Sources */,
 				B8456A965823E33B1D7CC857 /* Theme.swift in Sources */,
@@ -1657,6 +1666,7 @@
 				F78985137F02EFC1F9249F29 /* MealIntents.swift in Sources */,
 				6F50A0BBCD8AE4B87A0300EC /* Models.swift in Sources */,
 				BB366D70036D817C5699C986 /* ObjectivesWidget.swift in Sources */,
+				22E75D4A4C6FC3CE7021520E /* PebbleProps.swift in Sources */,
 				8FA6CFC70775A213C2F40DFE /* ScreenLock.swift in Sources */,
 				6DA7ACDE971323C214D45600 /* TeamWidget.swift in Sources */,
 				FE46F28F62F4190089B56275 /* Theme.swift in Sources */,
@@ -1775,6 +1785,7 @@
 				12D37BF72D39F3FFC90E0813 /* OfflineRounds.swift in Sources */,
 				B790ABE0DFAC5D8EF2E3556F /* PasswordsView.swift in Sources */,
 				62E813F3B30D7FD60F3F583B /* PebbleHeader.swift in Sources */,
+				335D1FACE41BEC21B96DA8AA /* PebbleProps.swift in Sources */,
 				C95CFFA7BF809325C6437161 /* Photos.swift in Sources */,
 				B8C1C840F6F79522D7D40EAC /* PlanViews.swift in Sources */,
 				27014DDA70702F7E1FD41A5F /* PracticeExamView.swift in Sources */,
@@ -1906,6 +1917,7 @@
 				F5595BD5FD50A31D65278BE9 /* PasswordsView.swift in Sources */,
 				A95786B59C78CB29C209E8D7 /* PaymentIntent.swift in Sources */,
 				56CD811A033F933162AB9C56 /* PebbleHeader.swift in Sources */,
+				947C05D33B6F5347969649FF /* PebbleProps.swift in Sources */,
 				6B4364FB23EAD3E5E23039BE /* Photos.swift in Sources */,
 				23E40DD753D79D4F35F5BA25 /* PlanViews.swift in Sources */,
 				AEEA7D4B2EB40173AC263CF1 /* PracticeExamView.swift in Sources */,

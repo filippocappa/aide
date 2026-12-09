@@ -61,6 +61,9 @@ struct ChatView: View {
 
     /// Pebble's expression follows what's happening (brand/README.md).
     private var mood: String {
+        #if DEBUG
+        if let face = UserDefaults.standard.string(forKey: "pebbleFace") { return face } // -pebbleFace searching
+        #endif
         if !settings.isConfigured || chat.loadError != nil { return "sleeping" }
         if voice.isListening { return "awake" }
         if voice.isSpeaking { return "happy" }
@@ -269,9 +272,7 @@ struct ChatView: View {
                 .opacity(voice.isActive ? 0 : 1)
                 .allowsHitTesting(false)
             HeaderPebble(mood: mood, size: Self.voicePebble, energy: voice.isListening ? voice.level : 0,
-                         messages: chat.messages.count, agent: chat.agent, framed: !voice.isActive,
-                         badge: chat.isSending && !voice.isActive
-                            ? LivePebble.workBadge(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty) : nil)
+                         messages: chat.messages.count, agent: chat.agent, framed: !voice.isActive)
                 .scaleEffect(voice.isActive ? 1 : Self.headerPebble / Self.voicePebble, anchor: .top)
                 // level with the buttons
                 .offset(y: voice.isActive ? 40 : 0)
@@ -1675,12 +1676,11 @@ private struct HeaderPebble: View {
     let agent: Agent
     /// In its round frame, as Muse's avatar; not in a voice chat, where it's big.
     var framed = true
-    var badge: String? = nil
     @State private var tapCount = 0
 
     var body: some View {
         PebbleFrame(agent: agent, mood: mood, size: size, framed: framed, energy: energy,
-                    bounceTrigger: tapCount + messages, badge: badge)
+                    bounceTrigger: tapCount + messages)
             .animation(.easeInOut(duration: 0.3), value: agent.id)
             .background(TouchTracker(tapCount: $tapCount))
     }

@@ -54,10 +54,13 @@ Pebble's expression follows what's happening in a chat. SVGs on a Sand tile in `
 
 <p align="center"><img src="promo/faces.png" width="100%" alt="Calm, awake, thinking, happy and sleeping"></p>
 
-At work on a reply (2026-12-10) the app moves the open eyes by what the step is at: searching (a sweep side to side),
-reading (along a line and back, three lines), writing (down and narrowed, a small nod) and doing (a press, a glance to
-the next thing), with the step's symbol on the frame's shoulder (`LivePebble.workLook`, `workBadge`). They're motion,
-so there are no pictures of them here.
+At work (2026-12-10) Pebble holds what it's at, cut from its body by a thin gap so it still reads in one colour:
+a thought bubble before the first step, a magnifier (the web, weather, trams, maps), a book (a page, a file), a
+pencil (writing the reply), the calendar, mail, a heart (health) and a cursor (clicking through a page, an errand).
+SVGs in `logo/working/`, PNGs in `png/working/`; `pebble.py` also writes the app's `Support/PebbleProps.swift`, and
+the app moves them (`LivePebble.workLook`).
+
+<p align="center"><img src="png/working/thinking.png" width="11%" alt="thinking"><img src="png/working/searching.png" width="11%" alt="searching"><img src="png/working/reading.png" width="11%" alt="reading"><img src="png/working/writing.png" width="11%" alt="writing"><img src="png/working/calendar.png" width="11%" alt="calendar"><img src="png/working/mail.png" width="11%" alt="mail"><img src="png/working/health.png" width="11%" alt="health"><img src="png/working/doing.png" width="11%" alt="doing"></p>
 
 ## Colours
 

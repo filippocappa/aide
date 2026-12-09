@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Pebble, or one of its family (`Figure`), with a pulse: it squashes and stretches as it breathes, blinks while
-/// awake, wobbles while thinking, hops when happy, searches, reads, writes and presses while at work (`workLook`),
+/// awake, wobbles while thinking, hops when happy, holds what it's at while at work (`workLook`, `PebbleProps`),
 /// and leans toward the finger. Each figure moves at its own pace.
 /// Eyes are drawn in code so they can really close: blinks and switches between open and closed expressions
 /// shut the lids first instead of jumping between two pictures.
@@ -24,6 +24,8 @@ struct LivePebble: View {
     @State private var shown: String?
     /// 0 closed … 1 open, for open-eyed expressions.
     @State private var lids: CGFloat = 1
+    /// What it holds at work (`PebbleProps`): 0 put away … 1 out, so a new prop pops up instead of jumping in.
+    @State private var propIn: CGFloat = 1
 
     var body: some View {
         let face = shown ?? mood
@@ -51,7 +53,8 @@ struct LivePebble: View {
             FigureShape(figure: figure, face: face,
                         look: CGSize(width: look.width + lookX + work.look.width, height: look.height + work.look.height),
                         radius: eyes?.radius ?? 10,
-                        openness: lids * Self.blink(at: t, still: still) * work.open)
+                        openness: lids * Self.blink(at: t, still: still) * work.open,
+                        propIn: propIn * work.beat, propShift: work.shift)
             .shaded()
             .frame(width: size, height: size)
             .scaleEffect(x: 1 + breath + work.press * 0.04, y: 1 - breath - work.press * 0.07, anchor: .bottom)
@@ -73,32 +76,55 @@ struct LivePebble: View {
         }
     }
 
-    /// How Pebble works (2026-12-10: one Pebble for everything, so it shows what kind of work it's at). Searching:
-    /// the eyes sweep side to side, the body turning with them. Reading: the eyes run along a line, snap back, a line
-    /// lower, three lines and again. Writing: eyes down and narrowed, following the words, a small nod. Doing
-    /// (clicking through a page, an errand, a confirmed action): a press every 1.1 s, a glance to the next thing.
-    /// `look` adds to the face's own look, `open` narrows the eyes, `turn` is degrees, `press` 0…1.
-    private static func workLook(_ face: String, at t: TimeInterval, still: Bool)
-        -> (look: CGSize, open: CGFloat, turn: Double, press: CGFloat) {
-        guard !still else { return (.zero, face == "writing" ? 0.7 : 1, 0, 0) }
+    /// How Pebble works (2026-12-10: one Pebble for everything, so it shows what it's at, holding it: the props are
+    /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a magnifier, the eyes sweeping and
+    /// the lens going with them. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
+    /// scribbling, eyes down and narrowed, a small nod. The calendar and mail: the page or envelope, the eyes going
+    /// over it. Health: a heart beating. Doing (clicking through a page, an errand, a confirmed action): a cursor
+    /// that clicks every 1.1 s, Pebble pressing with it. `look` adds to the face's own look, `open` narrows the eyes,
+    /// `turn` is degrees, `press` 0…1, `shift` moves the prop (grid units) and `beat` scales it.
+    private struct Work {
+        var look = CGSize.zero
+        var open: CGFloat = 1
+        var turn: Double = 0
+        var press: CGFloat = 0
+        var shift = CGSize.zero
+        var beat: CGFloat = 1
+    }
+
+    private static func workLook(_ face: String, at t: TimeInterval, still: Bool) -> Work {
+        guard !still else { return Work(open: face == "writing" ? 0.7 : 1) }
         switch face {
+        case "thinking":
+            return Work(shift: CGSize(width: 0, height: sin(t * 2) * 2.5))
         case "searching":
             let s = sin(t * 1.7)
-            return (CGSize(width: s * 12, height: cos(t * 0.85) * 3), 1, s * 3, 0)
+            return Work(look: CGSize(width: s * 7, height: cos(t * 0.85) * 2), turn: s * 3,
+                        shift: CGSize(width: s * 5, height: cos(t * 1.7) * 3))
         case "reading":
             let p = t.truncatingRemainder(dividingBy: 1.6) / 1.6
             let line = Double(Int(t / 1.6) % 3)
             let x = p < 0.82 ? -10 + 20 * p / 0.82 : 10 - 20 * (p - 0.82) / 0.18
-            return (CGSize(width: x, height: line * 3.5 - 3.5), 0.85, x * 0.15, 0)
+            return Work(look: CGSize(width: x, height: line * 1.5 - 1.5), open: 0.85, turn: x * 0.15,
+                        shift: CGSize(width: 0, height: sin(t * 1.2) * 1.5))
         case "writing":
-            return (CGSize(width: sin(t * 2.2) * 5, height: 0), 0.7, sin(t * 4.4) * 1.5, 0)
+            return Work(look: CGSize(width: sin(t * 2.2) * 4, height: 0), open: 0.7, turn: sin(t * 4.4) * 1.5,
+                        shift: CGSize(width: sin(t * 9) * 3, height: cos(t * 4.5) * 2))
+        case "calendar", "mail":
+            return Work(look: CGSize(width: sin(t * 1.8) * 4, height: 0), shift: CGSize(width: 0, height: sin(t * 1.3) * 1.5))
+        case "health":
+            // lub-dub: two beats, then a rest
+            let p = t.truncatingRemainder(dividingBy: 1.1)
+            let beat = p < 0.13 ? sin(p / 0.13 * .pi) : p > 0.22 && p < 0.35 ? sin((p - 0.22) / 0.13 * .pi) * 0.6 : 0
+            return Work(beat: 1 + 0.16 * beat)
         case "doing":
             let p = t.truncatingRemainder(dividingBy: 1.1)
             let press = p < 0.24 ? sin(p / 0.24 * .pi) : 0
-            let side: CGFloat = Int(t / 1.1) % 2 == 0 ? -6 : 6
-            return (CGSize(width: side, height: press * 3), 1, 0, press)
+            let side: CGFloat = Int(t / 1.1) % 2 == 0 ? -4 : 4
+            return Work(look: CGSize(width: side, height: press * 2), press: press,
+                        shift: CGSize(width: -press * 3, height: -press * 3), beat: 1 - press * 0.08)
         default:
-            return (.zero, 1, 0, 0)
+            return Work()
         }
     }
 
@@ -108,20 +134,16 @@ struct LivePebble: View {
         if writing { return "writing" }
         switch kind {
         case nil, "ask": return "thinking"
-        case "read", "look", "mail", "calendar", "reminders", "health": return "reading"
+        case "read", "look": return "reading"
+        case "calendar", "reminders": return "calendar"
+        case "mail": return "mail"
+        case "health": return "health"
         case "click", "errand": return "doing"
-        default: return "searching"
+        default: return "searching" // the web, weather, trams, maps
         }
     }
 
-    /// The small sign on Pebble's frame while it works: what the step is at, a pencil while it writes.
-    static func workBadge(kind: String?, writing: Bool) -> String? {
-        if writing { return "pencil" }
-        guard let kind, kind != "ask" else { return nil }
-        return stepSymbol(kind)
-    }
-
-    /// The symbol for a step's kind (the chat's thinking row and Pebble's badge).
+    /// The symbol for a step's kind (the chat's thinking row).
     static func stepSymbol(_ kind: String?) -> String {
         switch kind {
         case "read": "doc.text.magnifyingglass"
@@ -155,7 +177,16 @@ struct LivePebble: View {
     private func change(to new: String) async {
         let old = shown ?? mood
         let wasOpen = FigureShape.openEyes(for: old) != nil, isOpen = FigureShape.openEyes(for: new) != nil
-        guard !reduceMotion else { shown = new; lids = 1; return }
+        let hadProp = PebbleProps.drawn[old] != nil, hasProp = PebbleProps.drawn[new] != nil
+        guard !reduceMotion else { shown = new; lids = 1; propIn = 1; return }
+        // The prop it held is put away first, then the new face, then the new prop pops up.
+        if hadProp && old != new {
+            withAnimation(.easeIn(duration: 0.12)) { propIn = 0 }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard mood == new else { return }
+        }
+        if hasProp { propIn = 0 }
+        defer { if hasProp { withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { propIn = 1 } } }
         if wasOpen && isOpen {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { shown = new }
             return
@@ -191,8 +222,6 @@ struct PebbleFrame: View {
     var framed = true
     var energy: CGFloat = 0
     var bounceTrigger = 0
-    /// A symbol in a small glass circle on the frame's shoulder: what Pebble is at (`LivePebble.workBadge`).
-    var badge: String? = nil
 
     var body: some View {
         LivePebble(mood: mood, size: size * (framed ? 0.78 : 1), energy: energy, bounceTrigger: bounceTrigger,
@@ -213,24 +242,6 @@ struct PebbleFrame: View {
                     .allowsHitTesting(false)
             }
             .animation(.easeInOut(duration: 0.3), value: framed)
-            .overlay(alignment: .topTrailing) {
-                if let badge, framed {
-                    Image(systemName: badge)
-                        .font(.system(size: size * 0.16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: size * 0.34, height: size * 0.34)
-                        // Solid, not glass: over the dark frame, glass and a pulse left it hard to see (2026-12-10).
-                        .background(Circle().fill(Color(white: 0.2)))
-                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: max(1, size / 120)))
-                        .shadow(color: .black.opacity(0.5), radius: size * 0.03)
-                        .offset(x: size * 0.08, y: -size * 0.02)
-                        .id(badge)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: badge)
     }
 
     /// The ball: the agent's colour where the light falls, near black away from it, darker still at the bottom.

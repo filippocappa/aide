@@ -71,7 +71,7 @@ enum Figure: Equatable {
         var p = Path()
         for cx in [128 - dx, 128 + dx] {
             switch face {
-            case "awake", "thinking", "searching", "reading", "writing", "doing":
+            case _ where FigureShape.openEyes(for: face) != nil:
                 let r = radius * k, ry = max(r * openness, 1.2)
                 let at = CGPoint(x: cx + (look.width + gaze.width) * k, y: y + (look.height + gaze.height) * k)
                 p.addEllipse(in: CGRect(x: at.x - r, y: at.y - ry, width: 2 * r, height: 2 * ry))
@@ -134,6 +134,9 @@ struct FigureShape: Shape {
     var openness: CGFloat = 1
     /// How much the artwork is scaled about the centre of its tile: 1.2 for the live one, 1 for the small mark.
     var scale: CGFloat = 1.2
+    /// The prop at work (`PebbleProps`): 0 gone … 1 full size, and where it's moved to, in grid units.
+    var propIn: CGFloat = 1
+    var propShift: CGSize = .zero
 
     /// The figure in the surrounding colour, lit from above: a soft highlight on top and a little shade below,
     /// so it reads as a smooth object rather than a flat cut-out.
@@ -148,27 +151,35 @@ struct FigureShape: Shape {
     static func openEyes(for face: String) -> (look: CGSize, radius: CGFloat)? {
         switch face {
         case "awake": (.zero, 10)
-        case "thinking": (CGSize(width: 8, height: -10), 9) // looking up and to the side
-        // At work (2026-12-10): the eyes move over this in LivePebble (`LivePebble.workLook`).
-        case "searching": (.zero, 10)
-        case "reading": (CGSize(width: 0, height: 3), 9)
-        case "writing": (CGSize(width: -3, height: 9), 8.5) // down at the words
-        case "doing": (CGSize(width: 0, height: 6), 10)
-        default: nil
+        // Thinking looks up and to the side, at its bubble; at work (2026-12-10) the eyes rest near what Pebble
+        // holds (brand/source/pebble.py) and LivePebble moves them over it (`workLook`).
+        default: PebbleProps.eyes[face]
         }
     }
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
-        get { .init(.init(look.width, look.height), .init(radius, openness)) }
+    var animatableData: AnimatablePair<AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>,
+                                       AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>> {
+        get { .init(.init(.init(look.width, look.height), .init(radius, openness)),
+                    .init(propIn, .init(propShift.width, propShift.height))) }
         set {
-            look = CGSize(width: newValue.first.first, height: newValue.first.second)
-            radius = newValue.second.first
-            openness = newValue.second.second
+            look = CGSize(width: newValue.first.first.first, height: newValue.first.first.second)
+            radius = newValue.first.second.first
+            openness = newValue.first.second.second
+            propIn = newValue.second.first
+            propShift = CGSize(width: newValue.second.second.first, height: newValue.second.second.second)
         }
     }
 
     func path(in rect: CGRect) -> Path {
-        let shape = figure.body.subtracting(figure.eyeHoles(face: face, look: look, radius: radius, openness: openness))
+        var shape = figure.body.subtracting(figure.eyeHoles(face: face, look: look, radius: radius, openness: openness))
+        // What it holds at work: the body cut round it, then the prop, grown from its middle by `propIn`.
+        if propIn > 0.02, let prop = PebbleProps.drawn[face] {
+            let c = prop.anchor
+            let t = CGAffineTransform(translationX: c.x + propShift.width, y: c.y + propShift.height)
+                .scaledBy(x: propIn, y: propIn)
+                .translatedBy(x: -c.x, y: -c.y)
+            shape = shape.subtracting(prop.gap.applying(t)).union(prop.fill.applying(t))
+        }
         let s = min(rect.width, rect.height) / 256 * scale
         return shape.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
             .scaledBy(x: s, y: s)
@@ -176,3 +187,47 @@ struct FigureShape: Shape {
     }
 }
 
+
+/// The props as paths (their parts in `PebbleProps.swift`, generated): each prop's fill less its cuts, the gap the
+/// body loses round it, and its middle, which it grows from. Made once.
+extension PebbleProps {
+    struct Drawn {
+        let fill: Path
+        let gap: Path
+        let anchor: CGPoint
+    }
+
+    static let drawn: [String: Drawn] = all.mapValues { prop in
+        let fill = union(prop.parts, grow: 0).subtracting(union(prop.cuts, grow: 0))
+        let box = fill.boundingRect
+        return Drawn(fill: fill, gap: union(prop.parts, grow: gap), anchor: CGPoint(x: box.midX, y: box.midY))
+    }
+
+    private static func union(_ parts: [Part], grow: CGFloat) -> Path {
+        parts.reduce(Path()) { $0.union(path($1, grow: grow)) }
+    }
+
+    private static func path(_ part: Part, grow: CGFloat) -> Path {
+        let round = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
+        switch part {
+        case let .circle(x, y, r):
+            let r = r + grow
+            return Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+        case let .ring(x, y, r, w):
+            return Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+                .strokedPath(round(w + 2 * grow))
+        case let .line(points, w):
+            var p = Path()
+            p.addLines(points)
+            return p.strokedPath(round(w + 2 * grow))
+        case let .poly(points, rounding):
+            var p = Path()
+            p.addLines(points)
+            p.closeSubpath()
+            return p.union(p.strokedPath(round(2 * (rounding + grow))))
+        case let .rrect(x, y, w, h, r):
+            let p = Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r, style: .circular)
+            return grow > 0 ? p.union(p.strokedPath(round(2 * grow))) : p
+        }
+    }
+}

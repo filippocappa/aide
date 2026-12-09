@@ -1,4 +1,4 @@
-"""Generate the Pebble logo, expressions, the agents' family and the idle animation from one set of geometry.
+"""Generate the Pebble logo, expressions, Pebble at work (and the app's Support/PebbleProps.swift), the agents' family and the idle animation from one set of geometry.
 
     python3 brand/source/pebble.py              # SVGs only, no dependencies
     uv run --no-project --with cairosvg --with pillow python3 brand/source/pebble.py --gif
@@ -16,6 +16,7 @@ from pathlib import Path
 OUT = Path(__file__).parent.parent / "logo"
 # The app icon is an Icon Composer document: its colours per appearance live in its icon.json.
 APP_ICON = Path(__file__).parent.parent.parent / "ios" / "Aide" / "Aide" / "AppIcon.icon" / "Assets"
+SUPPORT = Path(__file__).parent.parent.parent / "ios" / "Aide" / "Aide" / "Support"
 
 SLATE = "#34413F"  # Pebble
 SAND = "#ECE5D8"   # background tile
@@ -63,6 +64,143 @@ EXPRESSIONS = {
     "happy": both(arc_eye, dy=6, a0=200, a1=340),   # done
     "sleeping": both(line_eye, dy=8),               # offline / quiet hours
 }
+
+
+# -- at work: a prop for each kind of work (2026-12-10) -----------------------------------------------------------
+# Pebble holds what it's at, in its own colour, cut from the body by a thin gap, so it reads in one colour too.
+# The app draws them live from the Swift this writes (Support/PebbleProps.swift) and moves them (LivePebble.swift).
+# Parts: ("circle", cx, cy, r) · ("ring", cx, cy, r, width) · ("line", [(x, y), …], width) round ends
+# ("poly", [(x, y), …], rounding) · ("rrect", x, y, w, h, r). Cuts are holes in the prop.
+
+GAP = 6
+
+
+def _pencil(tip, end, w=16, point=22):
+    (tx, ty), (ex, ey) = tip, end
+    L = math.hypot(ex - tx, ey - ty)
+    ux, uy = (ex - tx) / L, (ey - ty) / L
+    nx, ny = -uy, ux
+    h = w / 2
+    at = lambda d, s: (round(tx + ux * d + nx * s, 2), round(ty + uy * d + ny * s, 2))
+    parts = [("poly", [at(0, 0), at(point, h), at(point, -h)], 2),
+             ("poly", [at(point + 3, h), at(L, h), at(L, -h), at(point + 3, -h)], 3)]
+    cuts = [("line", [at(L - 14, h + 3), at(L - 14, -h - 3)], 4)]
+    return parts, cuts
+
+
+def _cursor(tip, k=1.0):
+    pts = [(0, 0), (0, 44), (11, 34), (19, 51), (27, 47), (19, 31), (33, 31)]
+    return [(round(tip[0] + x * k, 2), round(tip[1] + y * k, 2)) for x, y in pts]
+
+
+_pencil_parts, _pencil_cuts = _pencil((146, 186), (218, 114))
+
+# face: (what it means, parts, cuts, eyes (dx, dy, r) from their place). Held up on the right, clear of the eyes and
+# of the app's name tag over the frame's foot.
+WORKING = {
+    "thinking": ("Before the first step", [("circle", 212, 52, 20), ("circle", 190, 84, 7)],
+                 [("circle", 202, 52, 3.6), ("circle", 212, 52, 3.6), ("circle", 222, 52, 3.6)], (8, -10, 9)),
+    "searching": ("The web, weather, trams, maps", [("ring", 194, 150, 18, 9), ("line", [(207, 163), (226, 182)], 12)],
+                  [], (-2, 2, 10)),
+    "reading": ("A page, a file", [("poly", [(90, 146), (126, 154), (126, 188), (90, 180)], 4),
+                                   ("poly", [(130, 154), (166, 146), (166, 180), (130, 188)], 4)],
+                [("line", [(98, 159), (118, 164)], 4), ("line", [(98, 170), (118, 175)], 4),
+                 ("line", [(138, 164), (158, 159)], 4), ("line", [(138, 175), (158, 170)], 4)], (0, 2, 9)),
+    "writing": ("The reply as it comes", _pencil_parts, _pencil_cuts, (-2, 9, 8.5)),
+    "calendar": ("The calendar and reminders", [("rrect", 170, 138, 54, 48, 10),
+                                               ("line", [(186, 130), (186, 144)], 7), ("line", [(208, 130), (208, 144)], 7)],
+                 [("line", [(164, 154), (230, 154)], 4), ("circle", 186, 167, 3.6), ("circle", 197, 167, 3.6),
+                  ("circle", 208, 167, 3.6), ("circle", 186, 177, 3.6), ("circle", 197, 177, 3.6)], (0, 4, 9.5)),
+    "mail": ("Mail", [("rrect", 168, 140, 58, 42, 8)], [("line", [(175, 147), (197, 164), (219, 147)], 5)], (2, 5, 9.5)),
+    "health": ("Sleep, training, food", [("circle", 186, 152, 13), ("circle", 210, 152, 13),
+                                         ("poly", [(173.5, 157), (222.5, 157), (198, 182)], 3)], [], (2, 4, 10)),
+    "doing": ("Clicking through a page, an errand", [("poly", _cursor((188, 136)), 3)], [], (2, 4, 10)),
+}
+
+
+def _el(part, colour, grow=0.0):
+    """One part as SVG, `grow` wider all round (the gap)."""
+    kind = part[0]
+    if kind == "circle":
+        _, cx, cy, r = part
+        st = f' stroke="{colour}" stroke-width="{2 * grow}"' if grow else ""
+        return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{colour}"{st}/>'
+    if kind == "ring":
+        _, cx, cy, r, w = part
+        return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{colour}" stroke-width="{w + 2 * grow}"/>'
+    if kind == "line":
+        _, pts, w = part
+        d = " ".join(f"{x},{y}" for x, y in pts)
+        return (f'<polyline points="{d}" fill="none" stroke="{colour}" stroke-width="{w + 2 * grow}" '
+                f'stroke-linecap="round" stroke-linejoin="round"/>')
+    if kind == "poly":
+        _, pts, rnd = part
+        d = " ".join(f"{x},{y}" for x, y in pts)
+        return (f'<polygon points="{d}" fill="{colour}" stroke="{colour}" stroke-width="{2 * rnd + 2 * grow}" '
+                f'stroke-linejoin="round"/>')
+    _, x, y, w, h, r = part
+    st = f' stroke="{colour}" stroke-width="{2 * grow}" stroke-linejoin="round"' if grow else ""
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{colour}"{st}/>'
+
+
+def working_svg(face: str, fill: str = SLATE, tile: str | None = SAND, scale: float = 1.2) -> str:
+    """Pebble at work: the body less the gap round the prop, then the prop less its cuts. One colour."""
+    _, parts, cuts, (dx, dy, r) = WORKING[face]
+    eyes = both(dot_eye, dx=dx, dy=dy, rx=r, ry=r * (0.7 if face == "writing" else 1))
+    m = f"m{face}"
+    region = 'maskUnits="userSpaceOnUse" x="-64" y="-64" width="384" height="384"'
+    t = f' transform="translate(128 128) scale({scale}) translate(-128 -128)"' if scale != 1 else ""
+    bg = f'<rect width="256" height="256" fill="{tile}"/>' if tile else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Aide, {face}</title>'
+        f'<defs><mask id="{m}-gap" {region}><rect x="-64" y="-64" width="384" height="384" fill="#fff"/>'
+        + "".join(_el(p, "#000", GAP) for p in parts)
+        + f'</mask><mask id="{m}-cut" {region}><rect x="-64" y="-64" width="384" height="384" fill="#fff"/>'
+        + "".join(_el(c, "#000") for c in cuts)
+        + f'</mask></defs>{bg}<g{t}><path fill="{fill}" fill-rule="evenodd" mask="url(#{m}-gap)" d="{BODY}{eyes}"/>'
+        f'<g mask="url(#{m}-cut)">' + "".join(_el(p, fill) for p in parts) + "</g></g></svg>\n"
+    )
+
+
+def _swift_part(part) -> str:
+    kind = part[0]
+    pts = lambda ps: "[" + ", ".join(f"CGPoint(x: {x}, y: {y})" for x, y in ps) + "]"
+    if kind == "circle":
+        return f".circle({part[1]}, {part[2]}, {part[3]})"
+    if kind == "ring":
+        return f".ring({part[1]}, {part[2]}, {part[3]}, {part[4]})"
+    if kind == "line":
+        return f".line({pts(part[1])}, {part[2]})"
+    if kind == "poly":
+        return f".poly({pts(part[1])}, {part[2]})"
+    return f".rrect({part[1]}, {part[2]}, {part[3]}, {part[4]}, {part[5]})"
+
+
+def write_swift() -> None:
+    rows, eyes = [], []
+    for face, (about, parts, cuts, (dx, dy, r)) in WORKING.items():
+        rows.append(f'        // {about}\n        "{face}": ([{", ".join(_swift_part(p) for p in parts)}],\n'
+                    f'                   [{", ".join(_swift_part(c) for c in cuts)}]),')
+        eyes.append(f'        "{face}": (CGSize(width: {dx}, height: {dy}), {r}),')
+    (SUPPORT / "PebbleProps.swift").write_text(
+        "// Generated by brand/source/pebble.py: change Pebble's props there and run it again.\n"
+        "import CoreGraphics\n\n"
+        "/// What Pebble holds at work, on the 256 canvas of its body: parts, and cuts that are holes in them; the body\n"
+        "/// is cut `gap` wide round the parts (`Figure.swift` draws them, `LivePebble.swift` moves them).\n"
+        "enum PebbleProps {\n"
+        "    enum Part {\n"
+        "        case circle(CGFloat, CGFloat, CGFloat)\n"
+        "        case ring(CGFloat, CGFloat, CGFloat, CGFloat)\n"
+        "        case line([CGPoint], CGFloat)\n"
+        "        case poly([CGPoint], CGFloat)\n"
+        "        case rrect(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)\n"
+        "    }\n\n"
+        f"    static let gap: CGFloat = {GAP}\n\n"
+        "    static let all: [String: (parts: [Part], cuts: [Part])] = [\n" + "\n".join(rows) + "\n    ]\n\n"
+        "    /// The open eyes for each: where they look from their place, and their size.\n"
+        "    static let eyes: [String: (look: CGSize, radius: CGFloat)] = [\n" + "\n".join(eyes) + "\n    ]\n"
+        "}\n"
+    )
 
 
 # -- the family: each agent its own creature with Pebble's eyes (ios/Aide/Aide/Support/Figure.swift) -----------
@@ -137,6 +275,10 @@ def write_svgs() -> None:
     (OUT / "family").mkdir(exist_ok=True)
     for agent, (name, colour, *_rest) in FAMILY.items():
         (OUT / "family" / f"{agent}.svg").write_text(svg("", fill=colour, body=family_path(agent), title=name))
+    (OUT / "working").mkdir(exist_ok=True)
+    for face in WORKING:
+        (OUT / "working" / f"{face}.svg").write_text(working_svg(face))
+    write_swift()
     # The app icon's one layer: Pebble alone on Icon Composer's 1024 canvas, no tile.
     APP_ICON.mkdir(parents=True, exist_ok=True)
     (APP_ICON / "pebble.svg").write_text(
