@@ -27,7 +27,7 @@ struct TeamChatView: View {
         .overlay(alignment: .top) { header }
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .tabCapsuleHidden()
         .task { await chat.loadTeam() }
     }
 

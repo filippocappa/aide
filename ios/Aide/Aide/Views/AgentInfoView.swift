@@ -198,13 +198,9 @@ struct InstructionsPage: View {
     let agent: Agent
 
     var body: some View {
-        ScrollView {
-            DetailCard(note: "What \(agent.name) is told before every chat. What it remembers about you comes on top, in Settings → Memory.") {
-                Text(agent.prompt).font(.footnote).textSelection(.enabled)
-            }
-            .padding(16)
+        DocumentPage(about: "What \(agent.name) is told before every chat. What it remembers about you comes on top, in Memory.") {
+            DocText(text: agent.prompt).padding(.top, 8)
         }
-        .background(Theme.grouped)
         .navigationTitle("Instructions")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -234,7 +230,7 @@ struct ConnectorRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private static func icon(_ id: String) -> String {
+    static func icon(_ id: String) -> String {
         switch id {
         case "calendar": "calendar"
         case "reminders": "checklist"

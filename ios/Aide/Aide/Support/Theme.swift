@@ -476,10 +476,14 @@ struct RowDivider: View {
     var body: some View { Divider().padding(.leading, leading) }
 }
 
-/// A row in a card: greys a little under the finger.
+/// A row in a card: greys a little under the finger. With a corner radius (the sidebar's rows) the grey is rounded,
+/// as the selected tab's.
 struct RowPress: ButtonStyle {
+    var radius: CGFloat = 0
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Theme.chip : Color.clear)
+        configuration.label.background(configuration.isPressed ? Theme.chip : Color.clear,
+                                       in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 

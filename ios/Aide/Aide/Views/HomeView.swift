@@ -12,6 +12,8 @@ struct HomeView: View {
     @EnvironmentObject private var env: AppEnvironment
     /// The phone's sidebar (`ContentView`): ☰ slides the app aside for it. Nil: the menu is a sheet (the Mac).
     @Environment(\.openDrawer) private var openDrawer
+    /// How far a drag from the left edge has pulled the app aside so far (the sidebar follows the finger).
+    @Environment(\.drawerPull) private var drawerPull
     /// Things waiting for your OK: the tab's badge, and a chip in the greeting.
     @Binding var waiting: Int
     @State private var showMenu = false
@@ -25,6 +27,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ChatView(home: ChatView.Home(menu: openMenu, waiting: $waiting))
+                // From the left edge, as Muse's: the app follows the finger and the sidebar opens past a third of the
+                // way or on a flick. Only on the chat itself (a pushed page's own back swipe is left alone).
+                .simultaneousGesture(edgeSwipe, including: openDrawer == nil ? .subviews : .all)
                 .navigationDestination(isPresented: $showTeam) {
                     TeamChatView { id in openAfterTeam = id; showTeam = false }
                 }
@@ -49,6 +54,24 @@ struct HomeView: View {
                 await chat.open(id: id)
             }
         }
+    }
+
+    private var edgeSwipe: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { value in
+                guard value.startLocation.x < 30, !showTeam,
+                      abs(value.translation.width) > abs(value.translation.height) else { return }
+                drawerPull?(max(0, value.translation.width))
+            }
+            .onEnded { value in
+                guard value.startLocation.x < 30, !showTeam else { return }
+                if value.translation.width > 40, value.predictedEndTranslation.width > 120 {
+                    openMenu()
+                    drawerPull?(0)
+                } else {
+                    withAnimation(.spring(duration: 0.3, bounce: 0.08)) { drawerPull?(0) }
+                }
+            }
     }
 
     /// `chat.isChatOpen` is true while the chat is on screen; off while the menu is up, so a pick in it shows.
@@ -88,9 +111,19 @@ private struct OpenDrawerKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
+/// Moves the app aside by a drag from the left edge, before the sidebar opens; nil where there's none.
+private struct DrawerPullKey: EnvironmentKey {
+    static let defaultValue: ((CGFloat) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var openDrawer: (() -> Void)? {
         get { self[OpenDrawerKey.self] }
         set { self[OpenDrawerKey.self] = newValue }
+    }
+
+    var drawerPull: ((CGFloat) -> Void)? {
+        get { self[DrawerPullKey.self] }
+        set { self[DrawerPullKey.self] = newValue }
     }
 }

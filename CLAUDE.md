@@ -401,20 +401,25 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   specialist's with `by` (`Agent.post(…, by=)`, `home_chat()`): never miss twice, the study week, tomorrow's
   question, routines and watches, the digest greeting, shared videos; course chats and the Food log stay their own.
   ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
-  `drawer`, laid out as Muse's: Aide's name, TABS, SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`), and Settings, a search
-  field and ✎ at the foot); a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
+  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors: what each agent can reach), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
+  field and ✎ at the foot); a drag from the chat's left edge opens it (`HomeView`'s `edgeSwipe`, `drawerPull`), a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
   the menu, with the team).
   Steps 2 and 3 (2026-12-09): Pebble sits in a round frame (`PebbleFrame`) with a small name tag under it (the step
   while this chat's reply comes); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
-  Pebble, Connected, then Activity · Waiting · Coming up · Identity, the first three `ActivitySheet`'s `part`s,
-  Identity the Instructions and Memory cards and what it can reach). The message box is the system's glass, untinted, as Muse's.
-  The phone's tabs are Chat · Today ·
+  Pebble, Connected, then Activity · Approvals · Scheduled · Identity, the first three `ActivitySheet`'s `part`s as
+  plain rows (`PlainRow`, `EmptyTab`), Identity the Instructions and Memory cards). Memory and Instructions are
+  document pages (`DocumentPage`: an italic line on what the page is, then headings and bullets, no cards), the
+  style for pages that are mostly read. The message box is the system's glass, untinted, as Muse's.
+  The phone's tabs are our own glass capsule of icons (`TabCapsule` in `AideApp.swift`, 2026-12-09), not a TabView:
+  each tab made the first time it's shown and kept (`tabActive` tells Today and Study to reload), a pushed chat hides
+  the bar (`.tabCapsuleHidden()`), and the room it takes is `tabRoom` (the chat's box sits above it; list tabs get it
+  as content margins; a safe-area inset around the tabs never reached the chat). Chat · Today ·
   Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
   that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
-  the microphone until there's something to send, ✎ and … in one glass capsule.
+  the microphone until there's something to send; the home chat's header is ☰ and … (no ✎: side chats start in the sidebar).
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is

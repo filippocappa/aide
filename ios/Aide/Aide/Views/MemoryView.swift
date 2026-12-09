@@ -10,40 +10,42 @@ struct MemoryView: View {
     @State private var error: String?
     @State private var loaded = false
 
+    /// Edit shows a delete button by each line (a long press deletes one too).
+    @State private var editing = false
+
     var body: some View {
-        List {
+        DocumentPage(about: "What the team keeps in mind about you between chats. Add to it here, or say \"remember that…\" in a chat.") {
             if let error {
-                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote).padding(.top, 8)
             }
-            Section {
-                if items.isEmpty && loaded {
-                    Text("Nothing yet. Tap + to add something, like \"I'm vegetarian\" or \"My dentist is Dr. Rossi\", or say \"remember that…\" in a chat.")
-                        .foregroundStyle(.secondary)
-                }
-                rows(items.filter { $0.agent == nil })
-            } header: {
-                if specialists.count > 0 { Text("Everyone") }
-            } footer: {
-                Text(specialists.isEmpty ? "Aide reads these at the start of every chat."
-                     : "Every agent reads these at the start of a chat.")
+            if items.isEmpty && loaded {
+                Text("Nothing yet. Tap + to add something, like \"I'm vegetarian\" or \"My dentist is Dr. Rossi\".")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 16)
+            }
+            let shared = items.filter { $0.agent == nil }
+            if !shared.isEmpty {
+                DocHeading(title: specialists.isEmpty ? "Facts" : "Everyone",
+                           note: specialists.isEmpty ? "Aide reads these at the start of every chat."
+                               : "Every agent reads these at the start of a chat.")
+                lines(shared)
             }
             ForEach(owners, id: \.self) { id in
                 let agent = chat.agent(id)
-                Section {
-                    rows(items.filter { $0.agent == id })
-                } header: {
-                    Label { Text(agent.name) } icon: { AgentMark(agent: agent, size: 18) }
-                } footer: {
-                    Text("Only \(agent.name) reads these.")
+                DocHeading(title: agent.name, note: "Only \(agent.name) reads these.") {
+                    AgentMark(agent: agent, size: 20)
                 }
+                lines(items.filter { $0.agent == id })
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.grouped)
+        .animation(.snappy(duration: 0.2), value: editing)
+        .animation(.snappy(duration: 0.2), value: items.map(\.id))
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button(editing ? "Done" : "Edit", systemImage: editing ? "checkmark" : "pencil") { editing.toggle() }
+                    .disabled(items.isEmpty)
                 Button("Add", systemImage: "plus") { adding = true }
             }
         }
@@ -51,6 +53,29 @@ struct MemoryView: View {
             NewMemorySheet(agents: specialists) { text, owner in await add(text, owner: owner) }
         }
         .task { await load() }
+    }
+
+    private func lines(_ list: [MemoryItem]) -> some View {
+        ForEach(list) { item in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                DocBullet(text: item.text)
+                if editing {
+                    Button { Task { await remove(item) } } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.red).font(.title3)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Forget this")
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            #if os(iOS)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+            #endif
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+                Button("Forget", systemImage: "trash", role: .destructive) { Task { await remove(item) } }
+            }
+        }
     }
 
     private var specialists: [Agent] { chat.agents.filter { !$0.orchestrator } }

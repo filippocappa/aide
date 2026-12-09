@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// and review sessions").
 struct StudyView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.tabActive) private var tabActive
     @EnvironmentObject private var push: PushService
     @EnvironmentObject private var chat: ChatViewModel
     #if os(iOS)
@@ -197,6 +198,7 @@ struct StudyView: View {
                 await follow()
             }
             .onChange(of: env.studyLink) { _, link in if link != nil { Task { await follow() } } }
+            .onChange(of: tabActive) { _, shown in if shown { Task { await load() } } }
             .refreshable { await load() }
         }
     }

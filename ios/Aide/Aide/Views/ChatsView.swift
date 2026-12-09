@@ -21,6 +21,8 @@ struct ChatsView: View {
     @State private var openAfterActivity: String?
     /// Picked on an agent's profile; run once the sheet is gone.
     @State private var infoAction: (Agent, AgentInfoSheet.Action)?
+    /// A side chat to delete, once asked.
+    @State private var doomed: Conversation?
     /// The team's group chat, which `HomeView` pushes once the menu is gone.
     let openTeam: () -> Void
     /// On the phone (2026-12-09, after Meta's Muse) this is a sidebar the whole app slides aside for, not a sheet: the
@@ -65,6 +67,12 @@ struct ChatsView: View {
             .sheet(item: $activity, onDismiss: afterActivity) { scope in
                 ActivitySheet(agent: scope.agent) { id in openAfterActivity = id; activity = nil }
             }
+            .confirmationDialog("Delete this chat?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }),
+                                titleVisibility: .visible, presenting: doomed) { c in
+                Button("Delete", role: .destructive) { Task { await chat.delete(c) } }
+            } message: { _ in
+                Text("Its messages go from the app and the server. What \(chat.orchestrator.name) remembers stays.")
+            }
             .refreshable { await load() }
             .task {
                 await load()
@@ -105,6 +113,7 @@ struct ChatsView: View {
                         RecentRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
                             Task { await chat.open(conversation) }
                         }
+                        .contextMenu { sideChatMenu(conversation) }
                     }
                 }
                 .card(padding: 0)
@@ -127,6 +136,20 @@ struct ChatsView: View {
             section("Tabs")
             items(drawer)
             Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
+            section("More")
+            NavigationLink {
+                ConnectorsPage()
+            } label: {
+                Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted")
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .labelStyle(DrawerLabel())
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPress(radius: 14))
+            Divider().overlay(Theme.line).padding(.vertical, 14).padding(.horizontal, 10)
             section("Side chats")
             if sideChats.isEmpty {
                 Text(loading ? "Loading…" : "Will appear here if you start one")
@@ -138,7 +161,26 @@ struct ChatsView: View {
                     SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
                         Task { await chat.open(conversation) }
                     }
+                    .contextMenu { sideChatMenu(conversation) }
                 }
+            }
+            if !archivedSideChats.isEmpty {
+                NavigationLink {
+                    ArchivedChatsPage(menu: sideChatMenu)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "archivebox").font(.body).frame(width: 26)
+                        Text("Archived").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(archivedSideChats.count)").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPress(radius: 14))
+                .padding(.top, 4)
             }
         }
         .padding(.horizontal, 10)
@@ -238,7 +280,25 @@ struct ChatsView: View {
                 && !conversation.isArchived && conversation.routine == nil && !conversation.isHome
                 && conversation.id != chat.conversationID && (conversation.id != "main" || conversation.preview != nil)
         }
-        return Array(mine.prefix(Self.recent)) // picked before the cut: the team's chats would crowd them out
+        // Pinned ones first, the rest newest first (as the server lists them); picked before the cut, or the team's
+        // chats would crowd them out.
+        return Array((mine.filter(\.isPinned) + mine.filter { !$0.isPinned }).prefix(Self.recent))
+    }
+
+    /// Aide's archived side chats, for the Archived page at the end of the list.
+    private var archivedSideChats: [Conversation] {
+        chat.archivedChats(with: chat.orchestrator).filter { $0.course == nil && !$0.isHome }
+    }
+
+    /// A side chat's long press, as Muse's: pin, archive, delete (asked first).
+    @ViewBuilder private func sideChatMenu(_ c: Conversation) -> some View {
+        Button(c.isPinned ? "Unpin" : "Pin", systemImage: c.isPinned ? "pin.slash" : "pin") {
+            Task { await chat.setPinned(c, !c.isPinned) }
+        }
+        Button(c.isArchived ? "Unarchive" : "Archive", systemImage: c.isArchived ? "tray.and.arrow.up" : "archivebox") {
+            Task { await chat.setArchived(c, !c.isArchived) }
+        }
+        Button("Delete…", systemImage: "trash", role: .destructive) { doomed = c }
     }
 
     private func mood(_ agent: Agent) -> String {
@@ -462,14 +522,136 @@ private struct SideChatRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if conversation.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel("Pinned")
+                }
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(RowPress())
+        .buttonStyle(RowPress(radius: 14))
+        // A long press lifts the row rounded, as the press shows it, not as a square.
+        #if os(iOS)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+        #endif
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(conversation.title ?? "New chat"), with \(agent.name)")
+    }
+}
+
+/// A sidebar page's top: a round back button and the title, as Muse's pages inside its sidebar.
+private struct SidebarPageTitle: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .glass(in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            Text(title).font(.title2.weight(.bold))
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+    }
+}
+
+/// What the team can reach (2026-12-09: out of each agent's Identity, where the list made it long; Muse keeps its
+/// Connectors in the sidebar too): each service once, who uses it, and whether it only reads.
+private struct ConnectorsPage: View {
+    @EnvironmentObject private var chat: ChatViewModel
+
+    private struct Reach: Identifiable {
+        let id: String
+        let name: String
+        var agents: [String]
+        var readOnly: Bool
+    }
+
+    private var reaches: [Reach] {
+        var found: [Reach] = []
+        for agent in chat.agents {
+            for c in agent.connectors {
+                if let i = found.firstIndex(where: { $0.id == c.id }) {
+                    found[i].agents.append(agent.name)
+                    found[i].readOnly = found[i].readOnly && c.readOnly
+                } else {
+                    found.append(Reach(id: c.id, name: c.name, agents: [agent.name], readOnly: c.readOnly))
+                }
+            }
+        }
+        return found
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                SidebarPageTitle(title: "Connectors")
+                Text("What the team can reach. Anything that sends, changes or deletes waits for your OK.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 12)
+                ForEach(reaches) { r in
+                    PlainRow(icon: ConnectorRow.icon(r.id), tint: .primary, title: r.name,
+                             detail: (r.readOnly ? "Read only · " : "") + ListFormatter.localizedString(byJoining: r.agents))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 16)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(Theme.background)
+    }
+}
+
+/// Aide's archived side chats, inside the sidebar as Muse's Archived page: a back button, the title, plain rows; a
+/// long press to unarchive or delete; a tap opens one (a new message brings it back).
+private struct ArchivedChatsPage<Menu: View>: View {
+    @EnvironmentObject private var chat: ChatViewModel
+    @ViewBuilder let menu: (Conversation) -> Menu
+
+    private var archived: [Conversation] {
+        chat.archivedChats(with: chat.orchestrator).filter { $0.course == nil && !$0.isHome }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SidebarPageTitle(title: "Archived")
+                Text("Side chats untouched for two weeks move here, or ones you archive. A new message brings one back.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 14)
+                if archived.isEmpty {
+                    Text("Nothing archived.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+                ForEach(archived) { conversation in
+                    SideChatRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
+                        Task { await chat.open(conversation) }
+                    }
+                    .contextMenu { menu(conversation) }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 16)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(Theme.background)
     }
 }
 

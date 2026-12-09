@@ -17,6 +17,7 @@ struct TodayView: View {
     @EnvironmentObject private var digest: DigestViewModel
     @EnvironmentObject private var push: PushService
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.tabActive) private var tabActive
     @Environment(\.dismiss) private var dismiss
     /// Things waiting for your OK, for the tab's badge.
     @Binding var waiting: Int
@@ -87,6 +88,7 @@ struct TodayView: View {
                 #endif
             }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
+            .onChange(of: tabActive) { _, shown in if shown { Task { await load() } } }
             .sheet(isPresented: $addingObjective) {
                 NewObjectiveSheet(period: "week", agents: chat.agents.filter { !$0.orchestrator }) { await add($0) }
             }

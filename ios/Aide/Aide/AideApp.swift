@@ -176,12 +176,17 @@ struct ContentView: View {
     @EnvironmentObject private var chat: ChatViewModel
     /// The sidebar (2026-12-09, after Meta's Muse): ☰ on the chat slides the whole app aside for it.
     @State private var drawer = false
+    /// Our tab bar, and whether a page has hidden it.
+    @StateObject private var capsule = TabCapsuleState()
+    @State private var keyboard = false
+    /// The tabs made so far (each the first time it's shown).
+    @State private var visited: Set<Tab> = [.chat]
 
     /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
     /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
     /// `env.showSettings` and `env.showToday` still ask for those: they switch tabs. Money is off (the user doesn't use
     /// it; `MoneyView` and its routes are kept, the tab isn't shown).
-    enum Tab { case chat, today, goals, study, you }
+    enum Tab: CaseIterable { case chat, today, goals, study, you }
 
     var body: some View {
         SideDrawer(open: drawer, close: closeDrawer) {
@@ -265,26 +270,55 @@ struct ContentView: View {
         .stage(item: $env.browser)
     }
 
+    /// The system's tab bar is hidden for our own capsule (`TabCapsule`); each tab keeps room for it at the bottom
+    /// unless a page has the whole screen or the keyboard is up.
+    /// The tabs in a plain container, not a TabView (2026-12-09): with the system's bar hidden for our capsule, a
+    /// TabView gave each tab the window's own bottom edge, and the chat's box sat under the capsule. A tab is made the
+    /// first time it's shown and kept (as a TabView keeps it); `tabActive` tells it when it's shown again, so Today
+    /// and Study reload as they did on each appear.
     private var tabs: some View {
-        TabView(selection: $tab) {
-            HomeView(waiting: $waiting)
-                .tabItem { Label("Chat", systemImage: "bubble.left") }
-                .tag(Tab.chat)
-            TodayView(waiting: $waiting, part: .day)
-                .tabItem { Label("Today", systemImage: "sun.max") }
-                .tag(Tab.today)
-                .badge(waiting)
-            TodayView(waiting: $waiting, part: .goals)
-                .tabItem { Label("Goals", systemImage: "scope") }
-                .tag(Tab.goals)
-            StudyView()
-                .tabItem { Label("Study", systemImage: "book") }
-                .tag(Tab.study)
-            YouView(part: $you)
-                .tabItem { Label("You", systemImage: "person.crop.circle") }
-                .tag(Tab.you)
+        ZStack {
+            ForEach(Tab.allCases, id: \.self) { t in
+                if visited.contains(t) {
+                    page(t)
+                        // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
+                        .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
+                        .environment(\.tabActive, tab == t)
+                        .opacity(tab == t ? 1 : 0)
+                        .allowsHitTesting(tab == t)
+                        .accessibilityHidden(tab != t)
+                        .zIndex(tab == t ? 1 : 0)
+                }
+            }
+        }
+        .onChange(of: tab, initial: true) { _, now in visited.insert(now) }
+        .environment(\.tabRoom, capsuleRoom)
+        .overlay(alignment: .bottom) {
+            if capsuleRoom > 0 {
+                TabCapsule(tab: tab, waiting: waiting) { picked in
+                    if picked == tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
+                    tab = picked
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: capsuleRoom)
+        .environment(\.tabCapsule, capsule)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+    }
+
+    @ViewBuilder private func page(_ t: Tab) -> some View {
+        switch t {
+        case .chat: HomeView(waiting: $waiting)
+        case .today: TodayView(waiting: $waiting, part: .day)
+        case .goals: TodayView(waiting: $waiting, part: .goals)
+        case .study: StudyView()
+        case .you: YouView(part: $you)
         }
     }
+
+    private var capsuleRoom: CGFloat { capsule.hidden || keyboard ? 0 : TabCapsule.room }
 
     private var drawerItems: ChatsView.Drawer {
         let items: [(Tab, String, String)] = [(.chat, "Chat", "bubble.left"), (.today, "Today", "sun.max"),
@@ -324,6 +358,59 @@ struct ContentView: View {
     }
 }
 
+/// The tabs as Muse has them (2026-12-09): one glass capsule of big, bold icons with no labels, the one showing
+/// bright on a soft pill, the others dimmed. Today carries how many things wait for your OK.
+private struct TabCapsule: View {
+    /// The height kept for it at the bottom of each tab.
+    static let room: CGFloat = 62
+
+    let tab: ContentView.Tab
+    let waiting: Int
+    let pick: (ContentView.Tab) -> Void
+
+    private static let items: [(ContentView.Tab, String, String)] = [
+        (.chat, "Chat", "bubble.left.fill"), (.today, "Today", "sun.max.fill"), (.goals, "Goals", "scope"),
+        (.study, "Study", "book.fill"), (.you, "You", "person.crop.circle.fill"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.items, id: \.1) { item in
+                let selected = tab == item.0
+                Button { pick(item.0) } label: {
+                    Image(systemName: item.2)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .overlay(alignment: .topTrailing) {
+                            if item.0 == .today, waiting > 0 {
+                                Text("\(min(waiting, 99))")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .frame(minWidth: 17, minHeight: 17)
+                                    .background(Color.red, in: Capsule())
+                                    .offset(x: 10, y: -8)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background {
+                            if selected { Capsule().fill(Color.white.opacity(0.1)) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.0 == .today && waiting > 0 ? "\(item.1), \(waiting) waiting" : item.1)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(5)
+        .glass(in: Capsule())
+        .padding(.horizontal, 22)
+        .padding(.bottom, -6)
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+}
+
 /// A background refresh while messages wait to be sent (#80): iOS runs it when it sees fit (often within the hour),
 /// it sends what it can, and asks again while anything is left.
 enum Outbox {
@@ -358,11 +445,13 @@ private struct SideDrawer<Side: View, Main: View>: View {
     @ViewBuilder let side: Side
     @ViewBuilder let main: Main
     @GestureState private var drag: CGFloat = 0
+    /// A drag from the chat's left edge while closed (`HomeView`): the app follows the finger before it opens.
+    @State private var pull: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
             let width = min(geo.size.width * 0.84, 360)
-            let shift = open ? max(0, width + drag) : 0
+            let shift = open ? max(0, width + drag) : min(width, pull)
             let shown = Double(shift / width)
             ZStack(alignment: .leading) {
                 Theme.background.ignoresSafeArea()
@@ -373,7 +462,7 @@ private struct SideDrawer<Side: View, Main: View>: View {
                     .allowsHitTesting(open)
                     .accessibilityHidden(!open)
                 main
-                    .mask { RoundedRectangle(cornerRadius: open ? 44 : 0, style: .continuous).ignoresSafeArea() }
+                    .mask { RoundedRectangle(cornerRadius: shift > 0 ? 44 : 0, style: .continuous).ignoresSafeArea() }
                     .overlay {
                         RoundedRectangle(cornerRadius: 44, style: .continuous)
                             .strokeBorder(.white.opacity(0.12 * shown), lineWidth: 1)
@@ -381,6 +470,7 @@ private struct SideDrawer<Side: View, Main: View>: View {
                             .allowsHitTesting(false)
                     }
                     .offset(x: shift)
+                    .environment(\.drawerPull) { pull = $0 }
                 // Over the app while it's aside: taps and drags close it. Not moved with it, so the drag is steady.
                 if open {
                     // Laid out at the right edge, not offset: an offset view is hit where it was laid out.
@@ -399,6 +489,7 @@ private struct SideDrawer<Side: View, Main: View>: View {
                 }
             }
             .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
+            .onChange(of: open) { _, isOpen in if isOpen { pull = 0 } }
         }
     }
 }

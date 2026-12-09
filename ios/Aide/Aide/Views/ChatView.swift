@@ -19,6 +19,8 @@ struct ChatView: View {
     @EnvironmentObject private var voice: VoiceController
     @EnvironmentObject private var dictation: Dictation
     @EnvironmentObject private var digest: DigestViewModel
+    /// Room for the tab bar under the message box (the home chat only; 0 in a pushed chat).
+    @Environment(\.tabRoom) private var tabRoom
     /// Live calls on or off (Settings → Voice): Talk only while they're on (#82).
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -121,6 +123,7 @@ struct ChatView: View {
                                 if !chat.pending.isEmpty { PendingCard() }
                                 composer
                             }
+                            .padding(.bottom, tabRoom)
                         }
                         .transition(Self.swap)
                 }
@@ -143,7 +146,7 @@ struct ChatView: View {
         .animation(.easeInOut(duration: 0.3), value: isEmpty)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar) // Pebble and its buttons are the header
-        .toolbar(home == nil ? .hidden : .automatic, for: .tabBar) // a pushed chat has the whole screen
+        .tabCapsuleHidden(home == nil) // a pushed chat has the whole screen
         #if DEBUG
         .task { if settings.isPreview, UserDefaults.standard.bool(forKey: "previewChatInfo") { showInfo = true } }
         #endif
@@ -345,21 +348,9 @@ struct ChatView: View {
                 headerButton("chevron.left", label: "Chats") { dismiss() }
             }
             Spacer()
-            // One glass capsule for the right-hand buttons, as Muse has its call and usage.
-            HStack(spacing: 0) {
-                if home != nil {
-                    Button { Task { await chat.startChat(with: chat.orchestrator) } } label: { HeaderGlyph(name: "square.and.pencil") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("New chat with \(chat.orchestrator.name)")
-                        .disabled(!settings.isConfigured || (isEmpty && chat.agent.orchestrator))
-                }
-                Button { showInfo = true } label: { HeaderGlyph(name: "ellipsis") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("About \(chat.agent.name)")
-                    .disabled(!settings.isConfigured)
-            }
-            .padding(.horizontal, home != nil ? 4 : 0)
-            .glass(in: Capsule())
+            // No new chat here, as Muse's main chat: a side chat starts from the sidebar's ✎.
+            headerButton("ellipsis", label: "About \(chat.agent.name)") { showInfo = true }
+                .disabled(!settings.isConfigured)
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)

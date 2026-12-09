@@ -47,6 +47,10 @@ struct ActivitySheet: View {
 
     enum Part { case activity, waiting, upcoming }
 
+    /// A tab of the agent's sheet: plain rows on the sheet, as Muse's (no cards, no lines between, every day open).
+    private var plain: Bool { part != nil }
+    private var rowBackground: Color { plain ? .clear : Theme.row }
+
     var body: some View {
         if part != nil {
             list
@@ -92,7 +96,7 @@ struct ActivitySheet: View {
             if loaded, (approvals?.waiting ?? 0) == 0 || !showsWaiting,
                (approvals?.upcoming ?? []).filter(mine(\.agent)).isEmpty {
                 Section { Text("Nothing waiting for you, and nothing planned.").foregroundStyle(.secondary) }
-                    .listRowBackground(Theme.row)
+                    .listRowBackground(rowBackground)
             }
         }
         #else
@@ -112,28 +116,44 @@ struct ActivitySheet: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             }
             if showsWaiting && (part == nil || part == .waiting) {
-                WaitingSection(approvals: approvals, agent: agent, reload: { await load() }, open: go)
+                WaitingSection(approvals: approvals, agent: agent, reload: { await load() }, open: go,
+                               sheetTitle: plain ? "Approvals" : nil)
                 if part == .waiting, loaded, (approvals?.waiting ?? 0) == 0 {
-                    Section { Text("Nothing waiting for you.").foregroundStyle(.secondary) }
-                        .listRowBackground(Theme.row)
+                    Section { EmptyTab(icon: "checkmark.shield", line: "Nothing needs your OK.") }
+                        .listRowBackground(rowBackground)
                 }
             }
             if part == nil || part == .upcoming {
                 upcomingSection
                 if part == .upcoming, loaded, (approvals?.upcoming ?? []).filter(mine(\.agent)).isEmpty {
-                    Section { Text("Nothing planned.").foregroundStyle(.secondary) }
-                        .listRowBackground(Theme.row)
+                    Section { EmptyTab(icon: "calendar", line: "Nothing scheduled.") }
+                        .listRowBackground(rowBackground)
                 }
             }
             if part == nil || part == .activity { feed }
         }
+        .listRowSeparator(plain ? .hidden : .automatic)
+        .listSectionSpacing(plain ? 18 : 20)
+    }
+
+    /// A day's heading in the sheet's tabs, as Muse's "Today".
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .textCase(nil)
+            .padding(.leading, -4)
     }
 
     /// The days, the newest open, the earlier ones folded.
     @ViewBuilder private var feed: some View {
                 let days = ActivityDays.group(items)
                 ForEach(days, id: \.day) { group in
-                    if group.day == days.first?.day {
+                    if plain {
+                        Section {
+                            ForEach(group.items) { item in rows(item) }
+                        } header: { header(ActivityDays.title(group.day)) }
+                    } else if group.day == days.first?.day {
                         Section(ActivityDays.title(group.day)) {
                             ForEach(group.items) { item in rows(item) }
                         }
@@ -143,12 +163,17 @@ struct ActivitySheet: View {
                 }
                 if let next {
                     Button("Show earlier") { Task { await loadMore(before: next) } }
-                        .listRowBackground(Theme.row)
+                        .listRowBackground(rowBackground)
                 } else if loaded && items.isEmpty {
                     Section {
-                        Text(agent.map { "Nothing from \($0.name) yet." } ?? "Nothing yet. What the team does shows up here.")
-                            .foregroundStyle(.secondary)
+                        if plain {
+                            EmptyTab(icon: "list.bullet", line: agent.map { "Nothing from \($0.name) yet." } ?? "What the team does shows up here.")
+                        } else {
+                            Text(agent.map { "Nothing from \($0.name) yet." } ?? "Nothing yet. What the team does shows up here.")
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .listRowBackground(rowBackground)
                 }
                 if !loaded && error == nil {
                     SkeletonSections(sections: 2, rows: 3)
@@ -159,7 +184,21 @@ struct ActivitySheet: View {
 
     @ViewBuilder private var upcomingSection: some View {
         let routines = (approvals?.upcoming ?? []).filter(mine(\.agent))
-        if !routines.isEmpty {
+        if !routines.isEmpty, plain {
+            Section {
+                ForEach(routines) { r in
+                    Button { go(r.conversationId) } label: {
+                        PlainRow(icon: r.isWatch ? "eye" : "calendar", tint: chat.agent(r.agent).tint,
+                                 title: r.title,
+                                 detail: Schedule.label(time: r.time, days: r.days)
+                                    + (agent == nil ? " · \(chat.agent(r.agent).name)" : ""),
+                                 time: r.nextRun.flatMap(Wire.parse).map { ActivityDays.upcoming($0) })
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(rowBackground)
+                }
+            } header: { header("Scheduled") }
+        } else if !routines.isEmpty {
             Section("Coming up") {
                 ForEach(routines) { r in
                     Button { go(r.conversationId) } label: {
@@ -175,7 +214,7 @@ struct ActivitySheet: View {
                             }
                         }
                     }
-                    .listRowBackground(Theme.row)
+                    .listRowBackground(rowBackground)
                 }
             }
         }
@@ -229,7 +268,7 @@ struct ActivitySheet: View {
             .contentShape(Rectangle())
             .multilineTextAlignment(.leading)
         }
-        .listRowBackground(Theme.row)
+        .listRowBackground(rowBackground)
         .accessibilityHint(open ? "Folds the day" : "Shows the day")
         if open {
             ForEach(group.items) { item in rows(item) }
@@ -247,11 +286,11 @@ struct ActivitySheet: View {
             }
         } label: {
             ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: agent == nil,
-                        names: (item.agents ?? []).map { chat.agent($0).name }, unfolded: open)
+                        names: (item.agents ?? []).map { chat.agent($0).name }, unfolded: open, plain: plain)
                 .multilineTextAlignment(.leading) // the Mac centres a button's lines
         }
         .disabled(item.children == nil && item.conversationId == nil)
-        .listRowBackground(Theme.row)
+        .listRowBackground(rowBackground)
         if open {
             ForEach(item.children ?? []) { line in
                 Button { go(line.conversationId) } label: {
@@ -259,7 +298,7 @@ struct ActivitySheet: View {
                         .multilineTextAlignment(.leading)
                 }
                 .disabled(line.conversationId == nil)
-                .listRowBackground(Theme.row)
+                .listRowBackground(rowBackground)
             }
         }
     }
@@ -313,6 +352,8 @@ struct WaitingSection: View {
     let reload: () async -> Void
     /// A chat to open: a chat id, "main" or "team".
     let open: (String?) -> Void
+    /// The agent sheet's Approvals tab: its own title, as the other tabs' headers.
+    var sheetTitle: String? = nil
 
     @State private var busy: Set<String> = []
     @State private var error: String?
@@ -426,7 +467,11 @@ struct WaitingSection: View {
                         .listRowBackground(Theme.row)
                 }
             } header: {
-                Text("Waiting for you")
+                if let sheetTitle {
+                    Text(sheetTitle).font(.headline).foregroundStyle(.primary).textCase(nil).padding(.leading, -4)
+                } else {
+                    Text("Waiting for you")
+                }
             } footer: {
                 if !rows.isEmpty { Text("Swipe an objective to accept or drop it on its own.") }
             }
@@ -531,9 +576,20 @@ struct ActivityRow: View {
     /// Who, for a grouped row of more than one agent.
     var names: [String] = []
     var unfolded = false
+    /// The agent sheet's tabs: Muse's row, a round grey icon, the title, a line, the time.
+    var plain = false
 
     var body: some View {
-        if item.kind == "quiet" { quiet } else { full }
+        if item.kind == "quiet" { quiet } else if plain { plainRow } else { full }
+    }
+
+    private var plainRow: some View {
+        PlainRow(icon: ActivityRow.symbol(item.kind), tint: item.kind == "failed" ? .red : agent.tint,
+                 title: heading + ((item.count ?? 1) > 1 && item.kind != "objectives" ? " ×\(item.count!)" : ""),
+                 detail: item.detail.map { String($0.markdown.characters) },
+                 time: item.date?.formatted(date: .omitted, time: .shortened),
+                 chevron: item.children == nil ? nil : unfolded)
+            .opacity(item.kind == "cancelled" ? 0.6 : 1)
     }
 
     private var quiet: some View {
@@ -618,6 +674,73 @@ struct ActivityRow: View {
         case "errand": "safari"
         default: "circle.fill"
         }
+    }
+}
+
+/// A row of the agent sheet's tabs, as Muse's: a round grey icon (the agent's colour in it), the title, a line under
+/// it, the time on the right.
+struct PlainRow: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    var detail: String?
+    var time: String?
+    /// Folded (false) or open (true) for a row with lines under it; nil for none.
+    var chevron: Bool? = nil
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(Theme.row, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 6)
+            if let time {
+                Text(time).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let chevron {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(chevron ? 180 : 0))
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An empty tab of the agent's sheet, as Muse's: an icon and one line, in the middle.
+struct EmptyTab: View {
+    let icon: String
+    let line: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(.tertiary)
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 50)
     }
 }
 

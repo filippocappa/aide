@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Tapping Pebble or its name in a chat (2026-12-09, after Meta's Muse's avatar sheet): Pebble in its frame, the name
-/// and whether it can be reached, then four tabs: what it did, what waits for your OK, what's coming up, and who it is
-/// (how it's told to work, what it remembers, what it can reach). For Aide it's the whole team's activity; for a
+/// and whether it can be reached, then four tabs: what it did, what waits for your OK (Approvals), what's scheduled, and
+/// who it is (how it's told to work, what it remembers). What each can reach is on the sidebar's Connectors page. For Aide it's the whole team's activity; for a
 /// specialist, its own. A line tapped opens its chat once the sheet is gone (`open`).
 struct AgentSheet: View {
     enum Tab: CaseIterable {
@@ -12,7 +12,7 @@ struct AgentSheet: View {
             switch self {
             case .activity: "list.bullet"
             case .waiting: "checkmark.shield"
-            case .upcoming: "clock"
+            case .upcoming: "calendar"
             case .identity: "touchid"
             }
         }
@@ -20,8 +20,8 @@ struct AgentSheet: View {
         var title: String {
             switch self {
             case .activity: "Activity"
-            case .waiting: "Waiting for you"
-            case .upcoming: "Coming up"
+            case .waiting: "Approvals"
+            case .upcoming: "Scheduled"
             case .identity: "Identity"
             }
         }
@@ -160,15 +160,6 @@ struct AgentSheet: View {
                     }
                 }
                 .buttonStyle(.plain)
-                if !agent.connectors.isEmpty {
-                    DetailCard("Can reach",
-                               note: "Anything that sends, changes or deletes waits for your OK.", padding: 0) {
-                        ForEach(Array(agent.connectors.enumerated()), id: \.element.id) { i, connector in
-                            if i > 0 { RowDivider(leading: 52) }
-                            ConnectorRow(connector: connector)
-                        }
-                    }
-                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
