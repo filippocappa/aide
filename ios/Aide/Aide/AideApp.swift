@@ -173,6 +173,11 @@ struct ContentView: View {
     @State private var waiting = 0
     /// The You tab's page.
     @AppStorage("youPart") private var you = YouPart.health
+    @EnvironmentObject private var chat: ChatViewModel
+    /// The sidebar (2026-12-09, after Meta's Muse): ☰ on the chat slides the whole app aside for it.
+    @State private var drawer = false
+    /// A drag on the app while the sidebar shows: how far back toward closing (≤ 0).
+    @State private var drawerDrag: CGFloat = 0
 
     /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
     /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
@@ -181,23 +186,52 @@ struct ContentView: View {
     enum Tab { case chat, today, goals, study, you }
 
     var body: some View {
-        TabView(selection: $tab) {
-            HomeView(waiting: $waiting)
-                .tabItem { Label("Chat", systemImage: "bubble.left") }
-                .tag(Tab.chat)
-            TodayView(waiting: $waiting, part: .day)
-                .tabItem { Label("Today", systemImage: "sun.max") }
-                .tag(Tab.today)
-                .badge(waiting)
-            TodayView(waiting: $waiting, part: .goals)
-                .tabItem { Label("Goals", systemImage: "scope") }
-                .tag(Tab.goals)
-            StudyView()
-                .tabItem { Label("Study", systemImage: "book") }
-                .tag(Tab.study)
-            YouView(part: $you)
-                .tabItem { Label("You", systemImage: "person.crop.circle") }
-                .tag(Tab.you)
+        GeometryReader { geo in
+            let width = min(geo.size.width * 0.84, 360)
+            let shift = drawer ? max(0, width + drawerDrag) : 0
+            ZStack(alignment: .leading) {
+                Theme.background.ignoresSafeArea()
+                ChatsView(openTeam: openTeam, drawer: drawerItems)
+                    .frame(width: width)
+                    .opacity(Double(shift / width))
+                    .offset(x: (shift - width) * 0.2)
+                    .allowsHitTesting(drawer)
+                    .accessibilityHidden(!drawer)
+                tabs
+                    .environment(\.openDrawer, openDrawer)
+                    .mask { RoundedRectangle(cornerRadius: shift > 0 ? 44 : 0, style: .continuous).ignoresSafeArea() }
+                    .overlay {
+                        // The app aside: a tap or a drag to the left brings it back.
+                        Color.black.opacity(0.0001 + 0.12 * Double(shift / width))
+                            .ignoresSafeArea()
+                            .allowsHitTesting(drawer)
+                            .onTapGesture { closeDrawer() }
+                            .gesture(DragGesture(minimumDistance: 8)
+                                .onChanged { drawerDrag = min(0, $0.translation.width) }
+                                .onEnded { value in
+                                    if value.predictedEndTranslation.width < -width / 3 {
+                                        closeDrawer()
+                                    } else {
+                                        withAnimation(.snappy) { drawerDrag = 0 }
+                                    }
+                                })
+                            .accessibilityLabel("Close the sidebar")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityHidden(!drawer)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 44, style: .continuous)
+                            .strokeBorder(.white.opacity(0.1 * Double(shift / width)), lineWidth: 1)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(shift > 0 ? 0.18 : 0), radius: 24)
+                    .offset(x: shift)
+            }
+        }
+        // Something picked in the sidebar opened a chat: the app comes back on it.
+        .onChange(of: chat.isChatOpen) { _, open in
+            if open, drawer { tab = .chat; closeDrawer() }
         }
         // Settings asked for (a link, Siri, onboarding): its page in You.
         .onChange(of: env.showSettings) { _, asked in
@@ -269,6 +303,61 @@ struct ContentView: View {
         .sheet(isPresented: $recorder.showSheet) { RecorderSheet() }
         .sheet(isPresented: $digest.isPresented) { DigestSheet() }
         .stage(item: $env.browser)
+    }
+
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            HomeView(waiting: $waiting)
+                .tabItem { Label("Chat", systemImage: "bubble.left") }
+                .tag(Tab.chat)
+            TodayView(waiting: $waiting, part: .day)
+                .tabItem { Label("Today", systemImage: "sun.max") }
+                .tag(Tab.today)
+                .badge(waiting)
+            TodayView(waiting: $waiting, part: .goals)
+                .tabItem { Label("Goals", systemImage: "scope") }
+                .tag(Tab.goals)
+            StudyView()
+                .tabItem { Label("Study", systemImage: "book") }
+                .tag(Tab.study)
+            YouView(part: $you)
+                .tabItem { Label("You", systemImage: "person.crop.circle") }
+                .tag(Tab.you)
+        }
+    }
+
+    private var drawerItems: ChatsView.Drawer {
+        let items: [(Tab, String, String)] = [(.chat, "Chat", "bubble.left"), (.today, "Today", "sun.max"),
+                                              (.goals, "Goals", "scope"), (.study, "Study", "book"),
+                                              (.you, "You", "person.crop.circle")]
+        return ChatsView.Drawer(
+            items: items.map { item in
+                .init(id: item.1, title: item.1, icon: item.2, selected: tab == item.0) {
+                    tab = item.0
+                    if item.0 == .chat { Task { await chat.openHome() } } else { closeDrawer() }
+                }
+            },
+            settings: { show(.settings); closeDrawer() })
+    }
+
+    private func openDrawer() {
+        drawerDrag = 0
+        withAnimation(.spring(duration: 0.38, bounce: 0.12)) { drawer = true }
+    }
+
+    private func closeDrawer() {
+        withAnimation(.spring(duration: 0.34, bounce: 0.08)) {
+            drawer = false
+            drawerDrag = 0
+        }
+        chat.isChatOpen = true
+    }
+
+    /// The team's group chat, from the sidebar: on the Chat tab, pushed over the chat.
+    private func openTeam() {
+        tab = .chat
+        closeDrawer()
+        env.showTeam = true
     }
 
     private func show(_ part: YouPart) {

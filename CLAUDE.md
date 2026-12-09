@@ -390,17 +390,22 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   refresh sends it too). Old chats (#81): grouped Pinned, Today, This week, Earlier; archived after 14 days untouched
   (`archive_idle`, not course or routine chats) or by hand, a new message brings one back; Delete asks first and
   leaves the agent's memory as it is; no compression yet.
-  Home (2026-12-09, after Meta's Muse, step 1 of a simpler app): the Team tab is the chat itself (`HomeView`), Aide's
-  unless another was picked; ☰ opens the team and the latest chats (`ChatsView`, now a menu), ✎ a new chat with Aide;
-  the chat you last wrote in carries on at launch if that was in the last 3 hours (an agent's post doesn't count), else a blank one with Aide on the day's greeting.
+  Home (2026-12-09, after Meta's Muse, step 1 of a simpler app): the Chat tab is the chat itself (`HomeView`): Aide's
+  home chat, one endless chat (`GET /v1/conversations/home`, never archived; `ChatViewModel.openHome`, its id kept for
+  offline), with the day's greeting at its end until you've written that day; ✎ a side chat with Aide; the chat you last
+  wrote in carries on at launch if that was in the last 3 hours (an agent's post doesn't count). On the server, every
+  chat's turns that fall out of the model's window (`_window`, past 20–29) are summarised by the fast model in the
+  background before the window moves (`_summarise_ahead`; `summary`, `summary_turns` on conversations), the summary in
+  the window's note. ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
+  `drawer`): the tabs, the team, side chats, and Settings, search and New chat at the foot; a tap or drag on the app
+  closes it. On the Mac ☰ is still a sheet (`ChatsView` as the menu).
   Steps 2 and 3 (2026-12-09): under Pebble a pill with the agent's name and what it's doing (the step, another chat
   answering, or what waits for you) opens Activity (waiting, coming up, the feed); the phone's tabs are Chat · Today ·
   Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
   that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
-  the microphone until there's something to send, ✎ and … in one glass capsule. Next, maybe: one endless chat with Aide, as
-  Muse has (old history compressed on the server).
+  the microphone until there's something to send, ✎ and … in one glass capsule.
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is

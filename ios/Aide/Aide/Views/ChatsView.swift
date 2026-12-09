@@ -23,6 +23,21 @@ struct ChatsView: View {
     @State private var infoAction: (Agent, AgentInfoSheet.Action)?
     /// The team's group chat, which `HomeView` pushes once the menu is gone.
     let openTeam: () -> Void
+    /// On the phone (2026-12-09, after Meta's Muse) this is a sidebar the whole app slides aside for, not a sheet: the
+    /// tabs on top, Settings, search and a new chat at the bottom. Nil: the sheet (the Mac).
+    var drawer: Drawer? = nil
+
+    struct Drawer {
+        struct Item: Identifiable {
+            let id: String
+            let title: String
+            let icon: String
+            let selected: Bool
+            let pick: () -> Void
+        }
+        let items: [Item]
+        let settings: () -> Void
+    }
 
     /// How many of the latest chats the menu lists; the rest are in each agent's Past chats.
     private static let recent = 8
@@ -31,10 +46,15 @@ struct ChatsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    TopBlock("Chats") {
-                        EmptyView()
-                    } trailing: {
-                        EmptyView()
+                    if let drawer {
+                        items(drawer).padding(.top, 8)
+                        heading("Team")
+                    } else {
+                        TopBlock("Chats") {
+                            EmptyView()
+                        } trailing: {
+                            EmptyView()
+                        }
                     }
                     VStack(spacing: 0) {
                         TeamRow(agents: chat.agents, latest: chat.team.last,
@@ -50,11 +70,7 @@ struct ChatsView: View {
                     }
                     .card(padding: 0)
                     if !latest.isEmpty {
-                        Text("Recent")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-                            .padding(.top, 8)
+                        heading(drawer == nil ? "Recent" : "Side chats")
                         VStack(spacing: 0) {
                             ForEach(Array(latest.enumerated()), id: \.element.id) { index, conversation in
                                 if index > 0 { RowDivider(leading: 50) }
@@ -70,6 +86,7 @@ struct ChatsView: View {
                 .padding(.bottom, 16)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom) { if let drawer { bottomBar(drawer) } }
             .sheet(item: $pastChats, onDismiss: runChoice) { agent in
                 PastChatsSheet(agent: agent) { choice = $0; pastChats = nil }
             }
@@ -95,11 +112,70 @@ struct ChatsView: View {
 
     private var loading: Bool { settings.isConfigured && !chat.conversationsLoaded }
 
-    /// The latest chats of the whole team, newest first; the one on screen isn't among them.
+    private func heading(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .padding(.top, 8)
+    }
+
+    /// The sidebar's tabs, as Muse lists its own: a row each, the one showing filled in.
+    private func items(_ drawer: Drawer) -> some View {
+        VStack(spacing: 2) {
+            ForEach(drawer.items) { item in
+                Button(action: item.pick) {
+                    Label(item.title, systemImage: item.icon)
+                        .font(.body.weight(item.selected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .labelStyle(DrawerLabel())
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .background(item.selected ? Theme.row : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(item.selected ? .isSelected : [])
+            }
+        }
+    }
+
+    /// Settings and search at the sidebar's foot, and a new chat with Aide, as Muse has them.
+    private func bottomBar(_ drawer: Drawer) -> some View {
+        HStack(spacing: 10) {
+            Button(action: drawer.settings) { DrawerGlyph(name: "gearshape") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+            Button { pastChats = chat.orchestrator } label: { DrawerGlyph(name: "magnifyingglass") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Search chats")
+            Spacer()
+            Button { Task { await chat.startChat(with: chat.orchestrator) } } label: {
+                Label("New chat", systemImage: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
+                    .glass(in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!settings.isConfigured)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+        .background {
+            LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// The latest chats of the whole team, newest first; the one on screen and Aide's home chat (its row is Aide's)
+    /// aren't among them.
     private var latest: [Conversation] {
         let chats = chat.conversations.filter { conversation in
             !conversation.isArchived && conversation.routine == nil && conversation.id != chat.conversationID
-                && (conversation.id != "main" || conversation.preview != nil)
+                && !conversation.isHome && (conversation.id != "main" || conversation.preview != nil)
         }
         return Array(chats.prefix(Self.recent)) // the server lists them newest first
     }
@@ -109,7 +185,10 @@ struct ChatsView: View {
     }
 
     private func row(_ agent: Agent) -> some View {
-        AgentRow(agent: agent, latest: chat.chats(with: agent).first, working: chat.working(for: agent),
+        // Aide's row is its home chat, where tapping it goes (`talk(to:)`).
+        let chats = chat.chats(with: agent)
+        let latest = agent.orchestrator ? chats.first(where: \.isHome) ?? chats.first : chats.first
+        return AgentRow(agent: agent, latest: latest, working: chat.working(for: agent),
                  mood: mood(agent), loading: loading) {
             Task { await chat.talk(to: agent) }
         }
@@ -191,6 +270,29 @@ struct ChatsView: View {
         guard let picked = choice else { return }
         choice = nil
         Task { await chat.run(picked) }
+    }
+}
+
+/// A sidebar row's icon and title, the icons in one column.
+private struct DrawerLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.font(.body).frame(width: 26)
+            configuration.title
+        }
+    }
+}
+
+/// A round glass button at the sidebar's foot.
+private struct DrawerGlyph: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.primary)
+            .frame(width: 48, height: 48)
+            .glass(in: Circle())
     }
 }
 

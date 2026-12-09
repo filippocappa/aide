@@ -253,6 +253,12 @@ final class APIClient {
         return list.conversations
     }
 
+    /// The agent's home chat (docs/API.md, `GET /v1/conversations/home`): made the first time it's asked for. Kept for
+    /// offline, so the app opens on it without the server.
+    func homeConversation(agent: String) async throws -> Conversation {
+        try await remembered("home-\(agent)", "/v1/conversations/home", query: [URLQueryItem(name: "agent", value: agent)])
+    }
+
     /// Pins or archives a chat, or takes it back (docs/API.md, "Pinned and archived"): its row as it is now.
     func changeConversation(_ id: String, pinned: Bool? = nil, archived: Bool? = nil) async throws -> Conversation {
         try await send("PATCH", "/v1/conversations/\(id)", body: ConversationChange(pinned: pinned, archived: archived))

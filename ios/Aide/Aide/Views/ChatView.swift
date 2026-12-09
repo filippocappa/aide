@@ -76,6 +76,12 @@ struct ChatView: View {
     /// The home page's blank chat with Aide: the greeting instead of Pebble big in the middle.
     private var greets: Bool { home != nil && chat.agent.orchestrator && settings.isConfigured && chat.loadError == nil }
 
+    /// Aide's home chat before you've written in it today: the day's greeting at its end, as a blank chat has it on top.
+    private var greetsToday: Bool {
+        greets && chat.isHome && !isEmpty && !chat.isSending && chat.queued.isEmpty
+            && !chat.messages.contains { $0.role == .user && ($0.at.map(Calendar.current.isDateInToday) ?? false) }
+    }
+
     private var replying: Bool { (chat.isSending || chat.isActing) && !voice.isActive }
 
     /// Photos a message takes: Coach's chats take a day's meals at once, like the Food log.
@@ -410,6 +416,7 @@ struct ChatView: View {
                         }
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
                     }
+                    if greetsToday { greeting.padding(.top, 20).transition(.opacity) }
                     if chat.isOpening { ThinkingRow(label: "Getting your digest…") }
                     if chat.isSending, !chat.liveTeam.isEmpty {
                         TeamThread(messages: chat.liveTeam, live: true).transition(.opacity)

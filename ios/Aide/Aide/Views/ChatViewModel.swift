@@ -36,6 +36,7 @@ final class ChatViewModel: ObservableObject {
     private static let agentKey = "agentID"
     private static let wroteKey = "chatWroteAt"
     private static let wroteChatKey = "chatWroteIn"
+    private static let homeKey = "homeChat"
 
     /// How long the chat you last wrote in stays the one the app opens on (the home, 2026-12-09). An agent posting in a
     /// chat (a routine, Coach's evening line) doesn't count: only what you wrote does.
@@ -53,6 +54,15 @@ final class ChatViewModel: ObservableObject {
         UserDefaults.standard.set(Date(), forKey: Self.wroteKey)
         UserDefaults.standard.set(chat, forKey: Self.wroteChatKey)
     }
+
+    /// Aide's home chat (2026-12-09, after Meta's Muse): one endless chat the app opens on; the server summarises its
+    /// old turns. Kept from the last time, so the app opens on it before the server answers.
+    @Published private(set) var homeID: String? = UserDefaults.standard.string(forKey: homeKey) {
+        didSet { UserDefaults.standard.set(homeID, forKey: Self.homeKey) }
+    }
+    var isHome: Bool { conversationID != nil && conversationID == homeID }
+    /// The app opened on the chat you last wrote in (within `carryOn`), not on the home chat.
+    let carriedOn: Bool
 
     @Published private(set) var messages: [Message] = []
     @Published private(set) var pending: [PendingAction] = []
@@ -166,13 +176,15 @@ final class ChatViewModel: ObservableObject {
     init(api: APIClient, cache: ChatCache? = nil) {
         self.api = api
         self.cache = cache ?? .shared
-        // The app opens on the chat you last wrote in if that was in the last three hours, else on a blank chat with Aide.
+        // The app opens on the chat you last wrote in if that was in the last three hours, else on Aide's home chat
+        // (`openHome`; the one kept from last time meanwhile, or a blank chat with Aide before there is one).
         let last = UserDefaults.standard.string(forKey: Self.conversationKey)
-        if Self.wroteRecently(in: last) {
+        carriedOn = Self.wroteRecently(in: last)
+        if carriedOn {
             conversationID = last
             agentID = UserDefaults.standard.string(forKey: Self.agentKey) ?? Agent.aide.id
         } else {
-            conversationID = nil
+            conversationID = UserDefaults.standard.string(forKey: Self.homeKey)
             agentID = Agent.aide.id
         }
         queue = self.cache.loadOutbox()
@@ -201,7 +213,7 @@ final class ChatViewModel: ObservableObject {
     /// one before 17:00, the evening one after. A digest-only chat you never answered is cleared away first,
     /// so tapping New chat repeatedly doesn't pile them up. If the server can't, it's a blank chat as before.
     func startNewChat(digest kind: String? = nil) async {
-        let unanswered = messages.count == 1 && messages[0].role == .assistant ? conversationID : nil
+        let unanswered = messages.count == 1 && messages[0].role == .assistant && !isHome ? conversationID : nil
         reset()
         agentID = orchestrator.id
         isChatOpen = true
@@ -220,7 +232,7 @@ final class ChatViewModel: ObservableObject {
     /// A blank chat with a specialist (or Aide, without the digest greeting). The server conversation is created
     /// with the first message.
     func newChat(with agent: Agent) async {
-        let unanswered = messages.count == 1 && messages[0].role == .assistant ? conversationID : nil
+        let unanswered = messages.count == 1 && messages[0].role == .assistant && !isHome ? conversationID : nil
         reset()
         agentID = agent.id
         isChatOpen = true
@@ -232,9 +244,25 @@ final class ChatViewModel: ObservableObject {
         await newChat(with: agent)
     }
 
-    /// Carry on with the agent's latest chat, or start one if there's none yet.
+    /// Carry on with the agent's latest chat, or start one if there's none yet. Aide's is its home chat.
     func talk(to agent: Agent) async {
+        if agent.orchestrator { return await openHome() }
         if let latest = chats(with: agent).first { await open(latest) } else { await startChat(with: agent) }
+    }
+
+    /// Opens Aide's home chat: the one kept from last time at once, then the server's (made the first time). An older
+    /// server without home chats: a blank chat with Aide, as before.
+    func openHome() async {
+        if let id = homeID {
+            if id != conversationID || messages.isEmpty { await open(id: id) }
+        } else if conversationID != nil {
+            await newChat(with: orchestrator)
+        }
+        isChatOpen = true
+        guard let row = try? await api.homeConversation(agent: orchestrator.id), row.id != homeID else { return }
+        let wasHome = conversationID == nil || conversationID == homeID
+        homeID = row.id
+        if wasHome { await open(id: row.id) } // still on the old one (deleted) or the blank chat: the new one
     }
 
     /// The agent's chats, newest first, not the archived ones (#81). Not routine chats: their posts are notes on

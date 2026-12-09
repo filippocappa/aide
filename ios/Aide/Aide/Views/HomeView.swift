@@ -2,13 +2,16 @@ import SwiftUI
 
 /// The Team tab, the app's home (2026-12-09, after Meta's Muse: you open the app and you're in the chat, with no list
 /// to choose from first). It's the chat itself: Aide's, or whichever was picked last. ☰ opens the team and the latest
-/// chats (`ChatsView`), ✎ a new chat with Aide. At launch the chat you last wrote in carries on if that was in the
-/// last three hours (`ChatViewModel.carryOn`); otherwise a new chat with Aide opens on the day's greeting. The router hands each message in Aide's
+/// chats (`ChatsView`), ✎ a side chat with Aide. At launch the chat you last wrote in carries on if that was in the
+/// last three hours (`ChatViewModel.carryOn`); otherwise Aide's home chat, one endless chat, with the day's greeting
+/// at its end until you've written today. The router hands each message in Aide's
 /// chat to the specialist it's for, so there's rarely a reason to open another agent's chat.
 struct HomeView: View {
     @EnvironmentObject private var chat: ChatViewModel
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var env: AppEnvironment
+    /// The phone's sidebar (`ContentView`): ☰ slides the app aside for it. Nil: the menu is a sheet (the Mac).
+    @Environment(\.openDrawer) private var openDrawer
     /// Things waiting for your OK: the tab's badge, and a chip in the greeting.
     @Binding var waiting: Int
     @State private var showMenu = false
@@ -51,7 +54,7 @@ struct HomeView: View {
     /// `chat.isChatOpen` is true while the chat is on screen; off while the menu is up, so a pick in it shows.
     private func openMenu() {
         chat.isChatOpen = false
-        showMenu = true
+        if let openDrawer { openDrawer() } else { showMenu = true }
     }
 
     private func menuClosed() {
@@ -63,7 +66,7 @@ struct HomeView: View {
     }
 
     /// Which chat the app opens on is decided before anything loads (`ChatViewModel.init`: the one you last wrote in,
-    /// if that was in the last three hours, else a blank one with Aide); here the chat is just marked on screen.
+    /// if that was in the last three hours, else Aide's home chat, `openHome`).
     private func start() async {
         guard settings.isConfigured, !started else { return }
         started = true
@@ -76,9 +79,18 @@ struct HomeView: View {
         #endif
         // Aide's id on this server, if it isn't the usual one.
         await chat.loadAgents()
-        if chat.conversationID == nil, chat.messages.isEmpty, chat.agentID == Agent.aide.id,
-           chat.orchestrator.id != Agent.aide.id {
-            await chat.newChat(with: chat.orchestrator)
-        }
+        if !chat.carriedOn { await chat.openHome() }
+    }
+}
+
+/// Opens the phone's sidebar (`ContentView`); nil where there's none.
+private struct OpenDrawerKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openDrawer: (() -> Void)? {
+        get { self[OpenDrawerKey.self] }
+        set { self[OpenDrawerKey.self] = newValue }
     }
 }

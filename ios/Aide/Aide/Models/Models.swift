@@ -287,8 +287,11 @@ struct Conversation: Decodable, Identifiable, Hashable {
     /// Kept at the top of its agent's chats, or moved to the Archive (#81). Nil from older servers: neither.
     var pinned: Bool? = nil
     var archived: Bool? = nil
+    /// The agent's home chat (2026-12-09): one endless chat the app opens on, never archived. Nil from older servers.
+    var home: Bool? = nil
 
     var isPinned: Bool { pinned == true }
+    var isHome: Bool { home == true }
     var isArchived: Bool { archived == true }
 }
 struct ConversationList: Decodable { let conversations: [Conversation] }
