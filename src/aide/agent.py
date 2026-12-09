@@ -592,7 +592,7 @@ class Agent:
         returns None for Aide to answer."""
         name = AGENTS[agent].name
         self._consulted.append(agent)
-        activity.record(self.db.conn, ORCHESTRATOR, "ask", f"Handed to {name}", text or "(photos)",
+        activity.record(self.db.conn, ORCHESTRATOR, "ask", looking(agent), text or "(photos)",
                         conversation or channel)
         body = "\n".join([text, *(f"[Photo {p}]" for p in photos), *self._file_lines(self._files)])
         model = self.db.conversation_model(conversation_id) or self.model
@@ -602,8 +602,8 @@ class Agent:
         elif photos:
             model = self.smart_model
         chat = "\n".join(lines)
-        note = (f"[In Aide's chat: the user wrote to Aide and it's yours to answer. Answer them directly as yourself "
-                f"(they see your name on the reply){'. The chat so far, oldest first:' if chat else ''}]"
+        note = (f"[In Aide's chat: the user wrote to Aide and it's yours to answer. Answer them directly, "
+                f"as Aide in the first person (they see only Aide){'. The chat so far, oldest first:' if chat else ''}]"
                 f"{chr(10) + chat if chat else ''}\n\nThe user's message:\n{body}")
         asked = [{"role": "user", "content": await self._stamp(channel, note, agent=agent)}]
         self._routing, self._passed = agent, None
