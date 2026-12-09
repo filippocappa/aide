@@ -144,12 +144,12 @@ def test_tool_sets_follow_the_table(env):
     routines = {"list_routines", "create_routine", "update_routine", "rewrite_routine", "delete_routine"}
     # Aide delegates: besides the common tools, only the web, maps and ask_agent.
     assert names["aide"] == {"web_search", "fetch_page", "find_places", "ask_agent", "get_current_time", "remember",
-                             "forget", "cancel_queued", *routines}
+                             "forget", "change_style", "cancel_queued", *routines}
     assert {t.name for t in agent.tools} >= {"create_reminder", "health", "send_mail", "create_event"}  # runs the queue
     assert names["coach"] == {"health", "list_habits", "list_events", "web_search", "fetch_page", "ask_agent",
-                              "get_current_time", "remember", "forget", "cancel_queued", *routines}
+                              "get_current_time", "remember", "forget", "change_style", "cancel_queued", *routines}
     assert names["finance"] == {"web_search", "fetch_page", "ask_agent", "get_current_time", "remember", "forget",
-                                "cancel_queued", *routines}
+                                "change_style", "cancel_queued", *routines}
     assert names["professor"] == {*names["finance"], "list_events"}  # plus the study tools, which this env hasn't
     assert all(routines <= names[a] for a in AGENTS)
     assert {"create_event", "send_mail", "create_reminder", "find_places"} <= names["secretary"]
