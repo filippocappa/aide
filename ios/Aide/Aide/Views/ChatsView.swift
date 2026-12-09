@@ -141,7 +141,7 @@ struct ChatsView: View {
             section("More")
             Button { connectors = true } label: {
                 Label("Connectors", systemImage: "powerplug")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
                     .labelStyle(DrawerLabel())
                     .padding(.horizontal, 14)
@@ -173,15 +173,15 @@ struct ChatsView: View {
                     ArchivedChatsPage(menu: sideChatMenu)
                 } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "archivebox").font(.system(size: 20, weight: .medium)).frame(width: 30)
-                        Text("Archived").font(.system(size: 17, weight: .medium))
+                        Image(systemName: "archivebox").font(.system(size: 18)).frame(width: 28)
+                        Text("Archived").font(.system(size: 16, weight: .medium))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text("\(archivedSideChats.count)").foregroundStyle(.secondary)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 50)
+                    .frame(minHeight: 46)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowPress(radius: 14))
@@ -218,11 +218,11 @@ struct ChatsView: View {
             ForEach(drawer.items) { item in
                 Button(action: item.pick) {
                     Label(item.title, systemImage: item.icon)
-                        .font(.system(size: 17, weight: item.selected ? .semibold : .medium))
+                        .font(.system(size: 16, weight: item.selected ? .semibold : .medium))
                         .foregroundStyle(.primary)
                         .labelStyle(DrawerLabel())
                         .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                         .background(item.selected ? Theme.row : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(Rectangle())
                 }
@@ -403,7 +403,7 @@ struct ChatsView: View {
 private struct DrawerLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 14) {
-            configuration.icon.font(.system(size: 22, weight: .medium)).frame(width: 30)
+            configuration.icon.font(.system(size: 20, weight: .regular)).frame(width: 28)
             configuration.title
         }
     }
@@ -519,11 +519,11 @@ private struct SideChatRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 14) {
-                PebbleMark(size: 22, figure: agent.figure)
+                PebbleMark(size: 20, figure: agent.figure)
                     .foregroundStyle(agent.tint)
-                    .frame(width: 30)
+                    .frame(width: 28)
                 Text(conversation.title ?? conversation.preview ?? "New chat")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,9 +555,9 @@ private struct SideChatPreview: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            PebbleMark(size: 22, figure: agent.figure).foregroundStyle(agent.tint).frame(width: 30)
+            PebbleMark(size: 20, figure: agent.figure).foregroundStyle(agent.tint).frame(width: 28)
             Text(conversation.title ?? conversation.preview ?? "New chat")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .lineLimit(1)
         }
         .padding(.horizontal, 16)
