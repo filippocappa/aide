@@ -635,7 +635,7 @@ struct ConnectorsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Connectors")
-                    .font(.largeTitle.weight(.bold))
+                    .font(.title2.weight(.bold))
                     .padding(.top, 4)
                 Text("What the team can reach. Anything that sends, changes or deletes waits for your OK.")
                     .font(.subheadline)

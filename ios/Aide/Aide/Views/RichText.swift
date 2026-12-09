@@ -11,18 +11,18 @@ struct RichText: View {
             ForEach(Array(RichText.parse(text).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .paragraph(let s):
-                    Text(s.markdown).lineSpacing(3)
+                    Text(s.markdown).lineSpacing(2)
                 case .heading(let s):
                     Text(s.markdown).font(.headline).padding(.top, 4)
                 case .bullet(let s):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(.secondary)
-                        Text(s.markdown).lineSpacing(3)
+                        Text(s.markdown).lineSpacing(2)
                     }
                 case .numbered(let n, let s):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(n).foregroundStyle(.secondary).monospacedDigit()
-                        Text(s.markdown).lineSpacing(3)
+                        Text(s.markdown).lineSpacing(2)
                     }
                 case .event:
                     EmptyView() // always folded into an agenda by parse()

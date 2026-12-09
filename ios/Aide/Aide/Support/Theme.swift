@@ -89,6 +89,12 @@ enum Theme {
     /// Your messages: the accent, as iMessage's blue.
     static let userBubble = accent
     static let userBubbleText = onAccent
+    /// Words in the chat's bubbles and the message box: 16 pt on the phone, as Muse's (2026-12-09); the Mac's body.
+    #if os(iOS)
+    static let chatText = Font.callout
+    #else
+    static let chatText = Font.body
+    #endif
 }
 
 /// The Health scores' rings (docs/API.md, "Scores"): Strain orange, Sleep indigo, Recovery green, amber or red by how
@@ -336,6 +342,13 @@ struct TopBlock<Content: View, Trailing: View>: View {
         self.trailing = trailing()
     }
 
+    /// A tab's title: 22 pt bold on the phone, as Muse's pages (2026-12-09); the Mac keeps the large title.
+    #if os(iOS)
+    private static var titleFont: Font { .title2.bold() }
+    #else
+    private static var titleFont: Font { .largeTitle.bold() }
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -349,7 +362,7 @@ struct TopBlock<Content: View, Trailing: View>: View {
                     if let titleView {
                         titleView.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        Text(title).font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(title).font(Self.titleFont).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     trailing
                 }

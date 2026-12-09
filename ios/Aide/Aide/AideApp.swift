@@ -26,6 +26,11 @@ struct AideApp: App {
                 .environmentObject(env.location)
                 .environmentObject(env.screenTime)
                 .tint(Theme.accent)
+                #if os(iOS)
+                // Never smaller than iOS's own default text: on the smallest Text Size the chat read at 14 pt
+                // against Muse's 16 (2026-12-09). Larger sizes still grow it.
+                .dynamicTypeSize(.large...)
+                #endif
                 .task {
                     await env.refreshAll()
                     await LectureRecorder.shared.recover() // a recording the app was ended in the middle of
@@ -67,6 +72,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // A page's title 22 pt bold, as Muse's (2026-12-09), not iOS's 34; the type under it is Muse's sizes too.
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 22, weight: .bold)]
         UNUserNotificationCenter.current().setNotificationCategories(NudgeBook.categories) // #84
         // HealthKit's background wake-ups only reach observers set up during launch.
         Task { if !env.settings.isPreview { await env.health.startObserving() } }

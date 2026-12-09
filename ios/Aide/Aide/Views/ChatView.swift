@@ -854,6 +854,7 @@ struct MessageBox<Buttons: View>: View {
         HStack(alignment: .bottom, spacing: 8) {
             if let leading { leading.environment(\.messageBoxID, boxID) }
             TextField(placeholder, text: $text, axis: .vertical)
+                .font(Theme.chatText)
                 .textFieldStyle(.plain) // the box is the field; no bezel of its own inside it on the Mac
                 .lineLimit(1...6)
                 .focused(focused)
@@ -1183,8 +1184,10 @@ private struct MessageRow: View {
                     if !message.text.isEmpty {
                         Text(message.text.markdown)
                             .textSelection(.enabled)
+                            .font(Theme.chatText)
+                            .lineSpacing(2)
                             .foregroundStyle(Theme.userBubbleText)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .padding(.horizontal, 16).padding(.vertical, 11)
                             .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                 }
@@ -1274,7 +1277,8 @@ private struct MessageRow: View {
 extension View {
     /// An agent's words in a grey bubble (2026-12-09, after Meta's Muse).
     func replyBubble() -> some View {
-        padding(.horizontal, 14).padding(.vertical, 10)
+        font(Theme.chatText)
+            .padding(.horizontal, 16).padding(.vertical, 11)
             .background(Theme.replyBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
