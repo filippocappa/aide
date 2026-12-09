@@ -88,6 +88,7 @@
 		32929000119CE3BE2D9FD69A /* TramLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA0AF3C34ADA2A7F1F3492E /* TramLiveActivity.swift */; };
 		32D3037B122B24697D7B5CA6 /* LockBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 938D864748A9931323F00F20 /* LockBook.swift */; };
 		332CC0AC8469889503399340 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
+		341C05338838D65A3020EBDC /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D443D985D7B7DABE315411B /* HomeView.swift */; };
 		37C256159F3B5D5EBF6B2A03 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 6E1B259BBCE24A81EE5735B1 /* AppIcon.icon */; };
 		37E7FDC4F3AD9DD0671521BB /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */; };
 		39C0A442C2389D3F0DDD10C7 /* ExtensionFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0928182D21C8097D7F33B00 /* ExtensionFiles.swift */; };
@@ -307,6 +308,7 @@
 		D00FE2AE1795496FD3D24903 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFEF5446D771554DAAA7229 /* AppSettings.swift */; };
 		D0F090F167DBCEE35F588816 /* ObjectivesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 054584741E8F0145B3456003 /* ObjectivesView.swift */; };
 		D198E2CA55D8BE7674A29EB2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CEA6FA80688CA2D3C948B8C6 /* Assets.xcassets */; };
+		D21FB0A5DC4C7B3FD956D49A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D443D985D7B7DABE315411B /* HomeView.swift */; };
 		D259E5ED445AAD916338AD4E /* ChatCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6177946B4C6A961F8213E6AA /* ChatCache.swift */; };
 		D340A738067BC1E71E6D4EF1 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C02A40AE154F5373B2E531 /* RoutinesView.swift */; };
 		D458DCBBCCFFCED61C593420 /* Skeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0707EC0845E48ECBB81D60A4 /* Skeleton.swift */; };
@@ -533,6 +535,7 @@
 		3B64F5BD517C2FE258134547 /* MacWayOut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWayOut.swift; sourceTree = "<group>"; };
 		3D2F5F2B76D809AD012067BF /* HealthWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthWidget.swift; sourceTree = "<group>"; };
 		3D3CFB8E6C336BE4768DB561 /* MacList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacList.swift; sourceTree = "<group>"; };
+		3D443D985D7B7DABE315411B /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		3E5F1E3C560D08D523718D2F /* DigestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestView.swift; sourceTree = "<group>"; };
 		415A5A55F6590C16207BD71D /* LockMonitor.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LockMonitor.entitlements; sourceTree = "<group>"; };
 		415C01E53630052EF49DC680 /* ScreenTimeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeView.swift; sourceTree = "<group>"; };
@@ -761,6 +764,7 @@
 				DDFDB90CA977D76111828E4F /* FoodViews.swift */,
 				BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */,
 				591D1D0440D0AE931595EE83 /* HealthView.swift */,
+				3D443D985D7B7DABE315411B /* HomeView.swift */,
 				14EA91472361A6FFD6974E45 /* LectureRecorderViews.swift */,
 				F7010333B02FB2C5C4B8EC49 /* LessonViews.swift */,
 				91B4431689B0F772EB8EDA27 /* LivePebble.swift */,
@@ -1706,6 +1710,7 @@
 				37E7FDC4F3AD9DD0671521BB /* HabitsView.swift in Sources */,
 				0C860598D1CAEEF1B982C06E /* HealthView.swift in Sources */,
 				47D7731AC05A4379219EB018 /* HeartSummary.swift in Sources */,
+				D21FB0A5DC4C7B3FD956D49A /* HomeView.swift in Sources */,
 				707BBC79D4EA16657F5EE1E0 /* Keychain.swift in Sources */,
 				83CB87B8B9AAD6B2A87B62ED /* LessonListener.swift in Sources */,
 				0C682A1B292AA4AB212F18A1 /* LessonViews.swift in Sources */,
@@ -1851,6 +1856,7 @@
 				583CA03CCC0F99FEB9CC3EB6 /* HealthService.swift in Sources */,
 				CDA6BD42FE40FA43362C4856 /* HealthView.swift in Sources */,
 				B80EB1D82215C188A6E90082 /* HeartSummary.swift in Sources */,
+				341C05338838D65A3020EBDC /* HomeView.swift in Sources */,
 				1CCAA7C64E276A1A286C23BE /* Keychain.swift in Sources */,
 				EFF021E983E7C1EB1C0495FD /* LectureRecorder.swift in Sources */,
 				C50A5BF7CF96BC46D9ACB631 /* LectureRecorderViews.swift in Sources */,

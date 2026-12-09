@@ -179,7 +179,7 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            ChatsView(waiting: $waiting)
+            HomeView(waiting: $waiting)
                 .tabItem { Label("Team", systemImage: "person.3") }
                 .tag(Tab.chat)
                 .badge(waiting)

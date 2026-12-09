@@ -390,6 +390,9 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   refresh sends it too). Old chats (#81): grouped Pinned, Today, This week, Earlier; archived after 14 days untouched
   (`archive_idle`, not course or routine chats) or by hand, a new message brings one back; Delete asks first and
   leaves the agent's memory as it is; no compression yet.
+  Home (2026-12-09, after Meta's Muse, step 1 of a simpler app): the Team tab is the chat itself (`HomeView`), Aide's
+  unless another was picked; ☰ opens the team and the latest chats (`ChatsView`, now a menu), ✎ a new chat with Aide;
+  the last chat carries on at launch if used in the last 3 hours, else a blank one with Aide on the day's greeting.
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is

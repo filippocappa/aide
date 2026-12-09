@@ -160,7 +160,7 @@ struct MacRootView: View {
 
     @ViewBuilder private var detail: some View {
         switch nav.section ?? .team {
-        case .team: ChatsView(waiting: $waiting)
+        case .team: HomeView(waiting: $waiting)
         case .today: TodayView(waiting: $waiting)
         case .habits: MacHabitsPage()
         case .objectives: TodayView(waiting: $waiting, objectivesOnly: true)

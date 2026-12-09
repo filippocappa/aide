@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// The Team tab, the app's home: a greeting with the latest briefing's note (tap: the briefing) and chips for the day
-/// (habits, what's waiting; each opens Today), over a glow in Aide's colour. Then Aide, pinned with a box to write in,
-/// and a card of rows: the team's group chat first, then each specialist with the last line of its latest chat.
-/// Tapping a row carries on that chat (or starts one); long-press for a new chat, past chats, routines, activity or
-/// its profile. A chat opens on top. Only conversations: digests, routines' and watches' posts and what's waiting for
-/// you are on Today.
+/// The team and the chats, behind ☰ on the home page's chat (`HomeView`, 2026-12-09; it was the home page itself):
+/// the team's group chat, Aide and each specialist with the last line of its latest chat (tap: carry on with it),
+/// then the latest chats of all of them. Long-press an agent for a new chat, past chats, routines, activity or its
+/// profile. Anything picked here opens in the home page's chat, and the menu closes (`HomeView` sees
+/// `chat.isChatOpen`). Digests, routines' and watches' posts and what's waiting for you are on Today.
 struct ChatsView: View {
     @EnvironmentObject private var chat: ChatViewModel
     @EnvironmentObject private var settings: AppSettings
@@ -16,43 +15,32 @@ struct ChatsView: View {
     @State private var infoFor: Agent?
     /// Picked in Past chats; run once the sheet is gone, so the push isn't lost in its dismissal.
     @State private var choice: PastChatsSheet.Choice?
-    @State private var showTeam = false
-    /// Picked with "Open chat" in the team chat; opened once that screen is gone.
-    @State private var openAfterTeam: String?
     /// An agent's Activity sheet.
     @State private var activity: ActivityScope?
     /// Picked in the Activity sheet; opened once it's gone.
     @State private var openAfterActivity: String?
     /// Picked on an agent's profile; run once the sheet is gone.
     @State private var infoAction: (Agent, AgentInfoSheet.Action)?
-    /// Things waiting for your OK, for the tab's badge.
-    @Binding var waiting: Int
+    /// The team's group chat, which `HomeView` pushes once the menu is gone.
+    let openTeam: () -> Void
+
+    /// How many of the latest chats the menu lists; the rest are in each agent's Past chats.
+    private static let recent = 8
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
-                    if settings.isConfigured {
-                        Greeting(waiting: $waiting)
-                    } else {
-                        TopBlock("Your team") {
-                            Text("Add your server token in Settings to start.").foregroundStyle(.secondary)
-                        }
+                VStack(alignment: .leading, spacing: 12) {
+                    TopBlock("Chats") {
+                        EmptyView()
+                    } trailing: {
+                        EmptyView()
                     }
-                    AideCard(agent: chat.orchestrator, latest: chat.chats(with: chat.orchestrator).first,
-                             working: chat.working(for: chat.orchestrator), mood: mood(chat.orchestrator),
-                             loading: loading,
-                             open: { Task { await chat.talk(to: chat.orchestrator) } },
-                             write: { Task { chat.typeOnOpen = true; await chat.startChat(with: chat.orchestrator) } },
-                             talk: env.talkOff ? nil : { Task { await chat.startChat(with: chat.orchestrator); await env.voice.toggle() } })
-                        .disabled(!settings.isConfigured)
-                        .contextMenu { menu(chat.orchestrator) }
                     VStack(spacing: 0) {
                         TeamRow(agents: chat.agents, latest: chat.team.last,
-                                name: { $0 == "user" ? "You" : chat.agent($0).name }) { showTeam = true }
-                            .disabled(!settings.isConfigured)
-                        if chat.agentsLoaded || !settings.isConfigured {
-                            ForEach(chat.agents.filter { !$0.orchestrator }) { agent in
+                                name: { $0 == "user" ? "You" : chat.agent($0).name }, open: openTeam)
+                        if chat.agentsLoaded {
+                            ForEach(chat.agents) { agent in
                                 RowDivider(leading: 72)
                                 row(agent)
                             }
@@ -61,18 +49,27 @@ struct ChatsView: View {
                         }
                     }
                     .card(padding: 0)
+                    if !latest.isEmpty {
+                        Text("Recent")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                            .padding(.top, 8)
+                        VStack(spacing: 0) {
+                            ForEach(Array(latest.enumerated()), id: \.element.id) { index, conversation in
+                                if index > 0 { RowDivider(leading: 50) }
+                                RecentRow(conversation: conversation, agent: chat.agent(conversation.agent)) {
+                                    Task { await chat.open(conversation) }
+                                }
+                            }
+                        }
+                        .card(padding: 0)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
-            .pageGlow(settings.isConfigured ? Theme.accent : nil)
-            // Its own header rather than a navigation bar: the chats hide the bar, and a bar coming back as a
-            // chat closes appears all at once instead of sliding in with the page.
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $chat.isChatOpen) { ChatView() }
-            .navigationDestination(isPresented: $showTeam) {
-                TeamChatView { id in openAfterTeam = id; showTeam = false }
-            }
             .sheet(item: $pastChats, onDismiss: runChoice) { agent in
                 PastChatsSheet(agent: agent) { choice = $0; pastChats = nil }
             }
@@ -92,26 +89,20 @@ struct ChatsView: View {
                 await openForPreview()
                 #endif
             }
-            // Back from a chat: its preview may have changed.
-            .onChange(of: chat.isChatOpen) { _, open in if !open { Task { await load() } } }
-            .onChange(of: env.showTeam, initial: true) { _, show in
-                guard show else { return }
-                env.showTeam = false
-                chat.isChatOpen = false
-                showTeam = true
-            }
-            .onChange(of: showTeam) { _, shown in
-                guard !shown, let id = openAfterTeam else { return }
-                openAfterTeam = nil
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450)) // let the team chat slide away first
-                    await chat.open(id: id)
-                }
-            }
         }
+        .presentationDragIndicator(.visible)
     }
 
     private var loading: Bool { settings.isConfigured && !chat.conversationsLoaded }
+
+    /// The latest chats of the whole team, newest first; the one on screen isn't among them.
+    private var latest: [Conversation] {
+        let chats = chat.conversations.filter { conversation in
+            !conversation.isArchived && conversation.routine == nil && conversation.id != chat.conversationID
+                && (conversation.id != "main" || conversation.preview != nil)
+        }
+        return Array(chats.prefix(Self.recent)) // the server lists them newest first
+    }
 
     private func mood(_ agent: Agent) -> String {
         !settings.isConfigured ? "sleeping" : chat.working(for: agent) != nil ? "thinking" : "awake"
@@ -164,7 +155,7 @@ struct ChatsView: View {
         guard let id = openAfterActivity else { return }
         openAfterActivity = nil
         switch id {
-        case "team": showTeam = true
+        case "team": openTeam()
         case "main": Task { await chat.talk(to: chat.orchestrator) }
         default: Task { await chat.open(id: id) }
         }
@@ -182,7 +173,7 @@ struct ChatsView: View {
             return
         }
         guard settings.isPreview, let target = UserDefaults.standard.string(forKey: "previewOpen") else { return }
-        if target == "team" { showTeam = true; return }
+        if target == "team" { openTeam(); return }
         if target == "digest" { await digest.loadLatest(); digest.showLatest(); return }
         if target.hasPrefix("errand:"), let id = Int(target.dropFirst(7)) { env.browser = .errand(id, title: "Errand"); return }
         if target.hasPrefix("chat:") { await chat.open(id: String(target.dropFirst(5))); return }
@@ -200,60 +191,6 @@ struct ChatsView: View {
         guard let picked = choice else { return }
         choice = nil
         Task { await chat.run(picked) }
-    }
-}
-
-/// Aide, pinned above the team: the last line of its latest chat (tap: carry on), and a box to write in that opens a
-/// new chat with the keyboard up, or with voice from the mic.
-private struct AideCard: View {
-    let agent: Agent
-    let latest: Conversation?
-    var working: String?
-    let mood: String
-    var loading = false
-    let open: () -> Void
-    let write: () -> Void
-    /// Nil while live calls are off (#82): no microphone, only the box to write in.
-    let talk: (() -> Void)?
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Button(action: open) {
-                HStack(spacing: 14) {
-                    LivePebble(mood: mood, size: 52, figure: agent.figure)
-                        .foregroundStyle(agent.tint)
-                        .allowsHitTesting(false)
-                    AgentText(agent: agent, latest: latest, working: working, loading: loading, lines: 1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(CardPress())
-            .accessibilityHint(latest == nil ? "Starts a chat" : "Opens your latest chat")
-            HStack(spacing: 8) {
-                Button(action: write) {
-                    Text("Ask \(agent.name) anything")
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 16)
-                        .padding(.vertical, 11)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Starts a new chat")
-                if let talk {
-                    Button(action: talk) {
-                        Image(systemName: "mic.fill")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Talk to \(agent.name)")
-                }
-            }
-            .background(Theme.chip, in: Capsule())
-        }
-        .card()
     }
 }
 
@@ -342,6 +279,37 @@ private struct AgentRowPlaceholder: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .shimmering()
         .accessibilityHidden(true)
+    }
+}
+
+/// One of the latest chats in the menu: whose it is (Pebble in its colour), its title and when.
+private struct RecentRow: View {
+    let conversation: Conversation
+    let agent: Agent
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                PebbleMark(size: 22, figure: agent.figure)
+                    .foregroundStyle(agent.tint)
+                    .frame(width: 26)
+                Text(conversation.title ?? conversation.preview ?? "New chat")
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let date = conversation.updatedAt.flatMap(Wire.parse) {
+                    Text(ConversationRow.when(date)).font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(conversation.title ?? "New chat"), with \(agent.name)")
     }
 }
 
@@ -720,7 +688,7 @@ private struct RevealText: View {
 /// The top of the Team tab: the time of day with Settings' gear in the corner, the latest briefing's note in full
 /// (tap: its Details), and chips for how many habits are done today and what's waiting for your OK; each chip opens
 /// Today there.
-private struct Greeting: View {
+struct Greeting: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var chat: ChatViewModel
     @EnvironmentObject private var digest: DigestViewModel

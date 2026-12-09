@@ -1,6 +1,19 @@
 import SwiftUI
 
 struct ChatView: View {
+    /// The Team tab's chat (2026-12-09, after Meta's Muse: the chat is the home page): ☰ for the team and past chats
+    /// in place of the back button, ✎ for a new chat with Aide, the tab bar kept, and a blank chat with Aide opening
+    /// on the day's greeting (the briefing, habits, what's waiting) instead of Pebble big in the middle.
+    struct Home {
+        let menu: () -> Void
+        let waiting: Binding<Int>
+    }
+
+    /// Nil when pushed over another page (a course's chat, a link): the back button, no tab bar.
+    let home: Home?
+
+    init(home: Home? = nil) { self.home = home }
+
     @EnvironmentObject private var chat: ChatViewModel
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var voice: VoiceController
@@ -55,6 +68,9 @@ struct ChatView: View {
     private static let voicePebble: CGFloat = 250
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isSending && !chat.isOpening && !chat.isLoadingHistory }
+
+    /// The home page's blank chat with Aide: the greeting instead of Pebble big in the middle.
+    private var greets: Bool { home != nil && chat.agent.orchestrator && settings.isConfigured && chat.loadError == nil }
 
     private var replying: Bool { (chat.isSending || chat.isActing) && !voice.isActive }
 
@@ -117,7 +133,7 @@ struct ChatView: View {
         .animation(.easeInOut(duration: 0.3), value: isEmpty)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar) // Pebble and its buttons are the header
-        .toolbar(.hidden, for: .tabBar) // a chat has the whole screen
+        .toolbar(home == nil ? .hidden : .automatic, for: .tabBar) // a pushed chat has the whole screen
         #if DEBUG
         .task { if settings.isPreview, UserDefaults.standard.bool(forKey: "previewChatInfo") { showInfo = true } }
         #endif
@@ -242,7 +258,7 @@ struct ChatView: View {
                 .offset(y: voice.isActive ? 40 : 0)
                 .frame(maxWidth: .infinity)
                 .frame(height: voice.isActive ? Self.voiceHeader : Self.headerHeight, alignment: .top)
-                .opacity(isEmpty && !voice.isActive ? 0 : 1)
+                .opacity(isEmpty && !voice.isActive && !greets ? 0 : 1)
                 // In a voice chat, tapping Pebble while it listens sends what you said without waiting for the pause.
                 .simultaneousGesture(TapGesture().onEnded {
                     if voice.phase == .waiting || voice.phase == .hearing { voice.sendNow() }
@@ -254,8 +270,19 @@ struct ChatView: View {
     /// Chat controls on either side of Pebble.
     private var buttons: some View {
         HStack(spacing: 8) {
-            headerButton("chevron.left", label: "Chats") { dismiss() }
+            if let home {
+                headerButton("line.3.horizontal", label: "Chats", action: home.menu)
+                    .disabled(!settings.isConfigured)
+            } else {
+                headerButton("chevron.left", label: "Chats") { dismiss() }
+            }
             Spacer()
+            if home != nil {
+                headerButton("square.and.pencil", label: "New chat with \(chat.orchestrator.name)") {
+                    Task { await chat.startChat(with: chat.orchestrator) }
+                }
+                .disabled(!settings.isConfigured || (isEmpty && chat.agent.orchestrator))
+            }
             headerButton("ellipsis", label: "About \(chat.agent.name)") { showInfo = true }
             .disabled(!settings.isConfigured)
         }
@@ -275,7 +302,7 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 14) {
-                    if isEmpty { emptyState }
+                    if isEmpty { if greets { greeting } else { emptyState } }
                     ForEach(chat.messages) { message in
                         VStack(alignment: .leading, spacing: 8) {
                             if let routine = message.routine {
@@ -350,7 +377,7 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .contentMargins(.top, Self.headerHeight, for: .scrollContent) // starts below Pebble, scrolls under it
-            .defaultScrollAnchor(isEmpty ? .center : .bottom)
+            .defaultScrollAnchor(isEmpty ? (greets ? .top : .center) : .bottom)
             .onTapGesture { composerFocused = false }
             .onChange(of: chat.messages) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.pending) { _, _ in scrollToBottom(proxy) }
@@ -419,6 +446,22 @@ struct ChatView: View {
         }
         .multilineTextAlignment(.center)
         .padding(.top, 24)
+    }
+
+    /// The home page's blank chat with Aide: the day (the briefing, habits, what's waiting) and a few ways to start,
+    /// down the left like the rest of the chat.
+    @ViewBuilder private var greeting: some View {
+        if let home {
+            VStack(alignment: .leading, spacing: 18) {
+                Greeting(waiting: home.waiting)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(chat.agent.starters.isEmpty ? Agent.aide.starters : chat.agent.starters, id: \.self) { starter in
+                        suggestion(starter, send: !starter.hasSuffix(" "))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func suggestion(_ text: String, send: Bool) -> some View {
