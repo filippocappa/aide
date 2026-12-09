@@ -27,8 +27,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 
 - `agent.py`: Claude tool-use loop (via OpenRouter, Anthropic SDK), conversation history, the confirmation queue.
 - `agents.py`: the agents (Aide and the specialists): prompts, tool sets, colours, starters.
-- `router.py`: before Aide runs on a typed message (its chat, or the Team chat with no mention or follow-up), one
-  call picks the specialist; at `p` ≥ 0.6 that specialist answers directly (#59; fails open in 1.5 s, each pick a row
+- `router.py`: before Aide runs on a typed message, one
+  call picks the specialist (never shown: the user sees only Aide); at `p` ≥ 0.6 that specialist answers directly (#59; fails open in 1.5 s, each pick a row
   in `routes` to check the threshold; `AIDE_ROUTER=off`). The picker is TypeSafe's Jev (`typesafe/jev-1.13`, a decision
   model on OpenRouter's `/api/alpha/decisions`: ~0.2 s, a probability per agent; 20/20 against Haiku's 20/20 at ~0.8 s,
   2026-11-08), or a chat model asked for JSON (`AIDE_ROUTER_MODEL=anthropic/claude-haiku-5.5`).
@@ -222,7 +222,7 @@ xcodebuild -scheme Aide -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 (Check `xcrun simctl list devices available` if that simulator name doesn't exist.)
 
 What the app does, v1:
-1. **Chat** with Aide and the specialists, with photos.
+1. **Chat** with Aide, with photos.
 2. **Today:** today's calendar events and reminders.
 3. **Reminders sync** with Apple Reminders through EventKit. The app is the only part that can touch Apple Reminders. Each synced reminder gets an EventKit alarm at its due time, so **Apple** notifies the user even with the app closed. Reminders that haven't reached the phone are pushed.
 4. **Settings:** server URL and API token, kept in the Keychain. Never hardcode them.
@@ -231,7 +231,7 @@ The app reaches the server over Tailscale (the phone needs the Tailscale app). E
 
 ### The Mac app (same project, target `AideMac`)
 
-The phone's views in a Mac window, the sections (Team, Today, Habits, Objectives, Activity, Study, Health, Food,
+The phone's views in a Mac window, the sections (Chat, Today, Habits, Objectives, Activity, Study, Health, Food,
 Screen, Settings) in a glass sidebar with their names floating on the left over the page (`MacSidebar`; no system sidebar),
 folding to a rail of icons (its button, ⌃⌘S, View → Show Section Names; no glance there since 2026-11-01, only
 the menu bar panel has it), macOS 14+, bundle
@@ -245,7 +245,7 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   small cut, `MenuBarPebble`, cropped to the Pebble, 15 pt tall, a template). The Pebble opens a panel, not a menu
   (`Mac/MacMenuBarPanel.swift`): Pebble breathing with the greeting, Ask Aide (a new chat in the window), the glance,
   a week strip with a dot per calendar and the chosen day's events (today: what's left and its reminders), what's
-  waiting, the team to open a chat, the sections as icons. The window toolbar has no background of its own (no hard
+  waiting, the sections as icons. The window toolbar has no background of its own (no hard
   line). Closing the window leaves Aide running.
 - Peek (`Mac/MacPeek.swift`, `Mac/MacPeekTiles.swift`, after peek.zone): hold fn ⌥ (`MacChordWatcher`, needs
   Accessibility) and a non-activating `.screenSaver` panel shows the board over every space; a tap keeps it (`keep()`).
@@ -382,8 +382,15 @@ xcodebuild -scheme AideMac -destination 'platform=macOS' build    # the Mac app
 Built on both sides and in use unless it says otherwise. Each area's contract is its section in `docs/API.md`; how it
 came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.md) and the closed issues.
 
-- **Chat and the team:** Aide and the specialists (Secretary, Professor, Coach; Finance is off), each with its chats, tools,
-  memory and Pebble colour; `ask_agent`, the Team chat with @mentions, the router (#59), queued messages (#69),
+- **Chat and the team:** only Aide to the user (2026-12-10). The specialists (Secretary, Professor, Coach; Finance is
+  off) are parts of Aide inside the server, each with its prompt, tools and memory, so a turn loads only its area's
+  rules (the router, #59, picks invisibly; Professor's typed turns keep Sonnet): they speak as Aide in the first
+  person (one rule in every prompt, `_BASICS`), and every push, Live Activity, step and activity line says Aide
+  (`agents.shown()`, `looking()`). Agent ids, `by`, `routed`, `consulted`, `/v1/team` stay in the API for old builds.
+  The app draws Aide's Pebble and name for any agent id (`ChatViewModel.agents` holds only Aide, `everyone` all of
+  them for Connectors; `Figure` is always Pebble), Activity is one feed, Memory one list, objectives go by area (Days,
+  Study, Health: `ObjectiveArea`), and no screen says Professor, Coach or Secretary. The Team chat is gone (its
+  links open Aide's home chat; the Team widget is Aide's). Before: `ask_agent`, the router, queued messages (#69),
   streamed replies, photos, cards under replies (`attachments`, `open` links into the app), the confirm queue,
   Activity and approvals (#12). Chats readable offline (#79, `Support/ChatCache.swift`: the server's JSON kept per
   device, 30 chats per agent and the course chats, photos up to 200 MB) and written offline (#80: the #69 queue kept
@@ -401,10 +408,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   specialist's with `by` (`Agent.post(…, by=)`, `home_chat()`): never miss twice, the study week, tomorrow's
   question, routines and watches, the digest greeting, shared videos; course chats and the Food log stay their own.
   ☰ on the phone slides the whole app aside for a sidebar (`ContentView`'s drawer, `ChatsView` with
-  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors, a sheet laid out as Muse's: the accounts, then cards by kind (no specialists' Pebbles on them: the app is Aide's alone); only outside services (`ConnectorLogo.outside`): the server's other groups, memory, routines, objectives, settings and the like, are Aide's own features, not shown; products show their App Store icons, `ConnectorLogo`, `Assets.xcassets/Logos`), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a specialist's post at home has its Pebble and name over it, `ByRow`; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
+  `drawer`, laid out as Muse's: Aide's name, TABS, MORE (Connectors, a sheet laid out as Muse's: the accounts, then cards by kind (no specialists' Pebbles on them: the app is Aide's alone); only outside services (`ConnectorLogo.outside`): the server's other groups, memory, routines, objectives, settings and the like, are Aide's own features, not shown; products show their App Store icons, `ConnectorLogo`, `Assets.xcassets/Logos`), SIDE CHATS (only Aide's chats you started: no specialist, routine or course chats; a long press Pins, Archives or Deletes one; Archived at the end), and Settings, a search
   field and ✎ at the foot); a drag from the chat's left edge opens it (`HomeView`'s `edgeSwipe`, `drawerPull`), a tap or drag on the app closes it (`SideDrawer` in `AideApp.swift`: the drag lives there,
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
-  the menu, with the team).
+  the menu, Aide's chats).
   Steps 2 and 3 (2026-12-09): Pebble sits in a round frame (`PebbleFrame`) with a small name tag under it (the step
   while this chat's reply comes); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
   Pebble, Connected, then Activity · Approvals · Scheduled · Identity, the first three `ActivitySheet`'s `part`s as
