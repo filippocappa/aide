@@ -589,9 +589,10 @@ private struct SidebarPageTitle: View {
     }
 }
 
-/// The outside services the team reaches (2026-12-09: out of each agent's Identity, where the list made it long),
-/// laid out as Muse's Connectors: the accounts first, each with its app's icon and a line on what the team does with
-/// it, then the rest in cards by kind, each row with the Pebbles of the agents that use it. The server's list also
+/// The outside services Aide reaches (2026-12-09: out of each agent's Identity, where the list made it long),
+/// laid out as Muse's Connectors: the accounts first, each with its app's icon and a line on what Aide does with
+/// it, then the rest in cards by kind. No Pebbles of the specialists that use each one: the app is Aide's alone now,
+/// the specialists work behind it. The server's list also
 /// groups Aide's own features (memory, routines, objectives, settings, habits…): those aren't connectors and stay
 /// off this page (`ConnectorLogo.outside`). A sheet, so it has the whole width.
 struct ConnectorsPage: View {
@@ -601,7 +602,6 @@ struct ConnectorsPage: View {
     fileprivate struct Reach: Identifiable {
         let id: String
         let name: String
-        var agents: [Agent]
         var readOnly: Bool
     }
 
@@ -618,10 +618,9 @@ struct ConnectorsPage: View {
         for agent in chat.agents {
             for c in agent.connectors {
                 if let i = found.firstIndex(where: { $0.id == c.id }) {
-                    found[i].agents.append(agent)
                     found[i].readOnly = found[i].readOnly && c.readOnly
                 } else {
-                    found.append(Reach(id: c.id, name: c.name, agents: [agent], readOnly: c.readOnly))
+                    found.append(Reach(id: c.id, name: c.name, readOnly: c.readOnly))
                 }
             }
         }
@@ -636,7 +635,7 @@ struct ConnectorsPage: View {
                 Text("Connectors")
                     .font(.title2.weight(.bold))
                     .padding(.top, 4)
-                Text("What the team can reach. Anything that sends, changes or deletes waits for your OK.")
+                Text("What \(chat.orchestrator.name) can reach. Anything that sends, changes or deletes waits for your OK.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
@@ -697,7 +696,7 @@ struct ConnectorsPage: View {
     }
 }
 
-/// An account as Muse's featured rows: the name, what the team does with it, the app's icon big on the right.
+/// An account as Muse's featured rows: the name, what Aide does with it, the app's icon big on the right.
 private struct AccountRow: View {
     let reach: ConnectorsPage.Reach
 
@@ -709,7 +708,6 @@ private struct AccountRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                ConnectorPebbles(agents: reach.agents).padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ConnectorLogo(id: reach.id, size: 62)
@@ -720,7 +718,7 @@ private struct AccountRow: View {
     }
 }
 
-/// A connector as Muse's list rows: the icon, the name, who uses it on the right.
+/// A connector as Muse's list rows: the icon and the name.
 private struct ReachRow: View {
     let reach: ConnectorsPage.Reach
 
@@ -734,24 +732,10 @@ private struct ReachRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ConnectorPebbles(agents: reach.agents)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 58)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The agents that use a connector, as their Pebbles.
-private struct ConnectorPebbles: View {
-    let agents: [Agent]
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(agents) { AgentMark(agent: $0, size: 20) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Used by " + ListFormatter.localizedString(byJoining: agents.map(\.name)))
     }
 }
 
