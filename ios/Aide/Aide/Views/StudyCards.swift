@@ -168,7 +168,7 @@ struct ProposalAnswerCard: View {
             Label("Replaced by a newer proposal", systemImage: "arrow.uturn.right").font(.footnote)
                 .foregroundStyle(.secondary)
         default:
-            Label(shown.result ?? "It didn't work: ask Professor to try again", systemImage: "exclamationmark.triangle")
+            Label(shown.result ?? "It didn't work: ask Aide to try again", systemImage: "exclamationmark.triangle")
                 .font(.footnote).foregroundStyle(.orange)
         }
     }
@@ -224,7 +224,7 @@ struct NewFilesSheet: View {
                         .listRowBackground(Theme.row)
                     }
                     Section {} footer: {
-                        Text("Professor reads new files and, for a course with a notebook, proposes what to add to it, in a chat of its own.")
+                        Text("Aide reads new files and, for a course with a notebook, proposes what to add to it, in a chat of its own.")
                     }
                 } else {
                     SkeletonSections(sections: 1, rows: min(max(ids.count, 1), 4))

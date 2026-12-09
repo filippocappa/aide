@@ -551,7 +551,7 @@ private struct NotificationSettingsView: View {
                 }
                 if let error = push.lastError { ErrorRow(text: error) }
             } footer: {
-                Text("Digests, notes from the team's watches and routines, tram alerts, and reminders that haven't reached Apple Reminders yet.")
+                Text("Digests, notes from Aide's watches and routines, tram alerts, and reminders that haven't reached Apple Reminders yet.")
             }
             if push.authorization == .authorized || push.authorization == .provisional {
                 Section {
@@ -633,7 +633,7 @@ private struct ReminderSettingsView: View {
                         ForEach(sync.lists) { Text($0.title).tag($0.id) }
                     }
                 } footer: {
-                    Text("Aide and the team see every list and can add to any of them (\"milk to Groceries\"). A reminder without a list goes here.")
+                    Text("Aide sees every list and can add to any of them (\"milk to Groceries\"). A reminder without a list goes here.")
                 }
                 Section {
                     BusyButton(title: "Sync now", busy: sync.isSyncing) { await sync.sync() }
@@ -931,7 +931,7 @@ private struct EmergencyExit: View {
                     Section {
                         TextField("What's the emergency?", text: $reason, axis: .vertical).lineLimit(2...4)
                     } footer: {
-                        Text("Coach sees it.")
+                        Text("Aide sees it.")
                     }
                     Section {
                         typing

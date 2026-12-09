@@ -1013,7 +1013,7 @@ struct CourseView: View {
         .confirmationDialog("Start the notebook?", isPresented: $confirmStart, titleVisibility: .visible) {
             Button("Start") { Task { await start() } }
         } message: {
-            Text("Professor reads the course's files, writes an Introduction on the exam and proposes the topics. "
+            Text("Aide reads the course's files, writes an Introduction on the exam and proposes the topics. "
                  + "You OK the topics before anything is written. Writing them all costs about $1–1.50.")
         }
         .task { await load() }
@@ -1140,7 +1140,7 @@ struct CourseView: View {
     }
 
     private var reviewsCard: some View {
-        DetailCard("Review sessions", note: "In your calendar. Professor offers a quiz on the topics when one starts. "
+        DetailCard("Review sessions", note: "In your calendar. Aide offers a quiz on the topics when one starts. "
                    + "Press and hold one to focus on it now, or to cancel it.", padding: 0) {
             ForEach(Array((allReviews ? reviews : Array(reviews.prefix(3))).enumerated()), id: \.element.id) { index, session in
                 if index > 0 { RowDivider() }
@@ -1193,7 +1193,7 @@ struct CourseView: View {
     private var moreCard: some View {
         VStack(spacing: 0) {
             Button { Task { await openChat() } } label: {
-                LinkRow(title: "Ask Professor", icon: "bubble.left.and.text.bubble.right")
+                LinkRow(title: "Ask Aide", icon: "bubble.left.and.text.bubble.right")
             }
             .buttonStyle(RowPress())
             if !lectures.isEmpty {
@@ -1282,7 +1282,7 @@ struct CourseView: View {
     private func findFigures() async {
         do {
             notebook = try await env.api.findFigures(course: course.id)
-            note = ("Professor is looking at every slide. New figures go into the topics, and a note comes in the "
+            note = ("Aide is looking at every slide. New figures go into the topics, and a note comes in the "
                     + "course chat.", "photo.on.rectangle")
             error = nil
         } catch {
@@ -1293,7 +1293,7 @@ struct CourseView: View {
     private func writeExercises() async {
         do {
             notebook = try await env.api.writeExercises(course: course.id)
-            note = ("Professor is writing exercises for every topic. The result comes in the course chat.", "pencil.and.ruler")
+            note = ("Aide is writing exercises for every topic. The result comes in the course chat.", "pencil.and.ruler")
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -1303,7 +1303,7 @@ struct CourseView: View {
     private func writeMock() async {
         do {
             notebook = try await env.api.writeMock(course: course.id)
-            note = ("Professor is writing a mock exam like the real one. It comes in the course chat.",
+            note = ("Aide is writing a mock exam like the real one. It comes in the course chat.",
                     "doc.text.magnifyingglass")
             error = nil
         } catch {
@@ -1629,7 +1629,7 @@ struct ExercisesView: View {
     private func write(_ topics: [String]) async {
         do {
             _ = try await env.api.writeExercises(course: course.id, topics: topics)
-            note = "Professor is writing them. The result comes in the course chat."
+            note = "Aide is writing them. The result comes in the course chat."
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -1748,7 +1748,7 @@ struct MockExamsView: View {
     private func write() async {
         do {
             _ = try await env.api.writeMock(course: course.id)
-            note = "Professor is writing it. It comes in the course chat, and here."
+            note = "Aide is writing it. It comes in the course chat, and here."
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -1883,7 +1883,7 @@ struct NotesWriterView: View {
                     Text(writer.available == false
                          ? "Claude Code isn't installed on the server, so everything goes through OpenRouter."
                          : "Lecture notes, notebook pages and the slide scan. With your plan, Sonnet writes and Haiku "
-                           + "reads, with no extra cost; when its limit is reached, Professor asks whether to wait or "
+                           + "reads, with no extra cost; when its limit is reached, Aide asks whether to wait or "
                            + "finish on OpenRouter (paid).")
                 }
                 if writer.background != nil {

@@ -167,7 +167,7 @@ struct PracticeExamView: View {
 
     private func rules(_ bank: QuizBank) -> String {
         "Scored like the exam: right +1, wrong −0.25, blank 0. Flashcards you mark yourself, with no penalty. "
-            + "Exercises are marked by Professor against the course's solution."
+            + "Exercises are marked by Aide against the course's solution."
     }
 
     private func mockCard(_ mock: MockExam) -> some View {
@@ -191,7 +191,7 @@ struct PracticeExamView: View {
                          : "Multiple choice: right +\(s.right.points), wrong \(s.wrong.points), blank \((s.blank ?? 0).points).")
         }
         if mock.open > 0 {
-            lines.append("Open questions: type your answer or photograph your work on paper. Professor marks them "
+            lines.append("Open questions: type your answer or photograph your work on paper. Aide marks them "
                          + "after, against a model answer.")
         }
         return lines.joined(separator: " ")
@@ -418,7 +418,7 @@ struct PracticeExamView: View {
 
     /// While Aide can't be reached: the round goes on here, and what's handed in goes up when Aide is back.
     private func offlineNote(handed: Bool) -> some View {
-        Label(handed ? "Handed in on this device. It goes to Aide, and Professor posts it, when Aide is back."
+        Label(handed ? "Handed in on this device. It goes to Aide when it's back."
                      : "Aide can't be reached: checked on this device. It's sent when Aide is back.",
               systemImage: "icloud.slash")
             .font(.footnote).foregroundStyle(.secondary)
@@ -992,7 +992,7 @@ struct QuestionSource: View {
         if let source {
             Label {
                 Text(source.fromCourse ? ["From the course", source.name].compactMap { $0 }.joined(separator: " · ")
-                     : "Written by Professor")
+                     : "Written by Aide")
             } icon: {
                 Image(systemName: source.fromCourse ? "checkmark.seal.fill" : "sparkles")
                     .foregroundStyle(Theme.study)
@@ -1246,7 +1246,7 @@ private struct OpenQuestionPage: View {
                     Label("The course's solution", systemImage: "checkmark.seal.fill")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
                     Text((solution.modelAnswer ?? "").markdown).font(.subheadline).lineSpacing(2)
-                    Text("Professor marks your answer when you finish.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Aide marks your answer when you finish.").font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card()
@@ -1260,7 +1260,7 @@ private struct OpenQuestionPage: View {
                     Spacer()
                 }
                 .disabled(draft.photos.count >= most)
-                Text("Write it here, or work on paper and photograph it: Professor reads both.")
+                Text("Write it here, or work on paper and photograph it: Aide reads both.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -1418,13 +1418,13 @@ private struct PracticeResults: View {
             }
             if score.grading == true {
                 Label {
-                    Text("Professor is marking the open answers; they count as 0 until then.")
+                    Text("Aide is marking the open answers; they count as 0 until then.")
                 } icon: {
                     ProgressView().controlSize(.small)
                 }
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             } else if !fromChat {
-                Text("Professor has the result in the course's chat.").font(.footnote).foregroundStyle(.secondary)
+                Text("Aide has the result in the course's chat.").font(.footnote).foregroundStyle(.secondary)
             }
             if let again {
                 Button(action: again) {

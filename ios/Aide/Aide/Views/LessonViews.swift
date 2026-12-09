@@ -74,7 +74,7 @@ struct LessonView: View {
             VStack(alignment: .leading, spacing: 16) {
                 TopBlock(topic.title, overline: courseName)
                 if let lesson, lesson.status == "failed" {
-                    ErrorCard(text: "Professor couldn't write this lesson. \(lesson.error ?? "")")
+                    ErrorCard(text: "Aide couldn't write this lesson. \(lesson.error ?? "")")
                     Chip(title: "Try again", systemImage: "arrow.clockwise", style: .prominent, tint: Theme.study) {
                         Task { await open() }
                     }
@@ -98,7 +98,7 @@ struct LessonView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Professor is turning the notes into a lesson").font(.headline)
+                Text("Aide is turning the notes into a lesson").font(.headline)
             }
             Text("Short steps to read, each with two questions to check you've got it. It takes a minute or so the first time, then it's kept.")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -646,7 +646,7 @@ private struct LessonRun: View {
                     .background(Theme.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Professor", systemImage: "graduationcap.fill").font(.caption.weight(.semibold))
+                    Label("Aide", systemImage: "graduationcap.fill").font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.study)
                     NoteText(markdown: qa.a)
                 }
@@ -672,14 +672,14 @@ private struct LessonRun: View {
                     .disabled(busy || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if busy, !question.isEmpty || asks.isEmpty {
-                    HStack(spacing: 10) { ProgressView(); Text("Professor is answering…").foregroundStyle(.secondary) }
+                    HStack(spacing: 10) { ProgressView(); Text("Aide is answering…").foregroundStyle(.secondary) }
                         .font(.subheadline)
                 }
             }
             .transition(.opacity)
         } else {
             HStack(spacing: 8) {
-                Chip(title: asks.isEmpty ? "Ask Professor" : "Ask more", systemImage: "questionmark.bubble") {
+                Chip(title: asks.isEmpty ? "Ask Aide" : "Ask more", systemImage: "questionmark.bubble") {
                     withAnimation(.snappy) { asking = true }
                     typing = true
                 }
@@ -711,7 +711,7 @@ private struct LessonRun: View {
                     .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line) }
                     .disabled(result != nil || busy)
                 if busy {
-                    HStack(spacing: 10) { ProgressView(); Text("Professor is reading it…").foregroundStyle(.secondary) }
+                    HStack(spacing: 10) { ProgressView(); Text("Aide is reading it…").foregroundStyle(.secondary) }
                 }
             }
             if let result { verdict(result) }
@@ -784,7 +784,7 @@ private struct LessonRun: View {
                 .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line) }
                 .disabled(busy)
             if busy {
-                HStack(spacing: 10) { ProgressView(); Text("Professor is reading it…").foregroundStyle(.secondary) }.card()
+                HStack(spacing: 10) { ProgressView(); Text("Aide is reading it…").foregroundStyle(.secondary) }.card()
             }
             if !steps.isEmpty { cues }
         }

@@ -287,7 +287,7 @@ struct MakeStudyPlanCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Make a study plan").font(.headline)
                     Text("What to do each day until the exam. Study now follows it, and a missed day just moves "
-                         + "things along. To lay it out yourself, tell Professor.")
+                         + "things along. To lay it out yourself, tell Aide.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }

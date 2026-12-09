@@ -535,7 +535,7 @@ struct MacLockNowPanel: View {
         }
         if confirming {
             Text("Nothing will open \(chosen.name) before \(byDate ? LockClock.when(until) : "it's over"): not you, "
-                 + "not a pass, not Coach.")
+                 + "not a pass, not Aide.")
                 .font(.callout.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
         }

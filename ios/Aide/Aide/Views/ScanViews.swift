@@ -311,7 +311,7 @@ struct ScanSheet: View {
                 EmptyView()
             }
             if let askCoach, phase != .reading {
-                secondary("It's a whole meal: ask Coach", symbol: "bubble.left") {
+                secondary("It's a whole meal: ask Aide", symbol: "bubble.left") {
                     askCoach()
                     dismiss()
                 }
@@ -426,8 +426,8 @@ struct ScanSheet: View {
         case "off": "From Open Food Facts"
         case "label": "Read off its label"
         case "web": "From the web"
-        case "user": "As you told Coach"
-        default: "Coach's estimate"
+        case "user": "As you told Aide"
+        default: "Aide's estimate"
         }
     }
 }

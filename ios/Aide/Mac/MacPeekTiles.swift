@@ -15,7 +15,7 @@ enum PeekTileKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .week: "Week"
         case .glance: "At a glance"
-        case .team: "Your team"
+        case .team: "Chat"
         case .waiting: "Waiting for you"
         case .body: "Body"
         case .habits: "Habits"
@@ -33,7 +33,7 @@ enum PeekTileKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .week: "calendar"
         case .glance: "sun.max"
-        case .team: "person.3"
+        case .team: "bubble.left"
         case .waiting: "tray"
         case .body: "heart"
         case .habits: "checkmark.circle"

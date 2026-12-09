@@ -46,7 +46,7 @@ private struct Askable: ViewModifier {
     func body(content: Content) -> some View {
         if let ask {
             content.contextMenu {
-                Button { ask(text) } label: { Label("Ask Professor", systemImage: "questionmark.bubble") }
+                Button { ask(text) } label: { Label("Ask Aide", systemImage: "questionmark.bubble") }
                 Button { UIPasteboard.general.string = text } label: { Label("Copy", systemImage: "doc.on.doc") }
             }
         } else {
@@ -145,7 +145,7 @@ struct AskThreadView: View {
                             question(asked)
                             HStack(spacing: 10) {
                                 ProgressView()
-                                Text("Professor is answering…").foregroundStyle(.secondary)
+                                Text("Aide is answering…").foregroundStyle(.secondary)
                             }
                             .font(.subheadline)
                         }
@@ -173,7 +173,7 @@ struct AskThreadView: View {
                 }
                 .padding(.top, 4)
             }
-            MessageBox(model.thread == nil && model.passage == nil ? "Ask Professor" : "Ask more", text: $draft,
+            MessageBox(model.thread == nil && model.passage == nil ? "Ask Aide" : "Ask more", text: $draft,
                        focused: $focused, reset: sent, tint: Theme.study, onReturn: { send() }) {
                 DictateButton { text in
                     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,7 +233,7 @@ struct AskTurnView: View {
                 .background(Theme.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
             VStack(alignment: .leading, spacing: 8) {
-                Label("Professor", systemImage: "graduationcap.fill").font(.caption.weight(.semibold))
+                Label("Aide", systemImage: "graduationcap.fill").font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.study)
                 NoteText(markdown: turn.a)
                 if let cite, !turn.citations.isEmpty {
@@ -274,9 +274,9 @@ struct AskSheet: View {
     var body: some View {
         NavigationStack {
             AskThreadView(model: model, askAtOnce: startsAtOnce)
-                .navigationTitle("Ask Professor")
+                .navigationTitle("Ask Aide")
                 .navigationBarTitleDisplayMode(.inline)
-                .macSheetTitle("Ask Professor")
+                .macSheetTitle("Ask Aide")
                 #if os(iOS)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
                 #endif
@@ -373,9 +373,9 @@ struct FileReader: View {
                 if wide {
                     ToolbarItem(placement: .primaryAction) {
                         Button { withAnimation(.snappy) { beside.toggle() } } label: {
-                            Label("Professor", systemImage: beside ? "sidebar.trailing" : "graduationcap")
+                            Label("Aide", systemImage: beside ? "sidebar.trailing" : "graduationcap")
                         }
-                        .help(beside ? "Hide Professor" : "Ask Professor about this file")
+                        .help(beside ? "Hide Aide" : "Ask Aide about this file")
                     }
                 }
             }
@@ -401,7 +401,7 @@ struct FileReader: View {
     private var professor: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("Professor", systemImage: "graduationcap.fill").font(.subheadline.weight(.semibold))
+                Label("Aide", systemImage: "graduationcap.fill").font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.study)
                 Spacer()
                 Text("p. \(current) of \(document.pageCount)").font(.caption).foregroundStyle(.secondary)
@@ -447,7 +447,7 @@ struct FileReader: View {
             } else {
                 selectionBar.padding(.top, 8)
                 Button { withAnimation(.snappy) { panel = true } } label: {
-                    Label("Ask Professor about this file", systemImage: "graduationcap.fill")
+                    Label("Ask Aide about this file", systemImage: "graduationcap.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.study)
                         .frame(maxWidth: .infinity)
@@ -567,7 +567,7 @@ final class AskablePDFView: PDFView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         if ask != nil, picked != nil {
-            let item = NSMenuItem(title: "Ask Professor", action: #selector(askPicked), keyEquivalent: "")
+            let item = NSMenuItem(title: "Ask Aide", action: #selector(askPicked), keyEquivalent: "")
             item.target = self
             item.image = NSImage(systemSymbolName: "questionmark.bubble", accessibilityDescription: nil)
             menu.insertItem(item, at: 0)
@@ -583,7 +583,7 @@ final class AskablePDFView: PDFView {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .context, ask != nil, picked != nil else { return }
-        let action = UIAction(title: "Ask Professor", image: UIImage(systemName: "questionmark.bubble")) { [weak self] _ in
+        let action = UIAction(title: "Ask Aide", image: UIImage(systemName: "questionmark.bubble")) { [weak self] _ in
             if let picked = self?.picked { self?.ask?(picked) }
         }
         builder.insertChild(UIMenu(options: .displayInline, children: [action]), atStartOfMenu: .root)

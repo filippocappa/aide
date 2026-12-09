@@ -165,7 +165,7 @@ struct AgentInfoSheet: View {
                 }
                 if !env.talkOff {
                     RowDivider(leading: 52)
-                    Button { act(.quizByVoice) } label: { linkRow("Quiz me by voice", icon: "waveform", detail: "Professor asks out loud") }
+                    Button { act(.quizByVoice) } label: { linkRow("Quiz me by voice", icon: "waveform", detail: "Aide asks out loud") }
                         .disabled(env.talkLoading)
                 }
                 RowDivider(leading: 52)

@@ -42,7 +42,7 @@ struct CourseDatesCard: View {
             .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
                 if upcoming.isEmpty {
-                    Text(items.isEmpty ? "No dates yet. Professor reads them from the course's page and files, and "
+                    Text(items.isEmpty ? "No dates yet. Aide reads them from the course's page and files, and "
                          + "again when one that looks like an exam notice comes."
                          : "Nothing coming up.")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -319,7 +319,7 @@ struct CourseDateEditor: View {
                 } header: {
                     Label("For you", systemImage: "person.fill")
                 } footer: {
-                    Text("Professor finds it by your name on Moodle in lists of groups, rooms and sign-ups.")
+                    Text("Aide finds it by your name on Moodle in lists of groups, rooms and sign-ups.")
                 }
                 Section {
                     TextField("What it covers, how to sign up", text: text(\.details), axis: .vertical)
@@ -337,7 +337,7 @@ struct CourseDateEditor: View {
                         }
                     } footer: {
                         Text(live.archived == true
-                             ? "You're not taking it, so it's out of the exam plan, Professor's view and your reminders."
+                             ? "You're not taking it, so it's out of the exam plan, Aide's view and your reminders."
                              : "Out of the course page, the exam plan and your reminders, with its sign-up dates. "
                                + "It stays under Not taking until you bring it back.")
                     }
@@ -364,7 +364,7 @@ struct CourseDateEditor: View {
                 Button(item?.source == nil ? "Delete" : "Hide", role: .destructive) { Task { await delete() } }
             } message: {
                 Text(item?.source == nil ? "It's gone from the course's dates."
-                     : "Professor won't add it back when it reads the course again.")
+                     : "Aide won't add it back when it reads the course again.")
             }
             .confirmationDialog(askTitle, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                                 titleVisibility: .visible, presenting: asking) { ask in
@@ -524,9 +524,9 @@ struct CourseDateEditor: View {
     }
 
     private func note(_ item: CourseDate) -> String {
-        if item.mine { return item.source.map { "Your edit of what \($0) says. Professor's next reads keep it." } ?? "Added by you." }
+        if item.mine { return item.source.map { "Your edit of what \($0) says. Aide's next reads keep it." } ?? "Added by you." }
         if item.by == "esse3" { return "From Esse3, the university's records, read four times a day." }
-        return item.source.map { "Read by Professor from \($0)." } ?? "Read by Professor."
+        return item.source.map { "Read by Aide from \($0)." } ?? "Read by Aide."
     }
 
     /// An optional field as a text field: empty is nil.

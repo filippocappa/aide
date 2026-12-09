@@ -9,7 +9,7 @@ enum MacSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .team: "Team"
+        case .team: "Chat"
         case .today: "Today"
         case .habits: "Habits"
         case .objectives: "Objectives"
@@ -25,7 +25,7 @@ enum MacSection: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
-        case .team: "person.3"
+        case .team: "bubble.left"
         case .today: "sun.max"
         case .habits: "flame"
         case .objectives: "scope"

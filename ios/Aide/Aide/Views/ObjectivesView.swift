@@ -151,7 +151,7 @@ struct ObjectiveDetailSheet: View {
                         Text(why).font(.subheadline).foregroundStyle(.secondary)
                     }
                 } header: {
-                    Label { Text(agent.name) } icon: { AgentMark(agent: agent, size: 18) }
+                    Label(ObjectiveArea.name(objective.agent), systemImage: ObjectiveArea.icon(objective.agent))
                 }
                 .listRowBackground(Theme.row)
 
@@ -286,13 +286,25 @@ struct ProgressRing: View {
     }
 }
 
-/// Your own objective: whose, and what. It starts accepted, ticked by hand.
+/// The areas objectives are kept by. On the server each is a part of Aide's (its agent id), never named to the user
+/// (2026-12-10: only Aide). Days are calendar, reminders and mail; Study the courses; Health sleep, food and habits.
+enum ObjectiveArea {
+    static let all: [(id: String, name: String, icon: String)] = [
+        ("secretary", "Days", "calendar"),
+        ("professor", "Study", "book.closed"),
+        ("coach", "Health", "heart"),
+    ]
+
+    static func name(_ id: String) -> String { all.first { $0.id == id }?.name ?? "Aide" }
+    static func icon(_ id: String) -> String { all.first { $0.id == id }?.icon ?? "sparkles" }
+}
+
+/// Your own objective: what, and its area. It starts accepted, ticked by hand.
 struct NewObjectiveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var period: String
-    let agents: [Agent]
     let save: (NewObjective) async -> Void
-    @State private var agent = ""
+    @State private var agent = ObjectiveArea.all[0].id
     @State private var title = ""
     @State private var steps: [String] = []
     @State private var step = ""
@@ -327,11 +339,11 @@ struct NewObjectiveSheet: View {
                     Picker("For", selection: $period) {
                         Text("Today").tag("day"); Text("This week").tag("week"); Text("This month").tag("month")
                     }
-                    Picker("Whose", selection: $agent) {
-                        ForEach(agents) { Text($0.name).tag($0.id) }
+                    Picker("Area", selection: $agent) {
+                        ForEach(ObjectiveArea.all, id: \.id) { Label($0.name, systemImage: $0.icon).tag($0.id) }
                     }
                 } footer: {
-                    Text("You tick it yourself. To have it tick itself from your habits, food or sleep, ask the specialist in chat.")
+                    Text("You tick it yourself. To have it tick itself from your habits, food or sleep, ask Aide in chat.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -354,7 +366,6 @@ struct NewObjectiveSheet: View {
                     .disabled(saving || agent.isEmpty || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .onAppear { if agent.isEmpty { agent = agents.first?.id ?? "" } }
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.grouped)

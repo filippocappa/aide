@@ -392,7 +392,7 @@ struct MealPage: View {
                     foods
                     why
                     if !meal.notes.isEmpty {
-                        DetailCard("Coach's notes") {
+                        DetailCard("Aide's notes") {
                             Text(meal.notes).font(.callout).textSelection(.enabled)
                         }
                     }
@@ -672,7 +672,7 @@ struct MealEditForm: View {
                 NumberField(label: "Water", unit: "ml", text: $water)
                 NumberField(label: "Caffeine", unit: "mg", text: $caffeine)
             } footer: {
-                Text("Coach's estimate. Change anything that's off; Apple Health gets the new numbers.")
+                Text("Aide's estimate. Change anything that's off; Apple Health gets the new numbers.")
             }
             Section("Notes") {
                 TextField("Notes", text: $notes, axis: .vertical).lineLimit(1...4)
@@ -793,9 +793,9 @@ struct MealPhotosSheet: View {
                     Text("What is it?")
                 } footer: {
                     if photos.count > 4 {
-                        Text("Coach logs each meal in them on its own. Say when you had them if it wasn't today.")
+                        Text("Aide logs each meal in them on its own. Say when you had them if it wasn't today.")
                     } else if photos.contains(where: { !$0.barcodes.isEmpty }) {
-                        Text("Barcode read: Coach uses the packet's real numbers. Say how much you had.")
+                        Text("Barcode read: Aide uses the packet's real numbers. Say how much you had.")
                     } else {
                         Text("Optional. Amounts, brands, what's hidden (oil, sugar in the coffee) make the numbers better.")
                     }

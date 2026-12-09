@@ -46,7 +46,7 @@ struct RecentFoodsSheet: View {
                         Text(query.isEmpty
                              ? "Nothing here yet. Foods show up once you've logged them, from a photo, a description or a barcode."
                              : order == .latest ? "You haven't had a food called that in the last 90 days."
-                             : "No saved food called that. Describe it to Coach instead.")
+                             : "No saved food called that. Describe it to Aide instead.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

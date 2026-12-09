@@ -849,7 +849,7 @@ private struct LockNudgeView: View {
                         Text(error).foregroundStyle(.red)
                     } else {
                         Text((isStrict ? "Uses 1 of \(screenTime.passes?.left ?? 0) passes left. " : "")
-                             + hold.afterUnlock + " Coach sees why.")
+                             + hold.afterUnlock + " Aide sees why.")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -895,7 +895,7 @@ private struct LockNudgeView: View {
                         Text(error).foregroundStyle(.red)
                     } else {
                         Text("Open for \(breaks.minutes) min, then it holds again. "
-                             + (after == 0 ? "The last one." : "\(after) left after this.") + " Coach sees why.")
+                             + (after == 0 ? "The last one." : "\(after) left after this.") + " Aide sees why.")
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -273,7 +273,7 @@ private struct BreakReason: ViewModifier {
             }
             Button("Cancel", role: .cancel) { reason = "" }
         } message: {
-            Text("Then it holds again. Coach sees why.")
+            Text("Then it holds again. Aide sees why.")
         }
     }
 }

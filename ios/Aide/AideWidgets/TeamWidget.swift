@@ -1,13 +1,14 @@
 import SwiftUI
 import WidgetKit
 
-/// The team, each figure opening its chat; the small one and the Lock Screen's start talking to Aide
-/// (docs/API.md, "Widgets").
+/// Aide (2026-12-10: only Aide, the team is inside it): the medium one opens the chat or starts talking, the small one
+/// and the Lock Screen's start talking (docs/API.md, "Widgets"). The kind stays "Team", so widgets already placed keep
+/// working.
 struct TeamWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Team", provider: TeamProvider()) { TeamWidgetView(entry: $0) }
-            .configurationDisplayName("Your team")
-            .description("Open a chat with any of them, or talk to Aide.")
+            .configurationDisplayName("Aide")
+            .description("Open your chat with Aide, or talk to it.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
     }
 }
@@ -73,18 +74,28 @@ struct TeamWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Aide's Pebble, then Chat (the home chat: `aide://team` opens it now) and Talk.
     private var grid: some View {
-        HStack(alignment: .top, spacing: 4) {
-            ForEach(entry.agents.prefix(5)) { agent in
-                Link(destination: URL(string: "aide://agent/\(agent.id)") ?? URL(string: "aide://team")!) {
-                    VStack(spacing: 6) {
-                        AgentMark(agent: agent, size: 46)
-                        Text(agent.name).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity)
+        HStack(spacing: 14) {
+            AgentMark(agent: aide, size: 72)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(aide.name).font(.headline)
+                HStack(spacing: 6) {
+                    pill("Chat", icon: "bubble.left.fill", url: "aide://team")
+                    pill("Talk", icon: "mic.fill", url: "aide://voice")
                 }
             }
+            Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private func pill(_ title: String, icon: String, url: String) -> some View {
+        Link(destination: URL(string: url)!) {
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Theme.card, in: Capsule())
+        }
     }
 }

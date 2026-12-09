@@ -812,7 +812,7 @@ struct MacPeekBoard: View {
 
     private var team: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PanelHeading("Your team")
+            PanelHeading("Chat")
             HStack(spacing: 4) {
                 ForEach(chat.agents) { agent in
                     Button { openChat(agent.id == "aide" ? "main" : nil, agent: agent) } label: {

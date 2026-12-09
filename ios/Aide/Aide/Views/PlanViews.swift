@@ -83,7 +83,7 @@ struct ObjectivePlanCard: View {
     private var subtitle: String {
         var names: [String] = []
         for o in plan.objectives where !names.contains(chat.agent(o.agent).name) { names.append(chat.agent(o.agent).name) }
-        let who = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.first ?? "the team"
+        let who = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.first ?? "Aide"
         let n = plan.objectives.count
         let drop = plan.startsAt == nil ? "Start what you want, drop the rest." : "Drop what you don't want."
         return "\(n == 1 ? "1 goal" : "\(n) goals") from \(who). \(drop)"

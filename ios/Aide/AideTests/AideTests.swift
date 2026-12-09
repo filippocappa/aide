@@ -1156,7 +1156,7 @@ final class HealthTests: XCTestCase {
 final class AgentTests: XCTestCase {
     func testEachKnownAgentHasItsOwnFigure() {
         XCTAssertEqual(Figure(agent: "aide"), .pebble)
-        XCTAssertEqual(Figure(agent: "coach"), .ball)
+        XCTAssertEqual(Figure(agent: "coach"), .pebble) // only Aide to the user (2026-12-10): every agent is Pebble
         XCTAssertEqual(Figure(agent: "someone-new"), .pebble) // an agent the app doesn't know yet
         XCTAssertEqual(Figure(agent: nil), .pebble)
         // Every figure fits its tile at the live size (scaled 1.2 about the centre).

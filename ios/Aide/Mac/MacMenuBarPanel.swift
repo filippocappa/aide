@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What the Pebble in the menu bar opens: a small panel, not a plain menu. Pebble breathing at the top with the time
 /// of day, a box to ask Aide, the day at a glance (the sidebar's rings and bars), what's next today, what's waiting,
-/// the team to open a chat with, and the sections as icons. Loaded again each time it opens.
+/// and the sections as icons. Loaded again each time it opens.
 struct MacMenuBarPanel: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var chat: ChatViewModel
@@ -28,7 +28,6 @@ struct MacMenuBarPanel: View {
                     MacGlanceCard(glance: glance, open: go)
                     upNext(context.date)
                     if waiting > 0 { waitingRow }
-                    team
                 } else {
                     Button { go(.settings) } label: {
                         Label("Set up the server in Settings", systemImage: "gearshape")
@@ -127,30 +126,6 @@ struct MacMenuBarPanel: View {
         .buttonStyle(PanelRowStyle(fill: .orange.opacity(0.12)))
     }
 
-    private var team: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            PanelHeading("Your team")
-            HStack(spacing: 4) {
-                ForEach(chat.agents) { agent in
-                    Button { talk(to: agent) } label: {
-                        VStack(spacing: 4) {
-                            LivePebble(mood: "awake", size: 30, figure: agent.figure)
-                                .foregroundStyle(agent.tint)
-                                .allowsHitTesting(false)
-                            Text(agent.name)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(PanelRowStyle(padding: 6))
-                    .help("Chat with \(agent.name)")
-                }
-            }
-        }
-    }
-
     private var footer: some View {
         HStack(spacing: 2) {
             ForEach(MacSection.allCases.filter { $0 != .settings && $0 != .team }) { section in
@@ -186,11 +161,6 @@ struct MacMenuBarPanel: View {
     private func go(_ section: MacSection) {
         show()
         MacNavigation.shared.section = section
-    }
-
-    private func talk(to agent: Agent) {
-        show()
-        env.push.route = .agent(agent.id)
     }
 
     /// The question in a new chat with Aide, in the window.

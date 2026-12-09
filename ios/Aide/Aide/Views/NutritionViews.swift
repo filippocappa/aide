@@ -237,7 +237,7 @@ struct NutritionDayView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if !day.meals.isEmpty {
                     Text("No score yet").font(.subheadline.weight(.semibold))
-                    Text("These meals were logged without their foods, so there's nothing to judge their quality by. Meals Coach logs now have them.")
+                    Text("These meals were logged without their foods, so there's nothing to judge their quality by. Meals Aide logs now have them.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text("Nothing logged yet.").font(.subheadline).foregroundStyle(.secondary)
@@ -560,7 +560,7 @@ struct NutritionTargetsView: View {
                     } header: {
                         Text("Your weight")
                     } footer: {
-                        if weight.isOff { Text("The trend is off your goal: Ask Coach, and it adjusts the targets from it.") }
+                        if weight.isOff { Text("The trend is off your goal: Ask Aide, and it adjusts the targets from it.") }
                     }
                 }
                 if let proposal {
@@ -571,10 +571,10 @@ struct NutritionTargetsView: View {
                         TextField("A race, how you train, what you're after…", text: $note, axis: .vertical)
                             .lineLimit(2...5)
                     } header: {
-                        Text("Anything else for Coach")
+                        Text("Anything else for Aide")
                     }
                     Section {
-                        PillButton(title: proposing ? "Coach is working it out…" : "Ask Coach",
+                        PillButton(title: proposing ? "Aide is working it out…" : "Ask Aide",
                                    systemImage: "sparkles", working: proposing) { Task { await propose() } }
                     } footer: {
                         Text("Nothing changes until you tap Use these.")
@@ -646,7 +646,7 @@ struct NutritionTargetsView: View {
 
     /// Coach's numbers and why, its questions to answer, Use these and Ask again.
     @ViewBuilder private func proposalSection(_ proposal: TargetsProposal) -> some View {
-        Section("Coach suggests") {
+        Section("Aide suggests") {
             ProposalView(proposal: proposal, before: before)
             ForEach(proposal.asks.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 6) {
@@ -681,7 +681,7 @@ struct NutritionTargetsView: View {
     }
 
     private var askTitle: String {
-        guard let proposal else { return "Ask Coach" }
+        guard let proposal else { return "Ask Aide" }
         return answers.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty } && !proposal.asks.isEmpty
             ? "Answer and ask again" : "Ask again"
     }
@@ -859,7 +859,7 @@ struct TargetsSummary: View {
                 }
             } else {
                 Text("No targets").font(.title3.weight(.semibold))
-                Text("They're optional. Without them your day's score is the quality of what you eat; with them it's also how close you came. Ask Coach to work them out from your Apple Health.")
+                Text("They're optional. Without them your day's score is the quality of what you eat; with them it's also how close you came. Ask Aide to work them out from your Apple Health.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if base.proteinG != nil || base.carbsG != nil || base.fatG != nil {

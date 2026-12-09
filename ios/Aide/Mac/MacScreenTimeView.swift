@@ -192,7 +192,7 @@ struct MacScreenTimeView: View {
                 .onChange(of: drawn == nil) { _, gone in if gone { draft = [] } }
         }
         MacCardsHeading(title: "Your locks",
-                        detail: "Each holds on your phone too. Coach can set them in chat: \"no Mac after 23:00\".")
+                        detail: "Each holds on your phone too. Aide can set them in chat: \"no Mac after 23:00\".")
         MacCardGrid {
             ForEach(weekly) { lock in
                 Button { editing = Editing(lock: lock) } label: { MacLockCard(lock: lock) }
@@ -247,7 +247,7 @@ struct MacScreenTimeView: View {
         MacCardGrid {
             Button { editingList = EditingList(kind: .distractions) } label: {
                 MacListCard(name: "Distractions", apps: screenTime.usualApps,
-                            note: "Lock now's, and the locks Coach sets")
+                            note: "Lock now's, and the locks Aide sets")
             }
             .buttonStyle(.plain)
             ForEach(screenTime.lists) { list in
@@ -776,7 +776,7 @@ private struct MacLockEditor: View {
                 Text("Outside them it can't be ended early, switched off, changed or deleted.")
                     .font(.caption).foregroundStyle(.secondary)
             default:
-                Text("Say why, then wait 10 seconds. Coach sees the reason.")
+                Text("Say why, then wait 10 seconds. Aide sees the reason.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             if let ruleProblem {
@@ -891,7 +891,7 @@ struct MacUnlockSheet: View {
                     Text(error).foregroundStyle(.red)
                 } else {
                     Text((pass ? "Uses one of your \(screenTime.passes?.left ?? 0) passes left this month. " : "")
-                         + hold.afterUnlock + " Coach sees the reason.")
+                         + hold.afterUnlock + " Aide sees the reason.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1169,7 +1169,7 @@ private struct MacListEditor: View {
         case .list:
             "A lock, a limit or a ration can close this. The phone has its own pick of it, in its Screen Time page."
         case .distractions:
-            "What Lock now closes, and the locks Coach sets for you. Kept on this Mac; the phone has its own."
+            "What Lock now closes, and the locks Aide sets for you. Kept on this Mac; the phone has its own."
         case .focus:
             "A focus round closes every other app on this Mac (Aide stays open, for the Study page)."
         }

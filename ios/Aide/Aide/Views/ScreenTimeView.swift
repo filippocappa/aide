@@ -202,7 +202,7 @@ struct ScreenTimeView: View {
         } header: {
             Text("Locks")
         } footer: {
-            Text(macOnlyLine + "The week shows what locks this phone: tap it for the full size. Coach sets locks in chat too: "
+            Text(macOnlyLine + "The week shows what locks this phone: tap it for the full size. Aide sets locks in chat too: "
                  + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one doesn't "
                  + "end early, and locks this page while it's on.")
         }
@@ -220,7 +220,7 @@ struct ScreenTimeView: View {
             Text("Daily limits")
         } footer: {
             Text("Some apps get so much time a day, then they lock until midnight: Social, 30 minutes. Ending one "
-                 + "early for the day takes a reason (a strict one doesn't end early). Coach sees them.")
+                 + "early for the day takes a reason (a strict one doesn't end early). Aide sees them.")
         }
         Section {
             ForEach(screenTime.rations) { ration in
@@ -263,7 +263,7 @@ struct ScreenTimeView: View {
             Text("Usually")
         } footer: {
             Text(screenTime.usualInUse ? "A lock that uses these is on now: change them once it's over."
-                 : "For Lock now and the locks Coach sets: everything else is locked. Pick Aide too, so you can "
+                 : "For Lock now and the locks Aide sets: everything else is locked. Pick Aide too, so you can "
                     + "still end a lock early, and what you need on the way (Maps, your bank). Calls always work. "
                     + "Each lock can pick its own apps.")
         }
@@ -284,9 +284,9 @@ struct ScreenTimeView: View {
                     : "\(screenTime.countedCount) categor\(screenTime.countedCount == 1 ? "y" : "ies")") { countingPicker = true }
                 .disabled(!screenTime.isAuthorized)
         } header: {
-            Text("Share with Coach")
+            Text("Share with Aide")
         } footer: {
-            Text("Pick every category (the top row in the picker) and Aide sends Coach how long you were on your "
+            Text("Pick every category (the top row in the picker) and Aide sees how long you were on your "
                  + "phone each day, to the nearest 15 minutes. Which apps stays on this phone.")
         }
     }
@@ -509,7 +509,7 @@ private struct LockEditor: View {
             } footer: {
                 Text(lock?.locked == true && lock?.isStrict == false
                      ? "It's on now: making it strict locks this page until it's over."
-                     : "Once it's on, it doesn't end early, not with a reason or through Coach, and this page is "
+                     : "Once it's on, it doesn't end early, not with a reason or through Aide, and this page is "
                         + "locked until it's over.")
             }
             .listRowBackground(Theme.row)
@@ -668,7 +668,7 @@ private struct LockEditor: View {
 
     private var wayOutFooter: String {
         switch way.kind {
-        case .reason: "Ending it early takes a reason, which Coach sees."
+        case .reason: "Ending it early takes a reason, which Aide sees."
         case .text: "To end it early you type out that many random characters, with no paste, as well as a reason."
         case .restart: "To end it early you restart the phone, then open Aide: it ends then."
         case .password: "To end it early, or loosen it, a friend types their password: you don't know it."
@@ -729,7 +729,7 @@ private struct UnlockSheet: View {
                         .lineLimit(2...4)
                 } footer: {
                     Text((pass ? "Uses one of your \(screenTime.passes?.left ?? 0) passes left this month. " : "")
-                         + after + " Coach sees the reason.")
+                         + after + " Aide sees the reason.")
                 }
                 .listRowBackground(Theme.row)
                 switch how {
@@ -908,7 +908,7 @@ private struct LimitEditor: View {
             Section {
                 TextField("Name", text: $title)
             } footer: {
-                Text("Aide's server and Coach see this name, not the apps.")
+                Text("Aide sees this name, not the apps.")
             }
             .listRowBackground(Theme.row)
             Section {
@@ -1091,7 +1091,7 @@ private struct ListEditor: View {
             Section {
                 TextField("Name", text: $name)
             } footer: {
-                Text("Aide's server and Coach see this name, not the apps.")
+                Text("Aide sees this name, not the apps.")
             }
             .listRowBackground(Theme.row)
             Section {

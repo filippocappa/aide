@@ -279,7 +279,7 @@ final class LectureRecorder: NSObject, ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Still recording"
         content.body = "\(session?.name.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The lecture") ended "
-            + "\(ends.formatted(date: .omitted, time: .shortened)). Stop it so Professor can write the notes."
+            + "\(ends.formatted(date: .omitted, time: .shortened)). Stop it so Aide can write the notes."
         content.userInfo = ["aide": ["kind": "recording"]]
         content.interruptionLevel = .timeSensitive
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: at.timeIntervalSinceNow, repeats: false)
@@ -448,7 +448,7 @@ final class LectureUploads: ObservableObject {
 /// "Record a lecture" for Shortcuts and the Action Button: opens Aide recording (the course from the timetable).
 struct RecordLectureIntent: AppIntent {
     static var title: LocalizedStringResource = "Record a lecture"
-    static var description = IntentDescription("Opens Aide and starts recording the lecture on now. Professor writes the notes.")
+    static var description = IntentDescription("Opens Aide and starts recording the lecture on now. Aide writes the notes.")
     static var openAppWhenRun = true
 
     @MainActor

@@ -162,7 +162,7 @@ struct HabitsScreen: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
                 }
                 if habits.isEmpty {
-                    Text("No habits yet. Click + to add one, or tell Coach in chat: \"add a gym habit, three times a week\".")
+                    Text("No habits yet. Click + to add one, or tell Aide in chat: \"add a gym habit, three times a week\".")
                         .font(.subheadline).foregroundStyle(.secondary)
                         .card()
                 }
@@ -196,7 +196,7 @@ struct HabitsScreen: View {
             }
             Section {
                 if habits.isEmpty {
-                    Text("No habits yet. Tap + to add one, or tell Coach in chat: \"add a gym habit, three times a week\".")
+                    Text("No habits yet. Tap + to add one, or tell Aide in chat: \"add a gym habit, three times a week\".")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -288,7 +288,7 @@ struct HabitSheet: View {
                     } header: {
                         Text("Two-minute version")
                     } footer: {
-                        Text("The smallest version that still counts, for a day when the whole thing won't happen. Coach offers it the evening after a miss: never miss twice.")
+                        Text("The smallest version that still counts, for a day when the whole thing won't happen. Aide offers it the evening after a miss: never miss twice.")
                     }
                     Section {
                         NavigationLink {

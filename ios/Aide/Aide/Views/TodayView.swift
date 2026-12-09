@@ -94,7 +94,7 @@ struct TodayView: View {
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
             .onChange(of: tabActive) { _, shown in if shown { Task { await load() } } }
             .sheet(isPresented: $addingObjective) {
-                NewObjectiveSheet(period: "week", agents: chat.agents.filter { !$0.orchestrator }) { await add($0) }
+                NewObjectiveSheet(period: "week") { await add($0) }
             }
             .sheet(item: $opened) { o in
                 ObjectiveDetailSheet(objective: o, agent: chat.agent(o.agent),
@@ -355,7 +355,7 @@ struct TodayView: View {
                 ForEach(loose) { o in
                     let agent = chat.agent(o.agent)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(agent.name.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(agent.tint)
+                        Text(ObjectiveArea.name(o.agent).uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         ObjectiveRow(objective: o, tint: agent.tint, tick: { Task { await tick(o) } }, open: { opened = o })
                     }
                     .swipeActions(edge: .trailing) {
@@ -410,8 +410,8 @@ struct TodayView: View {
             let above = objectivesOnly ? "above" : "in Waiting for you"
             return "The plan for \(ObjectiveDates.this(period)) is \(above). " + ObjectiveDates.starts(block.startsAt) + "."
         }
-        if block.planned { return "Nothing set for \(ObjectiveDates.this(period)). Add one, or ask the team for a plan." }
-        return "Not planned yet. The team proposes \(ObjectiveDates.when(period)), or now:"
+        if block.planned { return "Nothing set for \(ObjectiveDates.this(period)). Add one, or ask Aide for a plan." }
+        return "Not planned yet. Aide proposes \(ObjectiveDates.when(period)), or now:"
     }
 
     private func proposeButton(_ period: String) -> some View {
@@ -482,7 +482,7 @@ struct TodayView: View {
                 ForEach(notes) { item in
                     Button { open(item.conversationId) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: true)
+                            ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: false)
                             if let date = item.date, !Calendar.current.isDateInToday(date) {
                                 Text(ActivityDays.title(Calendar.current.startOfDay(for: date)))
                                     .font(.caption).foregroundStyle(.tertiary).padding(.leading, 40)
@@ -495,7 +495,7 @@ struct TodayView: View {
                     Label("All activity", systemImage: "list.bullet.rectangle")
                 }
             } header: {
-                Text("From the team")
+                Text("From Aide")
             }
             .listRowBackground(Theme.row)
         }

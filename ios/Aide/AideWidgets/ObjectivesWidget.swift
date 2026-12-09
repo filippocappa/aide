@@ -7,7 +7,7 @@ struct ObjectivesWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Objectives", provider: ObjectivesProvider()) { ObjectivesWidgetView(entry: $0) }
             .configurationDisplayName("Objectives")
-            .description("What your team set out to do today, and how far it's got.")
+            .description("What Aide set out to do today, and how far it's got.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Things Aide keeps in mind between chats. Added here or by asking in chat ("remember that…"). Shared items
-/// are for every agent; the others belong to one specialist.
+/// Things Aide keeps in mind between chats. Added here or by asking in chat ("remember that…"). One list: an item
+/// the server keeps for one part of Aide (its `agent`) shows with the rest (2026-12-10: only Aide to the user).
 struct MemoryView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var chat: ChatViewModel
@@ -14,7 +14,7 @@ struct MemoryView: View {
     @State private var editing = false
 
     var body: some View {
-        DocumentPage(about: "What the team keeps in mind about you between chats. Add to it here, or say \"remember that…\" in a chat.") {
+        DocumentPage(about: "What Aide keeps in mind about you between chats. Add to it here, or say \"remember that…\" in a chat.") {
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote).padding(.top, 8)
             }
@@ -23,19 +23,9 @@ struct MemoryView: View {
                     .foregroundStyle(.secondary)
                     .padding(.top, 16)
             }
-            let shared = items.filter { $0.agent == nil }
-            if !shared.isEmpty {
-                DocHeading(title: specialists.isEmpty ? "Facts" : "Everyone",
-                           note: specialists.isEmpty ? "Aide reads these at the start of every chat."
-                               : "Every agent reads these at the start of a chat.")
-                lines(shared)
-            }
-            ForEach(owners, id: \.self) { id in
-                let agent = chat.agent(id)
-                DocHeading(title: agent.name, note: "Only \(agent.name) reads these.") {
-                    AgentMark(agent: agent, size: 20)
-                }
-                lines(items.filter { $0.agent == id })
+            if !items.isEmpty {
+                DocHeading(title: "Facts", note: "Aide reads these when they matter to a chat.")
+                lines(items)
             }
         }
         .animation(.snappy(duration: 0.2), value: editing)
@@ -50,7 +40,7 @@ struct MemoryView: View {
             }
         }
         .sheet(isPresented: $adding) {
-            NewMemorySheet(agents: specialists) { text, owner in await add(text, owner: owner) }
+            NewMemorySheet(agents: []) { text, owner in await add(text, owner: owner) }
         }
         .task { await load() }
     }
@@ -76,14 +66,6 @@ struct MemoryView: View {
                 Button("Forget", systemImage: "trash", role: .destructive) { Task { await remove(item) } }
             }
         }
-    }
-
-    private var specialists: [Agent] { chat.agents.filter { !$0.orchestrator } }
-
-    /// Agents with items of their own, in the agents' order (unknown ones last).
-    private var owners: [String] {
-        let ids = Set(items.compactMap(\.agent))
-        return chat.agents.map(\.id).filter(ids.contains) + ids.subtracting(chat.agents.map(\.id)).sorted()
     }
 
     private func rows(_ list: [MemoryItem]) -> some View {

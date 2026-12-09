@@ -332,7 +332,7 @@ struct FoodPage: View {
                 }
             }
             if pending == nil, meals.isEmpty {
-                Text(isToday ? "Nothing logged yet today. Add a photo of what you eat, describe it, or tell Coach in chat."
+                Text(isToday ? "Nothing logged yet today. Add a photo of what you eat, describe it, or tell Aide in chat."
                      : "Nothing logged that day.")
                     .font(.subheadline).foregroundStyle(.secondary)
                     .card()
@@ -346,7 +346,7 @@ struct FoodPage: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     if !meals.isEmpty { Divider().padding(.leading, 70) }
                 } else if meals.isEmpty {
-                    Text(isToday ? "Nothing logged yet today. Take a photo of what you eat, or tell Coach in chat."
+                    Text(isToday ? "Nothing logged yet today. Take a photo of what you eat, or tell Aide in chat."
                          : "Nothing logged that day.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -670,7 +670,7 @@ struct DescribeMealSheet: View {
 
     var body: some View {
         EntrySheet(symbol: "text.cursor", title: "What did you eat?",
-                   detail: "Coach works out the calories and macros" + (dayNote.map { " for \($0)." } ?? "."),
+                   detail: "Aide works out the calories and macros" + (dayNote.map { " for \($0)." } ?? "."),
                    note: "Amounts, brands and what's hidden (oil, sugar in the coffee) make the numbers better.",
                    action: "Log", ready: !words.isEmpty, tint: tint) {
             TextField("A cappuccino and a croissant", text: $text, axis: .vertical)

@@ -136,7 +136,7 @@ struct HealthWidgetView: View {
             WidgetHeader(title: "Habits", symbol: "checkmark.circle", tint: coach,
                          trailing: list.isEmpty ? nil : "\(done)/\(list.count)", fresh: entry.fresh)
             if list.isEmpty {
-                Text("No habits yet. Ask Coach to start one.").font(.caption).foregroundStyle(.secondary)
+                Text("No habits yet. Ask Aide to start one.").font(.caption).foregroundStyle(.secondary)
             }
             // Still to do first: those are the ones to tap.
             ForEach(Array(list.sorted { !$0.doneToday && $1.doneToday }.prefix(limit))) { habit in

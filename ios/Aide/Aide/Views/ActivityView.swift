@@ -18,7 +18,7 @@ enum ActivityScope: Identifiable {
     }
 }
 
-/// What the team did and what's waiting for you, in one place outside the chats (docs/API.md, "Activity and
+/// What Aide did and what's waiting for you, in one place outside the chats (docs/API.md, "Activity and
 /// approvals"). Chips for whose, then what's waiting for your OK (`WaitingSection`; left out from Today, which shows
 /// it itself), the routines coming up, then what was done by day, grouped by the server (a run of meals, an errand,
 /// a plan is one row that folds open; a day's quiet checks one grey line). Opened from Today's "All activity" for
@@ -68,7 +68,7 @@ struct ActivitySheet: View {
             page
             .scrollContentBackground(.hidden)
             .background(Theme.grouped)
-            .navigationTitle(agent.map { "\($0.name)'s activity" } ?? "Activity")
+            .navigationTitle("Activity")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
             .task(id: agent?.id) { await load() }
@@ -84,9 +84,6 @@ struct ActivitySheet: View {
             if let error {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
             }
-            Section { chips }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             feed
         } side: {
             if showsWaiting {
@@ -111,9 +108,6 @@ struct ActivitySheet: View {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
             }
             if part == nil {
-                Section { chips }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             }
             if showsWaiting && (part == nil || part == .waiting) {
                 WaitingSection(approvals: approvals, agent: agent, reload: { await load() }, open: go,
@@ -167,9 +161,9 @@ struct ActivitySheet: View {
                 } else if loaded && items.isEmpty {
                     Section {
                         if plain {
-                            EmptyTab(icon: "list.bullet", line: agent.map { "Nothing from \($0.name) yet." } ?? "What the team does shows up here.")
+                            EmptyTab(icon: "list.bullet", line: "What Aide does shows up here.")
                         } else {
-                            Text(agent.map { "Nothing from \($0.name) yet." } ?? "Nothing yet. What the team does shows up here.")
+                            Text("Nothing yet. What Aide does shows up here.")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -190,8 +184,7 @@ struct ActivitySheet: View {
                     Button { go(r.conversationId) } label: {
                         PlainRow(icon: r.isWatch ? "eye" : "calendar", tint: chat.agent(r.agent).tint,
                                  title: r.title,
-                                 detail: Schedule.label(time: r.time, days: r.days)
-                                    + (agent == nil ? " · \(chat.agent(r.agent).name)" : ""),
+                                 detail: Schedule.label(time: r.time, days: r.days),
                                  time: r.nextRun.flatMap(Wire.parse).map { ActivityDays.upcoming($0) })
                     }
                     .buttonStyle(.plain)
@@ -220,32 +213,6 @@ struct ActivitySheet: View {
         }
     }
 
-    /// Everyone, then each agent: whose activity the sheet shows.
-    private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("Everyone", tint: Theme.accent, on: agent == nil) { agent = nil }
-                ForEach(chat.agents) { a in
-                    chip(a.name, tint: a.tint, on: agent?.id == a.id) { agent = a }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-        }
-    }
-
-    private func chip(_ title: String, tint: Color, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(on ? .semibold : .regular))
-                .foregroundStyle(on ? Color.black.opacity(0.85) : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(on ? tint : Theme.row, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
 
     /// An earlier day, folded to one row ("Yesterday · 14 things from Coach, Aide and Secretary"); a tap opens its
     /// rows under it.
@@ -257,7 +224,7 @@ struct ActivitySheet: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ActivityDays.title(group.day)).font(.headline).foregroundStyle(.primary)
-                    Text(ActivityDays.summary(group, names: { chat.agent($0).name }))
+                    Text(ActivityDays.summary(group, names: { _ in "" }))
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 4)
@@ -285,7 +252,7 @@ struct ActivitySheet: View {
                 go(item.conversationId)
             }
         } label: {
-            ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: agent == nil,
+            ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: false,
                         names: (item.agents ?? []).map { chat.agent($0).name }, unfolded: open, plain: plain)
                 .multilineTextAlignment(.leading) // the Mac centres a button's lines
         }
@@ -294,7 +261,7 @@ struct ActivitySheet: View {
         if open {
             ForEach(item.children ?? []) { line in
                 Button { go(line.conversationId) } label: {
-                    ActivityLine(item: line, agent: chat.agent(line.agent), showsAgent: (item.agents?.count ?? 1) > 1)
+                    ActivityLine(item: line, agent: chat.agent(line.agent), showsAgent: false)
                         .multilineTextAlignment(.leading)
                 }
                 .disabled(line.conversationId == nil)
@@ -897,7 +864,10 @@ enum ActivityDays {
             lines += n
             for a in item.agents ?? [item.agent] { byAgent[a, default: 0] += n }
         }
-        let who = byAgent.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map { names($0.key) }
+        // Each name once, blanks left out: the app passes none now (only Aide to the user, 2026-12-10).
+        var who: [String] = []
+        for name in byAgent.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).map({ names($0.key) })
+            where !name.isEmpty && !who.contains(name) { who.append(name) }
         let list = who.count <= 1 ? (who.first ?? "") : who.dropLast().joined(separator: ", ") + " and " + who.last!
         let things = lines == 1 ? "1 thing" : "\(lines) things"
         return list.isEmpty ? things : "\(things) from \(list)"

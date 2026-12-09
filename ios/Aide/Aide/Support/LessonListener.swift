@@ -247,7 +247,7 @@ final class LessonListener: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: audio.chapters[i].title,
             MPMediaItemPropertyAlbumTitle: title,
-            MPMediaItemPropertyArtist: "Professor",
+            MPMediaItemPropertyArtist: "Aide",
             MPMediaItemPropertyPlaybackDuration: audio.durationS,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
             MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(rate) : 0,

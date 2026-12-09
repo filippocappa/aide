@@ -57,13 +57,13 @@ struct FocusStartSheet: View {
                     Toggle("Strict", isOn: $strict)
                 } footer: {
                     Text(strict ? "A round doesn't end early. Breaks end freely."
-                                : "A round ends early with a reason, which Professor and Coach see. Breaks end freely.")
+                                : "A round ends early with a reason, which Aide sees. Breaks end freely.")
                 }
                 Section {
                     Label(lockLine, systemImage: "lock.shield")
                         .font(.footnote).foregroundStyle(.secondary)
                 } footer: {
-                    Text("At the end, five quick questions on what you studied, and Professor writes it up in the "
+                    Text("At the end, five quick questions on what you studied, and Aide writes it up in the "
                          + "course chat.")
                 }
             }
@@ -287,7 +287,7 @@ private struct FocusEndSheet: View {
                         .lineLimit(2...4)
                 } footer: {
                     Text((pass ? "Uses one of your \(screenTime.passes?.left ?? 0) passes left this month. " : "")
-                         + "The session ends here, the rounds left are dropped. Professor and Coach see the reason.")
+                         + "The session ends here, the rounds left are dropped. Aide sees the reason.")
                 }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
             }

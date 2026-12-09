@@ -29,7 +29,7 @@ struct RecorderSheet: View {
                 Spacer(minLength: 8)
                 controls
                 Text("It keeps going with the screen locked, and stops by itself after 4 hours. "
-                     + "When you stop, it's sent to Professor, who writes the notes.")
+                     + "When you stop, it's sent to Aide, who writes the notes.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding(24)
@@ -232,7 +232,7 @@ struct LectureUploadsCard: View {
                     }
                 }
                 if uploads.items.isEmpty, let sent = uploads.sent {
-                    Label("\(title(sent)) is with Professor: the notes come in the course's chat.",
+                    Label("\(title(sent)) is with Aide: the notes come in the course's chat.",
                           systemImage: "checkmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
