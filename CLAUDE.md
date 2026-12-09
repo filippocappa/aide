@@ -396,7 +396,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Steps 2 and 3 (2026-12-09): under Pebble a pill with the agent's name and what it's doing (the step, another chat
   answering, or what waits for you) opens Activity (waiting, coming up, the feed); the phone's tabs are Chat · Today ·
   Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
-  that take the page's large title's place, `TopBlock`'s `titleView`). Next, maybe: one endless chat with Aide, as
+  that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
+  grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
+  the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
+  the microphone until there's something to send, ✎ and … in one glass capsule. Next, maybe: one endless chat with Aide, as
   Muse has (old history compressed on the server).
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).

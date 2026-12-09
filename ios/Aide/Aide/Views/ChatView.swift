@@ -347,14 +347,21 @@ struct ChatView: View {
                 headerButton("chevron.left", label: "Chats") { dismiss() }
             }
             Spacer()
-            if home != nil {
-                headerButton("square.and.pencil", label: "New chat with \(chat.orchestrator.name)") {
-                    Task { await chat.startChat(with: chat.orchestrator) }
+            // One glass capsule for the right-hand buttons, as Muse has its call and usage.
+            HStack(spacing: 0) {
+                if home != nil {
+                    Button { Task { await chat.startChat(with: chat.orchestrator) } } label: { HeaderGlyph(name: "square.and.pencil") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("New chat with \(chat.orchestrator.name)")
+                        .disabled(!settings.isConfigured || (isEmpty && chat.agent.orchestrator))
                 }
-                .disabled(!settings.isConfigured || (isEmpty && chat.agent.orchestrator))
+                Button { showInfo = true } label: { HeaderGlyph(name: "ellipsis") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("About \(chat.agent.name)")
+                    .disabled(!settings.isConfigured)
             }
-            headerButton("ellipsis", label: "About \(chat.agent.name)") { showInfo = true }
-            .disabled(!settings.isConfigured)
+            .padding(.horizontal, home != nil ? 4 : 0)
+            .glass(in: Capsule())
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
@@ -371,10 +378,14 @@ struct ChatView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
                     if isEmpty { if greets { greeting } else { emptyState } }
+                    let stamped = Self.stamped(chat.messages)
                     ForEach(chat.messages) { message in
                         VStack(alignment: .leading, spacing: 8) {
+                            if stamped.contains(message.id), let at = message.at {
+                                TimeStamp(date: at)
+                            }
                             if let routine = message.routine {
                                 Label(routine.title, systemImage: "alarm")
                                     .font(.caption.weight(.medium))
@@ -405,11 +416,10 @@ struct ChatView: View {
                     }
                     let draft = chat.liveReply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if chat.isSending, !draft.isEmpty {
-                        HStack {
-                            RichText(text: draft, isError: false)
-                            Spacer(minLength: 32)
+                        HStack(spacing: 0) {
+                            RichText(text: draft, isError: false).replyBubble()
+                            Spacer(minLength: 40)
                         }
-                        .padding(.horizontal, 2)
                     }
                     if chat.isSending, let step = chat.liveStep {
                         // A tool is running: say what (a search, the sites it reads), under any draft before it.
@@ -464,6 +474,18 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    /// The messages that get the time over them, as in Messages: the first, and any after half an hour's quiet.
+    static func stamped(_ messages: [ChatViewModel.Message]) -> Set<UUID> {
+        var out = Set<UUID>()
+        var last: Date?
+        for message in messages {
+            guard let at = message.at else { continue }
+            if last.map({ at.timeIntervalSince($0) >= 30 * 60 }) ?? true { out.insert(message.id) }
+            last = at
+        }
+        return out
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -557,9 +579,10 @@ struct ChatView: View {
             }
             if !photos.isEmpty || !files.isEmpty { photoStrip }
             MessageBox("Message \(chat.agent.name)", text: $draft, focused: $composerFocused, reset: sent,
-                       tint: chat.agent.tint, onReturn: { if canSend { sendDraft() } }) {
-                attachMenu
-                if !voice.isActive { DictateButton(insert: dictated) }
+                       tint: chat.agent.tint, onReturn: { if canSend { sendDraft() } },
+                       leading: AnyView(attachMenu)) {
+                // As in Muse and Messages: the microphone until there's something to send, then Send in its place.
+                if !voice.isActive, !canSend || dictation.isActive { DictateButton(insert: dictated) }
                 sendOrTalk
             }
         }
@@ -760,8 +783,9 @@ struct ChatView: View {
             .disabled(dictation.isActive || loading)
             .opacity(dictation.isActive || loading ? 0.4 : 1)
             .accessibilityLabel(voice.isActive ? "Stop voice chat" : loading ? "Voice loading" : "Talk to \(chat.agent.name)")
-        } else {
-            SendButton(enabled: canSend, action: sendDraft)
+        } else if canSend, !dictation.isActive {
+            SendButton(enabled: true, action: sendDraft)
+                .transition(.scale.combined(with: .opacity))
         }
     }
 
@@ -815,13 +839,17 @@ struct MessageBox<Buttons: View>: View {
     var tint: Color = Theme.accent
     /// Return on the Mac sends (Option-, Shift- or Cmd-Return starts a new line); on the phone Return is a new line.
     var onReturn: (() -> Void)?
+    /// At the box's start, before the text (the main chat's +, as Muse and Messages have it).
+    var leading: AnyView?
     let buttons: Buttons
     /// Which box this is, so dictation started from its microphone shows its waveform here only.
     @State private var boxID = UUID()
 
     init(_ placeholder: String, text: Binding<String>, focused: FocusState<Bool>.Binding, reset: Int = 0,
-         tint: Color = Theme.accent, onReturn: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons) {
+         tint: Color = Theme.accent, onReturn: (() -> Void)? = nil, leading: AnyView? = nil,
+         @ViewBuilder buttons: () -> Buttons) {
         self.placeholder = placeholder
+        self.leading = leading
         _text = text
         self.focused = focused
         self.reset = reset
@@ -832,6 +860,7 @@ struct MessageBox<Buttons: View>: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            if let leading { leading.environment(\.messageBoxID, boxID) }
             TextField(placeholder, text: $text, axis: .vertical)
                 .textFieldStyle(.plain) // the box is the field; no bezel of its own inside it on the Mac
                 .lineLimit(1...6)
@@ -846,7 +875,7 @@ struct MessageBox<Buttons: View>: View {
                 }
                 #endif
                 .id(reset)
-                .padding(.leading, 8)
+                .padding(.leading, leading == nil ? 8 : 0)
                 .padding(.vertical, 7)
                 .dictationWave(in: boxID)
             buttons.environment(\.messageBoxID, boxID)
@@ -1119,6 +1148,31 @@ private struct CallRow: View {
     }
 }
 
+/// The time over a message after a pause: "18:13" today, "Yesterday 18:13", "Monday 18:13", "7 Dec, 18:13".
+private struct TimeStamp: View {
+    let date: Date
+
+    var body: some View {
+        Text(Self.label(date))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+    }
+
+    static func label(_ date: Date) -> String {
+        let cal = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if cal.isDateInToday(date) { return time }
+        if cal.isDateInYesterday(date) { return "Yesterday \(time)" }
+        if let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: .now)).day,
+           days < 7 {
+            return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
+        }
+        return "\(date.formatted(.dateTime.day().month(.abbreviated))), \(time)"
+    }
+}
+
 private struct MessageRow: View {
     let message: ChatViewModel.Message
     var foldedErrands: Set<Int> = []
@@ -1149,53 +1203,66 @@ private struct MessageRow: View {
         }).first {
             AskEntryCard(thread: thread) // the thread written out is for Professor; folded here (#64)
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    RichText(text: message.text, isError: message.isError)
-                    Spacer(minLength: 32)
+            VStack(alignment: .leading, spacing: 8) {
+                if !message.text.isEmpty {
+                    HStack(spacing: 0) {
+                        RichText(text: message.text, isError: message.isError)
+                            .replyBubble()
+                            #if os(iOS)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            #endif
+                            .contextMenu { if !message.isError { menu } }
+                            .overlay(alignment: .bottomTrailing) { rating }
+                        Spacer(minLength: 40)
+                    }
                 }
-                .padding(.horizontal, 2)
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, attachment in
                     AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
                 }
-                if !message.isError, !message.text.isEmpty { actions }
+            }
+            .sensoryFeedback(.success, trigger: copied) { _, now in now }
+            .sensoryFeedback(.selection, trigger: message.feedback)
+            .sheet(isPresented: $askingNote) {
+                FeedbackNoteSheet(note: $note) { text in
+                    if let text { rate?("down", text) }
+                    note = ""
+                }
             }
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 6) {
-            Button {
-                UIPasteboard.general.string = message.text
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
-                    .actionTarget()
-            }
-            .accessibilityLabel("Copy")
-            ShareLink(item: message.text) { Image(systemName: "square.and.arrow.up").actionTarget() }
-                .accessibilityLabel("Share")
-            if let rate, message.serverID != nil {
-                thumb("up", rate)
-                thumb("down", rate)
-            }
+    /// Long-press (right-click on the Mac): Copy, Share and the rating, as Muse and Messages keep them off the page.
+    @ViewBuilder private var menu: some View {
+        Button {
+            UIPasteboard.general.string = message.text
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            Label("Copy", systemImage: "doc.on.doc")
         }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .buttonStyle(.plain)
-        .padding(.leading, -8)
-        .sensoryFeedback(.success, trigger: copied) { _, now in now }
-        .sensoryFeedback(.selection, trigger: message.feedback)
-        .sheet(isPresented: $askingNote) {
-            FeedbackNoteSheet(note: $note) { text in
-                if let text { rate?("down", text) }
-                note = ""
-            }
+        ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
+        if let rate, message.serverID != nil {
+            Divider()
+            thumb("up", rate)
+            thumb("down", rate)
         }
     }
 
-    /// 👍 or 👎: tapping the chosen one again takes it back; 👎 asks what went wrong (optional).
+    /// A rated reply's 👍 or 👎, on the bubble's corner like a reaction in Messages.
+    @ViewBuilder private var rating: some View {
+        if let feedback = message.feedback {
+            Image(systemName: feedback == "up" ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(Theme.replyBubble, in: Circle())
+                .overlay(Circle().stroke(Theme.background, lineWidth: 2))
+                .offset(x: 8, y: 10)
+                .accessibilityLabel(feedback == "up" ? "Rated good" : "Rated bad")
+        }
+    }
+
+    /// 👍 or 👎: choosing the chosen one again takes it back; 👎 asks what went wrong (optional).
     private func thumb(_ rating: String, _ rate: @escaping (String?, String?) -> Void) -> some View {
         let chosen = message.feedback == rating
         let icon = rating == "up" ? "hand.thumbsup" : "hand.thumbsdown"
@@ -1207,19 +1274,17 @@ private struct MessageRow: View {
                 if rating == "down" { askingNote = true }
             }
         } label: {
-            Image(systemName: chosen ? icon + ".fill" : icon).contentTransition(.symbolEffect(.replace))
-                .actionTarget()
+            Label(chosen ? (rating == "up" ? "Rated good" : "Rated bad") : (rating == "up" ? "Good reply" : "Bad reply"),
+                  systemImage: chosen ? icon + ".fill" : icon)
         }
-        .foregroundStyle(chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        .accessibilityLabel(rating == "up" ? "Good reply" : "Bad reply")
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
-private extension View {
-    /// A reply's action icon with a finger-sized target around it.
-    func actionTarget() -> some View {
-        frame(width: 36, height: 36).contentShape(Rectangle())
+extension View {
+    /// An agent's words in a grey bubble (2026-12-09, after Meta's Muse).
+    func replyBubble() -> some View {
+        padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.replyBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -1759,6 +1824,19 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
 /// The page fading in from the top, over a blur, so messages dissolve as they slide under Pebble and the buttons.
 /// A round glass header button's face.
+/// A header button's icon inside a shared glass capsule (`HeaderIcon` is one in a circle of its own).
+struct HeaderGlyph: View {
+    let name: String
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(enabled ? .primary : .tertiary)
+            .frame(width: 42, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
 struct HeaderIcon: View {
     let name: String
     var body: some View {

@@ -18,7 +18,7 @@ enum Theme {
     /// buttons sink in, and a window of it next to others looks like a hole.
     static let background = color(light: 0xFFFFFF, dark: 0x1E1E20)
     static let card = color(light: 0xF4F4F3, dark: 0x2A2A2D)
-    static let userBubble = color(light: 0xF0F0EF, dark: 0x333336)
+    static let replyBubble = color(light: 0xF0F0EF, dark: 0x333336)
     static let chip = color(light: 0xEBEBEA, dark: 0x3A3A3D)
     static let grouped = color(light: 0xF2F2F7, dark: 0x1E1E20)
     static let row = color(light: 0xFFFFFF, dark: 0x2A2A2D)
@@ -26,7 +26,8 @@ enum Theme {
     #else
     static let background = color(light: 0xFFFFFF, dark: 0x000000)
     static let card = color(light: 0xF4F4F3, dark: 0x1C1C1E)
-    static let userBubble = color(light: 0xF0F0EF, dark: 0x262628)
+    /// An agent's reply (2026-12-09, after Meta's Muse: replies in grey bubbles, yours in the accent).
+    static let replyBubble = color(light: 0xF0F0EF, dark: 0x262628)
     static let chip = color(light: 0xEBEBEA, dark: 0x2C2C2E)
     /// Lists and forms: the system's grouped look, white rows on light grey (dark rows on black).
     static let grouped = color(light: 0xF2F2F7, dark: 0x000000)
@@ -85,7 +86,9 @@ enum Theme {
     #endif
     /// Soft halo behind Pebble.
     static let glow = color(light: 0x5FA88A, dark: 0xECE5D8)
-    static let userBubbleText = color(light: 0x111111, dark: 0xF2F2F2)
+    /// Your messages: the accent, as iMessage's blue.
+    static let userBubble = accent
+    static let userBubbleText = onAccent
 }
 
 /// The Health scores' rings (docs/API.md, "Scores"): Strain orange, Sleep indigo, Recovery green, amber or red by how

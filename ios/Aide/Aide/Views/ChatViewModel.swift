@@ -28,6 +28,8 @@ final class ChatViewModel: ObservableObject {
         /// The reply's id on the server, to rate it, and its rating: "up" or "down" (docs/API.md, "Rating a reply").
         var serverID: Int?
         var feedback: String?
+        /// When it was said: the server's `ts` for history, now for one made here (the chat's time stamps).
+        var at: Date? = .now
     }
 
     private static let conversationKey = "conversationID"
@@ -759,7 +761,7 @@ final class ChatViewModel: ObservableObject {
             list.append(Message(role: message.role == "user" ? .user : .assistant, text: message.text,
                                 attachments: message.attachments, consulted: message.consulted, team: message.team,
                                 routine: message.routine, photos: message.photos, files: message.files,
-                                routed: message.routed, serverID: message.id, feedback: message.feedback))
+                                routed: message.routed, serverID: message.id, feedback: message.feedback, at: at))
         }
         list += calls.map { Message(role: .assistant, text: "", call: $0.0) }
         return list
