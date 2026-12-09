@@ -970,7 +970,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     def conversation_json(c: dict) -> dict:
         return {"id": c["id"], "agent": c["agent"], "title": c["title"], "routine": c["routine"],
                 "course": study.chat_course(c["id"]), "preview": c["preview"], "updated_at": local(c["updated_at"]),
-                "pinned": c.get("pinned", False), "archived": c.get("archived", False),
+                "pinned": c.get("pinned", False), "archived": c.get("archived", False), "home": c.get("home", False),
                 **({"working": True} if c["id"] in working else {}), **({"match": c["match"]} if "match" in c else {})}
 
     def team_json(t: dict) -> dict:
@@ -1406,10 +1406,19 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         db.archive_idle(ARCHIVE_AFTER, keep=study.chats())
         return {"conversations": [conversation_json(c) for c in agent.conversations(CONVERSATION, q)]}
 
+    @app.get("/v1/conversations/home", dependencies=[Depends(auth)])
+    async def home_conversation(of: str = Query(default=ORCHESTRATOR, alias="agent")):
+        """The agent's one endless chat, the app's home: made the first time it's asked for."""
+        if of in OFF_AGENTS:
+            raise HTTPException(400, f"{of} is off")
+        return conversation_json(agent.home_conversation(check_agent(of)))
+
     @app.patch("/v1/conversations/{conversation_id}", dependencies=[Depends(auth)])
     async def change_conversation(conversation_id: str, body: ConversationChange):
         if conversation_id == CONVERSATION:
             raise HTTPException(400, "the first chat can't be pinned or archived")
+        if body.archived and (row := db.app_conversation(conversation_id)) is not None and row["home"]:
+            raise HTTPException(400, "the home chat can't be archived")
         if db.set_conversation_kept(conversation_id, body.pinned, body.archived) is None:
             raise UnknownConversation(f"no conversation {conversation_id}")
         return next(conversation_json(c) for c in agent.conversations(CONVERSATION) if c["id"] == conversation_id)

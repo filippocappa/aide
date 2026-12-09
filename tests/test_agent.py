@@ -256,3 +256,20 @@ def test_before_dawn_tomorrow_is_the_coming_morning(small_hours):
     assert _small_hours(datetime(2026, 11, 28, 4, 59, tzinfo=rome))
     assert _small_hours(datetime(2026, 11, 28, 5, 0, tzinfo=rome)) == ""
     assert _small_hours(datetime(2026, 11, 27, 23, 30, tzinfo=rome)) == ""
+
+
+async def test_old_turns_of_a_long_chat_are_summarised_ahead(db):
+    agent, client = make_agent(db, [("end_turn", [text("They booked the dentist for Friday.")])])
+    row = db.home_conversation("aide")
+    for i in range(29):
+        db.append_turn(row["id"], "app", [{"role": "user", "content": f"q{i}"},
+                                          {"role": "assistant", "content": [{"type": "text", "text": f"a{i}"}]}])
+    # 29 turns: the window leaves out none until the 30th, when 10 go: summarised now, before that turn.
+    agent._summarise_ahead(db.app_conversation(row["public_id"]), db.history(row["id"]), 20, 10)
+    await agent._summarising[row["id"]]
+    row = db.app_conversation(row["public_id"])
+    assert (row["summary"], row["summary_turns"]) == ("They booked the dentist for Friday.", 10)
+    sent = client.requests[0]["messages"][0]["content"]
+    assert "User: q0" in sent and "User: q9" in sent and "q10" not in sent
+    agent._summarise_ahead(row, db.history(row["id"]), 20, 10)  # already covered: nothing asked
+    assert row["id"] not in agent._summarising and len(client.requests) == 1

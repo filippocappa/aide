@@ -239,6 +239,24 @@ def test_chats_untouched_for_two_weeks_are_archived(env):
     assert rows == {old: True, kept: False, fresh: False, back: False, "main": False}
 
 
+def test_each_agent_has_one_home_chat_never_archived(env):
+    client, agent, _ = env()
+    home = client.get("/v1/conversations/home", headers=AUTH).json()
+    assert home["id"].startswith("c_") and home["home"] is True and home["agent"] == "aide"
+    assert client.get("/v1/conversations/home?agent=aide", headers=AUTH).json()["id"] == home["id"]
+    coach = client.get("/v1/conversations/home?agent=coach", headers=AUTH).json()
+    assert coach["id"] != home["id"] and coach["agent"] == "coach"
+    assert client.get("/v1/conversations/home?agent=nobody", headers=AUTH).status_code == 400
+    weeks_ago = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    agent.db.conn.execute("UPDATE conversations SET last_active_at = ? WHERE public_id = ?", (weeks_ago, home["id"]))
+    rows = {r["id"]: r for r in client.get("/v1/conversations", headers=AUTH).json()["conversations"]}
+    assert rows[home["id"]]["home"] is True and rows[home["id"]]["archived"] is False and rows["main"]["home"] is False
+    assert client.patch(f"/v1/conversations/{home['id']}", json={"archived": True}, headers=AUTH).status_code == 400
+    assert client.patch(f"/v1/conversations/{home['id']}", json={"pinned": True}, headers=AUTH).json()["pinned"]
+    client.delete(f"/v1/conversations/{home['id']}", headers=AUTH)  # deleted: a new one next time
+    assert client.get("/v1/conversations/home", headers=AUTH).json()["id"] != home["id"]
+
+
 def test_a_message_sent_again_is_answered_once(env):
     client, agent, _ = env([done("Booked."), done("Dentist")])
     cid = client.post("/v1/conversations", json={}, headers=AUTH).json()["id"]

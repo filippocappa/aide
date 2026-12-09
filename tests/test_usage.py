@@ -83,3 +83,13 @@ def test_the_window_moves_in_steps_at_turn_starts():
     assert "5 earlier turns" in cut[0]["content"] and cut[1:] == flat(turns[5:])
     assert _window(flat(turns[:10]), 5, 5)[1:] == flat(turns[5:10])  # 10 turns: the same cut, so the cache holds
     assert "10 earlier turns" in _window(flat(turns + [turn(12), turn(13), turn(14)]), 5, 5)[0]["content"]
+
+
+def test_the_window_note_carries_the_summary_of_what_it_leaves_out():
+    turns = [m for i in range(12) for m in turn(i)]
+    note = _window(turns, 5, 5, summary=("They planned a trip to Lyon.", 5))[0]["content"]
+    assert "5 earlier turns" in note and "They planned a trip to Lyon." in note and "aren't in it" not in note
+    note = _window(turns + [m for i in range(12, 15) for m in turn(i)], 5, 5, summary=("Lyon.", 5))[0]["content"]
+    assert "10 earlier turns" in note and "Lyon." in note and "the 5 after those" in note
+    assert "Lyon" not in _window(turns, 5, 5, summary=("Lyon.", 10))[0]["content"]  # covers more than is left out
+    assert "Lyon" not in _window(turns, 5, 5, summary=(None, 0))[0]["content"]

@@ -76,6 +76,8 @@ READ_TOKENS_MORE = 500  # and for each photo after the first: 15 meals at once n
 # How much of a chat the model reads: at least the first number of turns, and fewer than that plus the second.
 # Old turns go in steps, not one a turn, so the history sent stays the same bytes (cached) between steps.
 CHAT_TURNS = (20, 10)
+SUMMARY_LINE = 600  # characters of each message that go into the summary of a chat's old turns
+SUMMARY_INPUT = 60_000  # characters of those turns, the latest kept: the first summary of a long chat
 SHORT_TURNS = (3, 3)  # the Food log: a meal is a turn, and the meals themselves are in list_meals
 TEAM = "team"  # the Team chat: recipient of what's said there, and the queue's tag for actions queued from it
 calling_agent: ContextVar[str] = ContextVar("calling_agent", default=ORCHESTRATOR)  # whose tool is running
@@ -84,6 +86,13 @@ ROUTE_CONTEXT = 6  # earlier messages the router and a routed specialist read (#
 ROUTE_LINE = 600  # characters of each
 FOLLOW_UP = timedelta(minutes=30)  # a Team chat message without a mention goes to who answered the last one, this soon
 SYSTEM_PROMPT = AGENTS[ORCHESTRATOR].prompt  # byte-stable per agent (agents.py), so each caches
+
+SUMMARY_PROMPT = """You keep a summary of the older part of a long chat between the user and their assistant, \
+which the assistant reads in place of those turns. Write it from the turns below (and the summary so far, if there \
+is one: keep what still matters from it). In at most 250 words, plain sentences or short lines, no headings: what the \
+user asked for and decided, what was done or promised and what's still open, facts about the user and their plans \
+they said, names, dates and numbers worth keeping. Leave out greetings, small talk, and details now done with. \
+Write it in English. Reply with the summary only."""
 
 TITLE_PROMPT = """Write a title of two to five words for a chat that starts with the exchange below. \
 Reply with the title only: no quotes, no full stop."""
@@ -150,6 +159,7 @@ class Agent:
         # Today's and tomorrow's calendar for a spoken turn's stamp (agenda.Agenda, #71); None leaves it out.
         self.agenda: Agenda | None = None
         self._titling: set[asyncio.Task] = set()  # titles written after a voice turn returned
+        self._summarising: dict[int, asyncio.Task] = {}  # chats whose old turns are being summarised (_summarise)
         # What an agent should see fresh on every message, for its stamp (Coach: today's food against the day's
         # targets, which grow when a workout comes in later). None, or None for the agent, leaves it out.
         self.context: Callable[[str], str | None] | None = None
@@ -249,9 +259,9 @@ class Agent:
             shared = self.db.latest_conversation(channel)
         idle = utcnow() - datetime.fromisoformat(shared["last_active_at"]) >= self.idle
         rows = [{"id": channel, "agent": ORCHESTRATOR, "title": SHARED_TITLE, "routine": None, "pinned": False,
-                 "archived": False, "internal": None if idle else shared["id"], "updated_at": shared["last_active_at"]}]
+                 "archived": False, "home": False, "internal": None if idle else shared["id"], "updated_at": shared["last_active_at"]}]
         rows += [{"id": r["public_id"], "agent": r["agent"], "title": r["title"], "routine": r["routine"],
-                  "pinned": bool(r["pinned"]), "archived": r["archived_at"] is not None,
+                  "pinned": bool(r["pinned"]), "archived": r["archived_at"] is not None, "home": bool(r["home"]),
                   "internal": r["id"], "updated_at": r["last_active_at"]} for r in self.db.app_conversations()]
         rows.sort(key=lambda r: r["updated_at"], reverse=True)
         needle = (query or "").strip().casefold()
@@ -278,7 +288,16 @@ class Agent:
                                                    {"role": "assistant", "content": [{"type": "text", "text": opening}]}])
             row = self.db.app_conversation(row["public_id"])
         return {"id": row["public_id"], "agent": row["agent"], "title": None, "routine": None, "pinned": False,
-                "archived": False, "preview": opening, "updated_at": row["last_active_at"]}
+                "archived": False, "home": False, "preview": opening, "updated_at": row["last_active_at"]}
+
+    def home_conversation(self, agent: str = ORCHESTRATOR) -> dict:
+        """The agent's one endless chat, the app's home (made the first time it's asked for). Its old turns aren't
+        dropped from the model's view without a trace: they're summarised (`_summarise`)."""
+        row = self.db.home_conversation(check_agent(agent))
+        visible = self._visible(row["id"])
+        return {"id": row["public_id"], "agent": row["agent"], "title": row["title"], "routine": None,
+                "pinned": bool(row["pinned"]), "archived": False, "home": True,
+                "preview": (visible[-1]["text"] or "Photo") if visible else None, "updated_at": row["last_active_at"]}
 
     async def post(self, conversation: str, note: str, text: str, attachments: list[dict] | None = None,
                    record: bool = True) -> None:
@@ -959,7 +978,11 @@ class Agent:
 
     async def _loop(self, agent: str, channel: str, model: str, history: list[dict], turn: list[dict],
                     on_text: Callable[[str, bool], None] | None = None) -> str:
-        history = _window(history, *self._keeps(self._conversation))
+        keeps = self._keeps(self._conversation)
+        row = self.db.app_conversation(self._conversation) if self._conversation else None
+        if row is not None and keeps == CHAT_TURNS:
+            self._summarise_ahead(row, history, *keeps)
+        history = _window(history, *keeps, summary=(row["summary"], row["summary_turns"]) if row else None)
         if self._plan:
             return await self._run_on_plan(agent, channel, model, history, turn, on_text)
         restart = False  # the text so far came before a tool call: the draft starts over
@@ -1017,6 +1040,8 @@ class Agent:
         note = content if isinstance(content, str) else \
             "\n".join(b["text"] for b in content if b.get("type") == "text")
         earlier = _transcript(history[-PLAN_CONTEXT * 3:])
+        if len(history) > PLAN_CONTEXT * 3 and isinstance(history[0]["content"], str):
+            earlier = f"{history[0]['content']}\n\n{earlier}"  # _window's note, with the summary of older turns
         prompt = f"[Earlier in this chat, oldest first]\n{earlier}\n[End of the earlier messages]\n\n{note}" \
             if earlier else note
 
@@ -1038,6 +1063,34 @@ class Agent:
         if on_text:
             on_text(reply, False)
         return reply
+
+    def _summarise_ahead(self, row, history: list[dict], keep: int, step: int) -> None:
+        """Before the window next moves (`_window`), the turns it will leave out are summarised in the background,
+        added to what was summarised before, so the next turn finds the summary ready and the cache breaks only
+        once per step, as it would anyway."""
+        starts = _turn_starts(history)
+        upto = (len(starts) + 1 - keep) // step * step
+        if upto <= row["summary_turns"] or row["id"] in self._summarising:
+            return
+        task = asyncio.create_task(self._summarise(row["id"], row["summary"], row["summary_turns"],
+                                                   history[starts[row["summary_turns"]]:starts[upto]], upto))
+        self._summarising[row["id"]] = task
+        task.add_done_callback(lambda _: self._summarising.pop(row["id"], None))
+
+    async def _summarise(self, conversation_id: int, before: str | None, done: int, turns: list[dict],
+                         upto: int) -> None:
+        text = _transcript(turns, every=True, cut_at=SUMMARY_LINE)[-SUMMARY_INPUT:]
+        if before:
+            text = f"[The summary so far, of the first {done} turns]\n{before}\n\n[The turns after it]\n{text}"
+        try:
+            with usage.labels(purpose="summary"):
+                summary = await ask_text(self.engine, self.client, self.model, SUMMARY_PROMPT, text, 1500,
+                                         small=True)
+        except Exception:
+            log.warning("could not summarise chat %s", conversation_id, exc_info=True)
+            return
+        if summary := summary.strip():
+            self.db.set_conversation_summary(conversation_id, summary, upto)
 
     def _keeps(self, conversation: str | None) -> tuple[int, int]:
         """How many turns of this chat the model reads: (at least, and up to that plus) — see _window."""
@@ -1465,12 +1518,13 @@ def _nothing(reply: str) -> bool:
     return reply.strip().strip(".*_`'\" ").upper() == "NOTHING"
 
 
-def _transcript(history: list[dict]) -> str:
-    """The text of a chat's last PLAN_CONTEXT messages, each cut to OLD_RESULT, with the results of the tools called
-    between them (a quiz's id and hidden answer are in one) as "[Tool quiz_me returned: …]" lines."""
+def _transcript(history: list[dict], every: bool = False, cut_at: int = OLD_RESULT) -> str:
+    """The text of a chat's last PLAN_CONTEXT messages (`every`: all of them), each cut to `cut_at`, with the results
+    of the tools called between them (a quiz's id and hidden answer are in one) as "[Tool quiz_me returned: …]"
+    lines."""
     lines: list[tuple[bool, str]] = []  # (a tool's result, the line)
     names: dict[str, str] = {}
-    cut = lambda text: text if len(text) <= OLD_RESULT else text[:OLD_RESULT] + " […]"
+    cut = lambda text: text if len(text) <= cut_at else text[:cut_at] + " […]"
     for m in history:
         c = m["content"]
         if isinstance(c, list):
@@ -1487,7 +1541,7 @@ def _transcript(history: list[dict]) -> str:
         if text:
             lines.append((False, f"{'User' if m['role'] == 'user' else 'You'}: {cut(text)}"))
     said = [i for i, (tool, _) in enumerate(lines) if not tool]
-    start = said[-PLAN_CONTEXT] if len(said) > PLAN_CONTEXT else 0
+    start = said[-PLAN_CONTEXT] if len(said) > PLAN_CONTEXT and not every else 0
     return "\n\n".join(line for _, line in lines[start:])
 
 
@@ -1569,18 +1623,28 @@ def _drop_old_thinking(history: list[dict]) -> list[dict]:
     return out
 
 
-def _window(history: list[dict], keep: int, step: int) -> list[dict]:
-    """The chat's latest turns: at least `keep`, fewer than `keep + step`, cut only at the start of a turn (a user
-    message that isn't tool results). The cut moves `step` turns at a time, so between moves every request starts
-    with the same messages and reads them from the cache. A note says where it starts."""
-    starts = [i for i, m in enumerate(history) if m["role"] == "user" and not (
+def _turn_starts(history: list[dict]) -> list[int]:
+    """Where each turn starts: a user message that isn't tool results."""
+    return [i for i, m in enumerate(history) if m["role"] == "user" and not (
         isinstance(m["content"], list) and any(b.get("type") == "tool_result" for b in m["content"]))]
+
+
+def _window(history: list[dict], keep: int, step: int, summary: tuple[str | None, int] | None = None) -> list[dict]:
+    """The chat's latest turns: at least `keep`, fewer than `keep + step`, cut only at the start of a turn. The cut
+    moves `step` turns at a time, so between moves every request starts with the same messages and reads them from
+    the cache. A note says where it starts, with the stored summary of the turns left out (`summary`: its text and
+    how many turns it covers) when there is one."""
+    starts = _turn_starts(history)
     drop = (len(starts) - keep) // step * step
     if drop <= 0:
         return history
-    return [{"role": "user", "content": f"[{drop} earlier turns of this chat are left out here. Your tools have "
-                                        "what was done in them (the meals logged, events, reminders…).]"},
-            *history[starts[drop]:]]
+    note = f"[{drop} earlier turns of this chat are left out here."
+    text, covers = summary or (None, 0)
+    if text and 0 < covers <= drop:
+        later = f" (the {drop - covers} after those aren't in it yet)" if covers < drop else ""
+        note += f" What they were about, in short, from the first {covers}{later}:\n{text}\n"
+    note += " Your tools have what was done in them (the meals logged, events, reminders…).]"
+    return [{"role": "user", "content": note}, *history[starts[drop]:]]
 
 
 def _with_cache_breakpoint(messages: list[dict]) -> list[dict]:

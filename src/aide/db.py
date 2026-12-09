@@ -151,6 +151,11 @@ class Database:
             self.conn.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
             self.conn.execute("ALTER TABLE conversations ADD COLUMN archived_at TEXT")
             self.conn.execute("ALTER TABLE conversations ADD COLUMN restored_at TEXT")
+        if "home" not in columns:  # databases created before each agent had its one endless chat (2026-12-09)
+            self.conn.execute("ALTER TABLE conversations ADD COLUMN home INTEGER NOT NULL DEFAULT 0")
+            # The turns that fell out of what the model reads, in short (agent.py's _window), and how many it covers.
+            self.conn.execute("ALTER TABLE conversations ADD COLUMN summary TEXT")
+            self.conn.execute("ALTER TABLE conversations ADD COLUMN summary_turns INTEGER NOT NULL DEFAULT 0")
         # A chat message sent again (an app that lost the answer, #80): the first turn's reply, by the app's key.
         self.conn.execute("CREATE TABLE IF NOT EXISTS chat_clients (client_id TEXT PRIMARY KEY, "
                           "conversation TEXT NOT NULL, reply TEXT, created_at TEXT NOT NULL)")
@@ -246,11 +251,26 @@ class Database:
         return self.app_conversation(public_id)
 
     _APP_CONVERSATION = ("SELECT c.id, c.public_id, c.title, c.last_active_at, c.agent, c.pinned, c.archived_at, "
-                         "r.id AS routine "
+                         "c.home, c.summary, c.summary_turns, r.id AS routine "
                          "FROM conversations c LEFT JOIN routines r ON r.conversation_id = c.id ")
 
     def app_conversation(self, public_id: str) -> sqlite3.Row | None:
         return self.conn.execute(self._APP_CONVERSATION + "WHERE c.public_id = ?", (public_id,)).fetchone()
+
+    def home_conversation(self, agent: str = "aide") -> sqlite3.Row:
+        """The agent's home chat (2026-12-09, after Meta's Muse): one endless chat the app opens on, never archived;
+        made the first time it's asked for (again after it was deleted)."""
+        row = self.conn.execute(self._APP_CONVERSATION + "WHERE c.home = 1 AND c.agent = ? ORDER BY c.id LIMIT 1",
+                                (agent,)).fetchone()
+        if row is not None:
+            return row
+        row = self.new_app_conversation(agent)
+        self.conn.execute("UPDATE conversations SET home = 1, archived_at = NULL WHERE id = ?", (row["id"],))
+        return self.app_conversation(row["public_id"])
+
+    def set_conversation_summary(self, conversation_id: int, summary: str, turns: int) -> None:
+        self.conn.execute("UPDATE conversations SET summary = ?, summary_turns = ? WHERE id = ?",
+                          (summary, turns, conversation_id))
 
     def app_conversations(self) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -288,11 +308,11 @@ class Database:
 
     def archive_idle(self, idle: timedelta, keep: set[str] = frozenset()) -> int:
         """Archives the app chats untouched for `idle` (since their last message, or since they came back from
-        the archive), except pinned ones, routines' and those in `keep` (course chats). Returns how many."""
+        the archive), except pinned ones, home chats, routines' and those in `keep` (course chats). Returns how many."""
         before = (utcnow() - idle).isoformat()
         rows = self.conn.execute(
             "SELECT c.public_id FROM conversations c LEFT JOIN routines r ON r.conversation_id = c.id "
-            "WHERE c.public_id IS NOT NULL AND c.archived_at IS NULL AND c.pinned = 0 AND r.id IS NULL "
+            "WHERE c.public_id IS NOT NULL AND c.archived_at IS NULL AND c.pinned = 0 AND c.home = 0 AND r.id IS NULL "
             "AND c.last_active_at < ? AND COALESCE(c.restored_at, '') < ?", (before, before)).fetchall()
         ids = [r["public_id"] for r in rows if r["public_id"] not in keep]
         now = utcnow().isoformat()
