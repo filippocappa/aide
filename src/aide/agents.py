@@ -53,6 +53,10 @@ STUDY = ("list_courses", "list_lectures", "read_lecture", "search_study", "list_
          "start_focus", "focus_status", "study_plan", "course_passed", "make_study_plan", "change_study_plan", "propose_study_week", "exam_signups", "sign_up_for_exam",
          "cancel_exam_signup", "draw_chart")
 
+# The university's own sites, shown as connectors of their own (the tools stay in STUDY, Professor's share).
+MOODLE = ("check_moodle",)
+ESSE3 = ("exam_signups", "sign_up_for_exam", "cancel_exam_signup")
+
 
 @dataclass(frozen=True)
 class AgentDef:
@@ -764,7 +768,7 @@ _CONNECTORS = (
     ("screen_time", "Screen Time", LOCKS, {"lock_now", "add_lock_schedule", "update_lock", "end_lock",
                                                      "delete_lock", "add_limit", "update_limit", "end_limit",
                                                      "delete_limit"}),
-    ("study", "Study notes", STUDY, {"update_notes", "delete_lecture", "apply_proposal", "decline_proposal",
+    ("study", "Study notes", tuple(t for t in STUDY if t not in (*MOODLE, *ESSE3)), {"update_notes", "delete_lecture", "apply_proposal", "decline_proposal",
                                      "edit_topic", "undo_page_tidy", "start_notebook", "rewrite_introduction", "find_figures",
                                      "write_exercises", "write_mock_exam", "notes_writer", "add_review_session",
                                      "cancel_review_session", "quiz_me", "quiz_answer", "end_quiz",
@@ -774,6 +778,8 @@ _CONNECTORS = (
     ("maps", "Google Maps", MAPS, set()),
     ("weather", "Weather", WEATHER, set()),
     ("university", "University timetable", UNI, {"uni_timetable"}),  # a write with add=true
+    ("moodle", "Moodle", MOODLE, set()),  # it fetches the course files into Aide; nothing changes on Moodle
+    ("esse3", "Esse3", ESSE3, {"sign_up_for_exam", "cancel_exam_signup"}),
     ("transit", "GTT", TRANSIT, {"leave_for", "add_transit_alert", "update_transit_alert", "delete_transit_alert"}),
     ("browser", "Browser", BROWSER, {"start_errand", "reply_errand", "cancel_errand", "watch_price",
                                       "update_price_watch", "track_release", "set_release_picks",

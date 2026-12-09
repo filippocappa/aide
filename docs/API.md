@@ -428,7 +428,7 @@ a new agent needs no app update.
   - `tools`: the names of the tools it has on this server right now (web and maps only when their keys are set).
   - `connectors`: those tools grouped by what they reach, in a fixed order, each
     `{"id": "calendar", "name": "iCloud Calendar", "read_only": true, "tools": ["list_calendars", "list_events", "search_events"]}`.
-    Ids: `calendar`, `reminders`, `mail`, `health`, `habits`, `web`, `maps`, `weather` (since 2026-11-03), `university` (since 2026-11-09: `uni_timetable`, the lecture timetable), `memory`, `routines`, `objectives`, `team`
+    Ids: `calendar`, `reminders`, `mail`, `health`, `habits`, `web`, `maps`, `weather` (since 2026-11-03), `university` (since 2026-11-09: `uni_timetable`, the lecture timetable), `moodle` (`check_moodle`) and `esse3` (`exam_signups`, `sign_up_for_exam`, `cancel_exam_signup`; both since 2026-12-09, those tools no longer under `study`), `memory`, `routines`, `objectives`, `team`
     (`ask_agent`: Aide's, and each specialist's for its teammates). `read_only` is true when none of its tools here change anything. A connector it doesn't
     have here is left out. Show `name`; an unknown `id` is fine.
 

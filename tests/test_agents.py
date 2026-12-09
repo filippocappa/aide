@@ -812,3 +812,12 @@ def test_a_spoken_turn_isnt_shown_the_queue(env):
     assert "Queued, waiting" not in str(sent[-1]["messages"])
     client.post("/v1/chat", json={"text": "hi"}, headers=AUTH)  # typed: the queue is there
     assert "Queued, waiting for the user's OK:" in str(sent[-1]["messages"][-1])
+
+
+def test_moodle_and_esse3_are_connectors_of_their_own():
+    from aide.agents import AGENTS, connectors
+    found = {c["id"]: c for c in connectors(list(AGENTS["professor"].tools))}
+    assert found["moodle"]["tools"] == ["check_moodle"] and found["moodle"]["read_only"]
+    assert set(found["esse3"]["tools"]) == {"exam_signups", "sign_up_for_exam", "cancel_exam_signup"}
+    assert not found["esse3"]["read_only"]
+    assert not {"check_moodle", "exam_signups"} & set(found["study"]["tools"])
