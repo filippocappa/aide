@@ -413,7 +413,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   measured on the screen, and the app has no shadow, or it stuttered). On the Mac ☰ is still a sheet (`ChatsView` as
   the menu, Aide's chats).
   Steps 2 and 3 (2026-12-09): Pebble sits in a round frame (`PebbleFrame`) with a small name tag under it (the step
-  while this chat's reply comes); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
+  while this chat's reply comes; Pebble searches, reads, writes or presses by it, the step's sign on its frame); either opens the agent's sheet (`AgentSheet`, after Muse's avatar sheet: an X,
   Pebble, Connected, then Activity · Approvals · Scheduled · Identity, the first three `ActivitySheet`'s `part`s as
   plain rows (`PlainRow`, `EmptyTab`), Identity the Instructions and Memory cards). Memory and Instructions are
   document pages (`DocumentPage`: an italic line on what the page is, then headings and bullets, no cards), the
