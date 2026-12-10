@@ -397,7 +397,7 @@ struct ChatView: View {
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
                     }
                     if greetsToday { greeting.padding(.top, 20).transition(.opacity) }
-                    if chat.isOpening { ThinkingRow(label: "Getting your digest…") }
+                    if chat.isOpening { TypingBubble(caption: "Getting your digest…") }
                     let draft = chat.liveReply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if chat.isSending, !draft.isEmpty {
                         HStack(spacing: 0) {
@@ -407,12 +407,12 @@ struct ChatView: View {
                     }
                     if chat.isSending, let step = chat.liveStep {
                         // A tool is running: say what (a search, the sites it reads), under any draft before it.
-                        ThinkingRow(label: step, symbol: ThinkingRow.symbol(for: chat.liveStepKind))
+                        TypingBubble(caption: step)
                             .transition(.opacity)
                         if let page = chat.livePage { BrowsedPage(jpeg: page).transition(.opacity) }
                     } else if chat.isSending, draft.isEmpty, chat.liveTeam.last?.from != chat.orchestrator.id {
                         // While an agent works on its answer, the thread shows it thinking instead.
-                        ThinkingRow()
+                        TypingBubble()
                     }
                     ForEach(chat.queued) { waiting in
                         QueuedRow(waiting: waiting, message: chat.row(for: waiting), offline: chat.isOffline,
@@ -1587,25 +1587,51 @@ private struct QueuedRow: View {
     }
 }
 
-private struct ThinkingRow: View {
-    var label = "Thinking…"
-    var symbol: String?
-
-    /// The icon for a step's kind (docs/API.md, `step`); a search's glass for one without a kind or an unknown one.
-    static func symbol(for kind: String?) -> String { LivePebble.stepSymbol(kind) }
+/// A reply on its way, as in Messages (2026-12-10): three dots in a grey reply bubble, rising and brightening one
+/// after another; what Aide is at (a step: a search, the sites it reads) in small type under it. The words take its
+/// place in a bubble of their own as they come.
+private struct TypingBubble: View {
+    var caption: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let symbol {
-                Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    .symbolEffect(.pulse, options: .repeating)
-            } else {
-                ProgressView().controlSize(.small)
+        VStack(alignment: .leading, spacing: 5) {
+            TimelineView(.animation(paused: reduceMotion)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let p = reduceMotion ? 0.5 : Self.wave(t, i)
+                        Circle()
+                            .fill(.secondary)
+                            .frame(width: 8, height: 8)
+                            .opacity(0.4 + 0.6 * p)
+                            .offset(y: -3.5 * p)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 15)
+                .background(Theme.replyBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            Text(label).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-            Spacer()
+            if let caption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 8)
+                    .id(caption)
+                    .transition(.opacity)
+            }
         }
-        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeInOut(duration: 0.2), value: caption)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption ?? "Aide is writing")
+    }
+
+    /// Each dot's rise, 0…1: a hump every 1.2 s, the next dot 0.15 s behind.
+    private static func wave(_ t: TimeInterval, _ i: Int) -> Double {
+        let c = (t - Double(i) * 0.15).truncatingRemainder(dividingBy: 1.2) / 1.2
+        return c < 0.45 ? sin(c / 0.45 * .pi) : 0
     }
 }
 
