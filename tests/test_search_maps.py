@@ -213,7 +213,7 @@ async def test_find_places_near_home_with_field_mask():
     assert "places.googleMapsUri" in req.headers["X-Goog-FieldMask"] and "places.photos.name" in req.headers["X-Goog-FieldMask"]
     assert rec.body(0) == {"textQuery": f"pharmacy near {HOME}", "pageSize": 5, "languageCode": "en-GB", "openNow": True}
     assert rec.body(1)["textQuery"] == HOME  # where the distances are from
-    today = week[datetime.now(ROME).weekday()].split(": ", 1)[1]
+    today = "09:00 – 19:30"  # 9:00 AM – 7:30 PM, in 24-hour time
     assert out == (f"Near {HOME}:\nFarmacia Centrale · Pharmacy · ★4.6 (120) · 377 m away · open now\n"
                    f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1")
     [card] = out.attachment["places"]
