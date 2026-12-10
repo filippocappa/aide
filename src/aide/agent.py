@@ -357,6 +357,10 @@ class Agent:
                 if not isinstance(content, str) or content.startswith(("[The user replied", "[The user tapped", _OPENED)):
                     continue  # tool results, plan notes, the note before a digest greeting
                 text = _STAMP.sub("", content, count=1).split(_QUEUE_MARK, 1)[0].split(_OLD_QUEUE_MARK, 1)[0].split(_READ_MARK, 1)[0]
+                if m := _REACTED.match(text):  # shown as the emoji: the app puts it on the reply (#60)
+                    out.append({"role": role, "text": m.group(1), "ts": ts, "reaction": m.group(1),
+                                "attachments": attachments, "consulted": consulted, "team": team})
+                    continue
                 if _NOTE.match(text):
                     continue  # a note for the model: a routine's prompt, the one before a post, a quiz's result
                 photos, files = _PHOTO.findall(text), _FILE_LINE.findall(text)
@@ -500,6 +504,10 @@ class Agent:
             times["lock"] = time.monotonic()
             conversation_id = self._resolve(channel, conversation)
             agent = self.db.conversation_agent(conversation_id)
+            # A 👍 or 👎 on its own answers the last reply (#60): the model reads what it means, the router a word.
+            reacted = _reaction(text) if not photos and not files else None
+            if reacted:
+                text = _REACTIONS[reacted]
             # A photo turn gets the smart model: judging a portion from a photo needs it. Asked agents use it too.
             # An agent that reads photos stays on its model, with what the smart one saw written in the message.
             reads = bool(photos) and AGENTS[agent].reads_photos
@@ -522,7 +530,8 @@ class Agent:
             # Not in a voice turn, where Aide uses every tool itself.
             lines = (self._chat_lines(conversation_id) if agent == ORCHESTRATOR and self.router and not voice
                      and not (self.unrouted and self.unrouted(conversation)) else None)
-            asked = text + "".join(f" [and a PDF: {line.split(' · ')[1]}]" for line in self._file_lines(files))
+            asked = ({"👍": "yes", "👎": "no"}[reacted] if reacted else
+                     text + "".join(f" [and a PDF: {line.split(' · ')[1]}]" for line in self._file_lines(files)))
             route = (asyncio.create_task(self.router.pick(asked, lines, len(photos), "chat"))
                      if lines is not None else None)
             if reads:
@@ -1546,6 +1555,16 @@ def _read_tokens(photos: int) -> int:
 # the routine's and the digest's below among them; a photo, a Markdown link or "[1] milk" isn't one.
 _NOTE = re.compile(r"\[(?!Photo p_)[A-Z][^\]]*(\]|$)(?!\()")
 _OPENED = "[The user opened a new chat in the app"
+# 👍 or 👎 on the latest reply, or typed on its own (#60): an answer, so the model gets what it means.
+_REACTIONS = {"👍": "[The user reacted 👍 to your last message: yes (or fine, if you asked nothing)]",
+              "👎": "[The user reacted 👎 to your last message: no]"}
+_REACTED = re.compile(r"^\[The user reacted (👍|👎) to your last message")
+
+
+def _reaction(text: str) -> str | None:
+    """👍 or 👎 when a message is nothing else (a skin tone or the emoji variant left out), else None."""
+    bare = re.sub("[\U0001F3FB-\U0001F3FF\uFE0F]", "", text.strip())
+    return bare if bare in _REACTIONS else None
 _ROUTINE = "[Scheduled routine"
 SCANNED = "[Scanned in the app"
 

@@ -404,7 +404,8 @@ struct ChatView: View {
                 VStack(spacing: 12) {
                     if isEmpty { if greets { greeting } else { emptyState } }
                     let stamped = Self.stamped(chat.messages)
-                    ForEach(chat.messages) { message in
+                    let reactions = ChatViewModel.reactions(chat.messages)
+                    ForEach(chat.messages.filter { !reactions.folded.contains($0.id) }) { message in
                         VStack(alignment: .leading, spacing: 8) {
                             if stamped.contains(message.id), let at = message.at {
                                 TimeStamp(date: at)
@@ -420,7 +421,9 @@ struct ChatView: View {
                                 CallRow(call: call, agent: chat.agent(call.agent))
                             } else {
                                 MessageRow(message: message, foldedErrands: chat.errandsAgain(after: message),
-                                           rate: { rating, note in Task { await chat.rate(message, rating, note: note) } })
+                                           reacted: reactions.on[message.id], answer: chat.answer(for: message),
+                                           rate: { rating, note in Task { await chat.rate(message, rating, note: note) } },
+                                           answered: { yes in Task { await chat.answer(message, yes: yes) } })
                             }
                             if chat.startsWithDigest, message.id == chat.messages.first?.id { digestDetails }
                         }
@@ -1193,8 +1196,14 @@ private struct MessageRow: View {
     @EnvironmentObject private var chat: ChatViewModel
     let message: ChatViewModel.Message
     var foldedErrands: Set<Int> = []
+    /// The 👍 or 👎 that answered it (#60), on its corner.
+    var reacted: String?
+    /// What 👍/👎 do on it now, when they answer it rather than rate it (#60).
+    var answer: ChatViewModel.Answer?
     /// 👍/👎 (a rating, or nil to take it back, and a note): the turn is kept for the developer to look at.
     var rate: ((String?, String?) -> Void)?
+    /// 👍 (true) or 👎 as the answer to it.
+    var answered: ((Bool) -> Void)?
     @State private var copied = false
     @State private var askingNote = false
     @State private var note = ""
@@ -1290,24 +1299,34 @@ private struct MessageRow: View {
             Label("Copy", systemImage: "doc.on.doc")
         }
         ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
-        if let rate, message.serverID != nil {
+        if let answer, let answered {
+            Divider()
+            Button { answered(true) } label: {
+                Label(answer == .confirm ? "Confirm" : "Yes", systemImage: "hand.thumbsup")
+            }
+            Button { answered(false) } label: {
+                Label(answer == .confirm ? "Cancel" : "No", systemImage: "hand.thumbsdown")
+            }
+        } else if let rate, message.serverID != nil {
             Divider()
             thumb("up", rate)
             thumb("down", rate)
         }
     }
 
-    /// A rated reply's 👍 or 👎, on the bubble's corner like a reaction in Messages.
+    /// A rated or answered reply's 👍 or 👎, on the bubble's corner like a reaction in Messages.
     @ViewBuilder private var rating: some View {
-        if let feedback = message.feedback {
-            Image(systemName: feedback == "up" ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
+        let up = reacted.map { $0 == "👍" } ?? message.feedback.map { $0 == "up" }
+        if let up {
+            Image(systemName: up ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 26, height: 26)
                 .background(Theme.replyBubble, in: Circle())
                 .overlay(Circle().stroke(Theme.background, lineWidth: 2))
                 .offset(x: 8, y: 10)
-                .accessibilityLabel(feedback == "up" ? "Rated good" : "Rated bad")
+                .accessibilityLabel(reacted != nil ? (up ? "Answered yes" : "Answered no")
+                                    : (up ? "Rated good" : "Rated bad"))
         }
     }
 

@@ -273,3 +273,25 @@ async def test_old_turns_of_a_long_chat_are_summarised_ahead(db):
     assert "User: q0" in sent and "User: q9" in sent and "q10" not in sent
     agent._summarise_ahead(row, db.history(row["id"]), 20, 10)  # already covered: nothing asked
     assert row["id"] not in agent._summarising and len(client.requests) == 1
+
+
+async def test_a_lone_thumb_answers_the_last_reply(db):
+    """#60: 👍 on its own (a long press, or typed) reaches the model as yes, and shows back as the emoji."""
+    agent, client = make_agent(db, [("end_turn", [text("Add it to your calendar?")]), ("end_turn", [text("Added.")])])
+    await agent.reply("discord", "lunch with Marco friday")
+    await agent.reply("discord", "👍🏻")
+    sent = client.requests[1]["messages"][-1]["content"]
+    sent = sent if isinstance(sent, str) else "".join(b.get("text", "") for b in sent)
+    assert "reacted 👍 to your last message: yes" in sent
+    shown = agent.visible_history("discord")
+    assert [(m["role"], m["text"], m.get("reaction")) for m in shown] == [
+        ("user", "lunch with Marco friday", None), ("assistant", "Add it to your calendar?", None),
+        ("user", "👍", "👍"), ("assistant", "Added.", None)]
+
+
+async def test_a_thumb_in_a_sentence_is_just_text(db):
+    agent, client = make_agent(db, [("end_turn", [text("ok")])])
+    await agent.reply("discord", "👍 thanks")
+    sent = client.requests[0]["messages"][-1]["content"]
+    sent = sent if isinstance(sent, str) else "".join(b.get("text", "") for b in sent)
+    assert "reacted" not in sent and "👍 thanks" in sent

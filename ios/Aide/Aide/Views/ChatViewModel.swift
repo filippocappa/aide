@@ -1073,6 +1073,49 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    // MARK: Answering with a reaction (#60)
+
+    /// What 👍 and 👎 do on a reply: rate it, or answer it.
+    enum Answer { case confirm, yesNo }
+
+    /// A 👍 or 👎 on its own right after a reply: an answer to it, drawn as a badge on the reply, not as a bubble.
+    /// `on` is the badge per reply, `folded` the answers not drawn.
+    static func reactions(_ messages: [Message]) -> (on: [UUID: String], folded: Set<UUID>) {
+        var on: [UUID: String] = [:]
+        var folded = Set<UUID>()
+        for (previous, message) in zip(messages, messages.dropFirst())
+        where previous.role == .assistant && previous.call == nil && message.role == .user
+            && message.photos.isEmpty && message.localPhotos.isEmpty && message.files.isEmpty {
+            let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text == "👍" || text == "👎" {
+                on[previous.id] = text
+                folded.insert(message.id)
+            }
+        }
+        return (on, folded)
+    }
+
+    /// On the latest reply, while nothing is on its way: 👍/👎 are Confirm and Cancel when something waits for them,
+    /// yes and no when the reply asks something. Else (nil) they rate it.
+    func answer(for message: Message) -> Answer? {
+        guard message.role == .assistant, !message.isError, message.call == nil, !isSending, !isActing,
+              let last = messages.last(where: { $0.call == nil }), last.id == message.id else { return nil }
+        if !pending.isEmpty { return .confirm }
+        let lastPart = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: "\n\n").last ?? ""
+        return lastPart.contains("?") ? .yesNo : nil
+    }
+
+    /// 👍 or 👎 as the answer: Confirm or Cancel, the same as the card's buttons; else sent as a message on its own,
+    /// which the server reads as yes or no.
+    func answer(_ message: Message, yes: Bool) async {
+        switch answer(for: message) {
+        case .confirm: await (yes ? confirm() : cancel())
+        case .yesNo: await send(yes ? "👍" : "👎")
+        case nil: break
+        }
+    }
+
     /// 👎 on the latest reply that can be rated, with what went wrong ("/report …").
     func reportLast(_ note: String) async {
         guard let last = messages.last(where: { $0.role == .assistant && $0.serverID != nil }) else { return }

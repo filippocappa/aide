@@ -287,6 +287,14 @@ it and nothing changes in the chat.
   characters); rating again keeps the earlier note unless a new one comes. A `message_id` that isn't a reply in that
   chat is `400`.
 
+### Answering with 👍 or 👎 (since 2026-12-10, #60)
+
+A message to `/v1/chat` that is only 👍 or 👎 (no photos or files; a skin tone is fine) answers the latest reply:
+the model reads it as yes or no. The app sends one from a long press on the latest reply when that reply asks
+something (when something waits for Confirm, the long press's 👍/👎 call `/v1/confirm` and `/v1/cancel` instead).
+In `GET /v1/history` it comes back as a user message with `text` and `reaction` both the emoji; the app draws it as
+a badge on the reply before it, not as a bubble. Old builds show it as a plain 👍 message.
+
 ### Voice
 
 `POST /v1/transcribe` (optional `?language=it-IT`, the phone's speech language, a hint only) with the recording as
