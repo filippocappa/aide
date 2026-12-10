@@ -1297,9 +1297,10 @@ class Agent:
 
     def _system(self, agent: str = ORCHESTRATOR) -> list[dict]:
         prompt = AIDE_VOICE_PROMPT if self._direct(agent) else AGENTS[agent].prompt
-        # The personality in the same cached block: it changes rarely, and a block of its own would take a cache
-        # breakpoint.
-        system = [{"type": "text", "text": f"{prompt}\n\n{self.persona.prompt()}", "cache_control": STABLE}]
+        # Then the personality, a block with no breakpoint of its own (the ones after it cache it too): the prompt
+        # above stays byte-stable.
+        system = [{"type": "text", "text": prompt, "cache_control": STABLE},
+                  {"type": "text", "text": self.persona.prompt()}]
         orchestrator = AGENTS[agent].orchestrator
         if memories := self.db.memories(None if orchestrator else agent):
             # Its own cached block: it changes rarely, and the prompt above stays byte-stable.

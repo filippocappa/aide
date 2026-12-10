@@ -30,10 +30,10 @@ def test_aide_changes_its_style_when_asked_and_every_turn_reads_it(env):
         return await create(**kwargs)
     agent.client.beta.messages.create = spy
 
-    assert "Use your first name" in agent._system()[0]["text"]  # the default, after the fixed rules
+    assert "Use your first name" in agent._system()[1]["text"]  # the default, after the fixed rules
     client.post("/v1/chat", json={"text": "call me Fil"}, headers=AUTH)
     body = client.get("/v1/persona", headers=AUTH).json()
     assert body["text"] == "# How I talk\n- Call you Fil." and body["by"] == "aide"
     client.post("/v1/chat", json={"text": "hi"}, headers=AUTH)
-    assert "Call you Fil." in requests[-1]["system"][0]["text"]
-    assert len(requests[-1]["system"]) <= 2  # no extra cache breakpoint
+    system = requests[-1]["system"]
+    assert "Call you Fil." in system[1]["text"] and "cache_control" not in system[1]  # no breakpoint of its own
