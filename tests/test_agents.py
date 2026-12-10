@@ -832,3 +832,9 @@ def test_the_user_sees_only_aide():
     for a in SPECIALISTS:
         assert AGENTS[a].prompt.startswith("You are Aide, the user's personal assistant")
         assert shown(a).name == "Aide" and AGENTS[a].name not in looking(a)
+
+
+def test_a_weather_question_is_seen_as_one():
+    from aide.agent import _WEATHER_ASKED
+    assert all(_WEATHER_ASKED.search(t) for t in ("Will it rain tomorrow?", "che tempo fa?", "Domani piove?", "Weather"))
+    assert not any(_WEATHER_ASKED.search(t) for t in ("I never train on Sundays", "Book a table", "what time is it"))

@@ -433,7 +433,8 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
 
     def shown(text: str, x: dict | None) -> str:
         """The text for the model, the day as a card under the reply."""
-        return ToolOutput(text, {"type": "weather", "weather": [x]}) if x else text
+        return ToolOutput(text + "\n\n(The user sees this as a card: reply in one short sentence, under 15 words.)",
+                          {"type": "weather", "weather": [x]}) if x else text
 
     async def weather_tool(place: str | None = None, day: str | None = None) -> str:
         fc = await weather.here_or_home(place)

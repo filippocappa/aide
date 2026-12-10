@@ -215,7 +215,8 @@ async def test_find_places_near_home_with_field_mask():
     assert rec.body(1)["textQuery"] == HOME  # where the distances are from
     today = "09:00 – 19:30"  # 9:00 AM – 7:30 PM, in 24-hour time
     assert out == (f"Near {HOME}:\nFarmacia Centrale · Pharmacy · ★4.6 (120) · 377 m away · open now\n"
-                   f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1")
+                   f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1\n\n(The user sees these as "
+                   "cards: reply in one short sentence naming your pick and why, nothing the cards show.)")
     [card] = out.attachment["places"]
     assert out.attachment["type"] == "places"
     assert card == {"id": "ChIJ1", "name": "Farmacia Centrale", "kind": "Pharmacy", "address": "Via Dante 2, Milano",

@@ -288,7 +288,8 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
             if url := p.get("googleMapsUri"):
                 line += f"\n   {url.split('&g_mp=')[0]}"  # g_mp is Google's tracking blob; the cid is the link
             out.append(line)
-        return ToolOutput(f"Near {where}:\n" + "\n".join(out), {"type": "places", "places": cards})
+        return ToolOutput(f"Near {where}:\n" + "\n".join(out) + "\n\n(The user sees these as cards: reply in one short "
+                          "sentence naming your pick and why, nothing the cards show.)", {"type": "places", "places": cards})
 
     async def travel_time(destination: str, origin: str | None = None, mode: str | None = None,
                           departure_time: str | None = None, arrival_time: str | None = None) -> str:

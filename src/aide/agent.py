@@ -508,6 +508,9 @@ class Agent:
             history = self.db.history(conversation_id)
             self._start(channel, conversation, model, on_team)
             self._on_step = on_step
+            if on_step and not voice and _WEATHER_ASKED.search(text):
+                # The forecast is cached, so its own step only flashes by after the model's first call: say it now.
+                on_step(agent, STEPS["weather"]({}), "weather")
             self._voice = voice
             self._photos = tuple(photos)
             self.check_photos(photos)
@@ -1487,6 +1490,9 @@ _CHANGES = (None, "found", "created", "proposed")  # an event card item's change
 
 
 _STAMP = re.compile(r"^\[[^\]]*\] ")
+# A message about the weather, in English or Italian: the app shows Pebble checking it from the start.
+_WEATHER_ASKED = re.compile(r"\b(weather|forecast|rain\w*|snow\w*|umbrella|temperatures?|sunny|meteo|piov\w*|pioggia|"
+                            r"neve|nevic\w*|ombrello|temperatur[ae]|che tempo)\b", re.I)
 _PHOTO = re.compile(r"^\[Photo (p_[0-9a-f]{16})\]$", re.M)
 _FILE = re.compile(r"^\[File (f_[0-9a-f]{12})(?: · [^\]\n]*)?\]$", re.M)
 _FILE_LINE = re.compile(r"^\[File (f_[0-9a-f]{12}) · (.*) · (\d+) pages?\]$", re.M)
