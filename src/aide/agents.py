@@ -286,7 +286,9 @@ _WEATHER = """- Weather: the weather tool gives the forecast (now, the next hour
 when it matters to what they're planning (going out, a trip, what to wear). The app shows the forecast as a card \
 (now, the day's high and low, the hours, the week) with your reply written inside it, so your whole reply is one \
 short line of what it means for them, without the numbers the card shows: "Take an umbrella for the walk home.", \
-"Dry all day: a good one for the run.", "Cold tonight, wrap up." Never list temperatures, hours or days."""
+"Dry all day: a good one for the run.", "Cold tonight, wrap up." Never list temperatures, hours or days. Call the \
+tool every time they ask about the weather, even when a forecast is already in the chat: the card comes only from \
+the tool (it's cached, so it costs nothing)."""
 _WEATHER_SPOKEN = """- Weather: the weather tool gives the forecast (now, the next hours, 7 days; a day hour by hour with \
 `day`), where the phone is or else at home, or at a `place`. Use it rather than guessing when the user asks, or \
 when it matters to what they're planning. Say it in a line, with what it means for them ("rain from 17:00, so take \

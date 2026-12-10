@@ -49,7 +49,8 @@ struct SkyCard: View {
         .padding(16)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.sky(symbol), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background { SkyBackdrop(symbol: symbol) }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }
@@ -215,5 +216,120 @@ private struct SkyLabel: LabelStyle {
             configuration.icon
             configuration.title.fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The sky behind a weather card, alive (2026-12-10: the flat gradient was plain): stars that twinkle and a moon's
+/// glow at night, the sun's glow on a clear day, soft clouds drifting across, rain falling in streaks, snow
+/// drifting down, a flash now and then in a storm. Still with Reduce Motion.
+struct SkyBackdrop: View {
+    let symbol: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var night: Bool { symbol.contains("moon") }
+    private var clouds: Int {
+        if symbol == "sun.max" || symbol == "moon.stars" { 0 }
+        else if symbol == "cloud.sun" || symbol == "cloud.moon" { 2 }
+        else { 4 }
+    }
+    private var rain: Bool { symbol.contains("rain") || symbol.contains("drizzle") || symbol.contains("sleet") }
+    private var snow: Bool { symbol.contains("snow") || symbol.contains("sleet") }
+    private var storm: Bool { symbol.contains("bolt") }
+
+    var body: some View {
+        ZStack {
+            SkyCard.sky(symbol)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+                Canvas { ctx, size in
+                    if night { stars(&ctx, size, t) }
+                    glow(&ctx, size, t)
+                    if clouds > 0 { drift(&ctx, size, t) }
+                    if rain && !snow { fall(&ctx, size, t) }
+                    if snow { flakes(&ctx, size, t) }
+                    if storm { flash(&ctx, size, t) }
+                }
+            }
+        }
+    }
+
+    /// The same "random" number for a seed each time, 0..<1.
+    private static func r(_ seed: Int) -> Double {
+        let x = sin(Double(seed) * 12.9898 + 78.233) * 43758.5453
+        return x - x.rounded(.down)
+    }
+
+    private func stars(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        for i in 0..<46 {
+            let x = Self.r(i) * size.width, y = Self.r(i + 100) * size.height * 0.75
+            let d = 0.8 + Self.r(i + 200) * 1.6
+            let twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * (0.6 + Self.r(i + 300) * 1.6) + Self.r(i + 400) * 6.3))
+            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(.white.opacity(twinkle * 0.8)))
+        }
+    }
+
+    /// The sun's or the moon's light, top right, breathing slowly.
+    private func glow(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        guard !rain, !snow, !storm, symbol != "cloud", !symbol.contains("fog") else { return }
+        let c = CGPoint(x: size.width * 0.86, y: size.height * 0.02)
+        let r = max(size.width, 220) * (night ? 0.42 : 0.62) * (1 + 0.04 * sin(t * 0.5))
+        let tint: Color = night ? Color(red: 0.75, green: 0.82, blue: 1) : Color(red: 1, green: 0.92, blue: 0.6)
+        ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
+                 with: .radialGradient(Gradient(colors: [tint.opacity(night ? 0.28 : 0.5), tint.opacity(0)]),
+                                       center: c, startRadius: 0, endRadius: r))
+    }
+
+    /// Soft clouds, each a few round puffs blurred together, crossing slowly and coming round again.
+    private func drift(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let dark = rain || storm
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 14))
+            for i in 0..<clouds {
+                let w = size.width * (0.5 + Self.r(i + 500) * 0.35), h = w * 0.32
+                let speed = 6 + Self.r(i + 600) * 8 // points a second
+                let span = size.width + w
+                let x = (Self.r(i + 700) * span + t * speed).truncatingRemainder(dividingBy: span) - w
+                let y = size.height * (0.02 + Double(i) * 0.09) + Self.r(i + 800) * 30
+                let tone = Color.white.opacity(dark ? 0.12 : night ? 0.1 : 0.22)
+                for puff in 0..<3 {
+                    let pw = w * (0.45 + Double(puff == 1 ? 1 : 0) * 0.2), ph = h * (puff == 1 ? 1.3 : 1)
+                    let px = x + Double(puff) * w * 0.27, py = y + (puff == 1 ? -h * 0.25 : 0)
+                    layer.fill(Path(ellipseIn: CGRect(x: px, y: py, width: pw, height: ph)), with: .color(tone))
+                }
+            }
+        }
+    }
+
+    private func fall(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        for i in 0..<60 {
+            let speed = 260 + Self.r(i + 900) * 160
+            let len = 10 + Self.r(i + 1000) * 10
+            let span = size.height + len
+            let y = (Self.r(i + 1100) * span + t * speed).truncatingRemainder(dividingBy: span) - len
+            let x = Self.r(i + 1200) * (size.width + 40) - 20 + y * 0.12
+            var p = Path()
+            p.move(to: CGPoint(x: x, y: y))
+            p.addLine(to: CGPoint(x: x + len * 0.12, y: y + len))
+            ctx.stroke(p, with: .color(.white.opacity(0.18 + Self.r(i + 1300) * 0.17)), lineWidth: 1)
+        }
+    }
+
+    private func flakes(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        for i in 0..<50 {
+            let speed = 18 + Self.r(i + 1400) * 22
+            let d = 2 + Self.r(i + 1500) * 3
+            let span = size.height + d
+            let y = (Self.r(i + 1600) * span + t * speed).truncatingRemainder(dividingBy: span) - d
+            let x = Self.r(i + 1700) * size.width + sin(t * 0.8 + Double(i)) * 8
+            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
+                     with: .color(.white.opacity(0.55 + Self.r(i + 1800) * 0.35)))
+        }
+    }
+
+    /// A flash every ~7 s, quick and bright, then gone.
+    private func flash(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let c = t.truncatingRemainder(dividingBy: 7)
+        let a = c < 0.08 ? 0.35 : c < 0.16 ? 0.1 : c < 0.22 ? 0.25 : 0
+        if a > 0 { ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(a))) }
     }
 }
