@@ -282,6 +282,12 @@ class Push:
         # Time-sensitive: it's worth breaking through a Focus, and stale a few minutes later.
         return await self._alert("transit", title, body, level="time-sensitive", alert_id=alert_id)
 
+    async def send_server(self, key: str, alert: str, severity: str, title: str, body: str, url: str) -> bool:
+        """An alert from the usage dashboard (serveralerts.py): a Claude limit or the machine's health. A tap opens
+        the dashboard at `url`. Critical ones break through a Focus."""
+        return await self._alert("server", title, body, level="time-sensitive" if severity == "critical" else None,
+                                 collapse=f"server-{key}"[:64], alert=alert, severity=severity, url=url)
+
     async def send_bedtime(self, title: str, body: str, day: str) -> bool:
         """The evening's bedtime nudge (bedtime.py) when no countdown could start."""
         return await self._alert("bedtime", title, body, collapse=f"bedtime-{day}", date=day)

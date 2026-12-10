@@ -64,6 +64,15 @@ enum PushRoute: Equatable {
         }
     }
 
+    /// A push whose tap opens a web page instead of a place in the app: the server's alerts (#70, docs/API.md
+    /// "Payloads", `server`) open the usage dashboard.
+    static func webLink(userInfo: [AnyHashable: Any]) -> URL? {
+        guard let aide = userInfo["aide"] as? [String: Any], aide["kind"] as? String == "server",
+              let link = (aide["url"] as? String).flatMap(URL.init(string:)),
+              link.scheme == "http" || link.scheme == "https" else { return nil }
+        return link
+    }
+
     /// nil for silent pushes, test pushes and kinds this version doesn't know.
     init?(userInfo: [AnyHashable: Any]) {
         guard let aide = userInfo["aide"] as? [String: Any], let kind = aide["kind"] as? String else { return nil }

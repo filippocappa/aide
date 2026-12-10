@@ -44,7 +44,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   food turns), `gmail.py` (`gmail_auth.py`: the one-time setup), `drafts.py` (Secretary's reply drafts before the
   evening digest), `mailfinds.py` (#55: every 20 min, mail that a cheap filter takes for a ticket, a booking or a
   parcel goes to the fast model once; tickets and bookings proposed in the home chat with Add, parcels in
-  `deliveries`: Today's "On the way", the wake briefing), `scores.py` (Strain, Recovery, Sleep), `weight.py` (readings, the trend, the verdict), `reviews.py`
+  `deliveries`: Today's "On the way", the wake briefing), `serveralerts.py` (#70: every 5 min the usage dashboard's
+  limits and machine alerts on cappa, `~/Developer/token`, become `server` pushes that open it; once each, quiet at
+  night but for the weekly limit at 95% and a disk nearly full), `scores.py` (Strain, Recovery, Sleep), `weight.py` (readings, the trend, the verdict), `reviews.py`
   (review sessions in the timetable calendar), `datereminders.py` (course dates that aren't exams, as reminders),
   `options.py` (multiple choices that don't give the answer away: a page's keys dealt over the letters, a right
   option that stands out by its length rewritten, in pages and lessons; `python -m aide.options "<course>"` evens

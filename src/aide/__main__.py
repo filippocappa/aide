@@ -44,6 +44,7 @@ from .quiz import QuizStore
 from .reminders import ReminderStore
 from .plans import PlanStore
 from .mailfinds import MailFinds, delivery_tools
+from .serveralerts import ServerAlerts
 from .reviews import ReviewStore, ReviewWatcher
 from .router import Router
 from .undo import UndoStore, targets as undo_targets
@@ -378,6 +379,8 @@ def main() -> None:
     bedtime = Bedtime(db.conn, settings.timezone, health, push, live, locks,
                       calendar_events if cal else None, lambda event: digest.leave_at(event))
     tools += bedtime_tools(bedtime)
+    server_alerts = ServerAlerts(db.conn, settings.timezone, push, settings.usage_dashboard_url,
+                                 settings.usage_dashboard_link, settings.server_alerts, bedtime)
     nudges = Nudges(db.conn, settings.timezone, bedtime, calendar_events if cal else None, settings.study_calendar,
                     locks, focus)
     bedtime.nudges = nudges
@@ -532,6 +535,7 @@ def main() -> None:
             *([moodle.run()] if settings.moodle_url else []),
             esse3.run(),
             finds.run(),
+            server_alerts.run(),
             *([transit.timetable.run(), watcher.run()] if transit else []),
             *([leave.run()] if leave else []),
             *([events.run()] if events else []),

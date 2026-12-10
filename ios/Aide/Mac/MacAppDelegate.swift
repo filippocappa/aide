@@ -128,7 +128,15 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let route = PushRoute(userInfo: response.notification.request.content.userInfo)
+        let userInfo = response.notification.request.content.userInfo
+        if let link = PushRoute.webLink(userInfo: userInfo) {
+            Task { @MainActor in
+                NSWorkspace.shared.open(link)
+                completionHandler()
+            }
+            return
+        }
+        let route = PushRoute(userInfo: userInfo)
         Task { @MainActor in
             NSApplication.shared.activate()
             env.push.route = route

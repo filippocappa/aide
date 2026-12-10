@@ -159,6 +159,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        if let link = PushRoute.webLink(userInfo: userInfo) {
+            Task { @MainActor in
+                await UIApplication.shared.open(link)
+                completionHandler()
+            }
+            return
+        }
         let route = PushRoute(userInfo: userInfo)
         Task { @MainActor in
             env.push.route = route
