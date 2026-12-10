@@ -1528,6 +1528,8 @@ struct AttachmentCard: View {
                     SkyCard(weather: day, note: noteInside && i == 0 ? said : nil)
                 }
             }
+        case .places(let places):
+            if !places.isEmpty { PlacesCarousel(places: places) }
         case .unknown:
             EmptyView()
         }

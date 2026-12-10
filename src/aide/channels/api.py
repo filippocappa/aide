@@ -878,6 +878,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                banks: Banks | None = None, bank_redirect: str | None = None,
                bedtime: Bedtime | None = None, focus: FocusStore | None = None,
                focus_watch: FocusWatcher | None = None, watches: PriceWatches | None = None,
+               maps=None,
                releases: Releases | None = None, calls: LiveCalls | None = None,
                examplan: ExamPlan | None = None, passwords: PasswordStore | None = None,
                esse3: Esse3Reader | None = None, decider: Decider | None = None,
@@ -1475,6 +1476,15 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if len(data) > MAX_PHOTO:
             raise HTTPException(413, "the photo is too big; send it at most 1568 px on its longest side")
         return {"id": photos.save(data, kind)}  # empty: ValueError, a 400
+
+    @app.get("/v1/places/photo", dependencies=[Depends(auth)])
+    async def get_place_photo(name: str):
+        """A place card's photo (docs/API.md, Chat, attachments, `places`), fetched through the server: the Maps
+        key stays here."""
+        data = await maps.photo(name) if maps is not None else None
+        if data is None:
+            raise HTTPException(404, "no photo")
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
 
     @app.get("/v1/photos/{photo_id}", dependencies=[Depends(auth)])
     async def get_photo(photo_id: str):

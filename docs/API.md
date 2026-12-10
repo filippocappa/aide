@@ -184,6 +184,15 @@ from the tools the assistant used in that turn, not parsed from its text:
   `{"type": "weather", "weather": [Day]}`. A Day is the digest section's `weather` object (see Weather) with an `"id"`
   (`"<place>|<date>"`); asked about now (no day, or today) it also has `"days"`, the week after it, a line each:
   `[{"date", "high", "low", "symbol", "words", "rain_chance"}]` (`rain_chance` may be `null`).
+- `places`: when it searched Google Maps for places (`find_places`; since 2026-12-10), a card per place, `{"type":
+  "places", "places": [Place]}`. A Place: `{"id"` (Google's place id), `"name", "kind"` ("Italian restaurant"),
+  `"address", "rating"` (0–5), `"ratings"` (how many), `"price"` ("€" to "€€€€", "Free"), `"open_now"`, `"today"`
+  (today's hours, "12:00 – 15:00, 19:00 – 23:00"), `"distance"` (metres as the crow flies from the phone, or from where
+  it searched), `"photo"` (a name for `GET /v1/places/photo?name=…`), `"url"` (Google Maps), `"phone", "website",
+  "lat", "lon"}`; anything but `id` and `name` may be `null`. The app's Book asks Aide in the chat to book a table
+  there (an errand, with Confirm as ever).
+- `GET /v1/places/photo?name=places/…/photos/…`: a Place's photo, JPEG, 640 px wide, fetched through the server (the
+  Maps key stays there) and kept on it after the first time; `404` for a name that isn't one or when Google has none.
 - At most one attachment per type; an item shown twice in a turn appears once, in its latest state. The app
   skips types it doesn't know.
 - The model is told the app shows these as cards, so the text is a short sentence, not the list line by line.

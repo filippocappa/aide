@@ -331,7 +331,7 @@ def main() -> None:
     location = Location(db.conn, push)
     maps = None
     if settings.google_maps_api_key:
-        maps = GoogleMaps(settings.google_maps_api_key)
+        maps = GoogleMaps(settings.google_maps_api_key, photos=settings.db_path.parent / "places")
         tools += maps_tools(maps, settings.timezone, settings.home_address, location.here)
         if not settings.home_address:
             log.warning("AIDE_HOME_ADDRESS not set: Maps tools need an explicit origin")
@@ -555,7 +555,7 @@ def main() -> None:
                              quizzes, reviews, locks, errands, errand_store, plans, foods=foods, off=off, watches=watches, releases=releases,
                              weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan, studyplans=studyplans,
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
-                             focus=focus, focus_watch=focus_watch, calls=calls,
+                             focus=focus, focus_watch=focus_watch, calls=calls, maps=maps,
                              passwords=passwords, esse3=esse3, nudges=nudges,
                              speech=Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech",
                                            settings.elevenlabs_model,

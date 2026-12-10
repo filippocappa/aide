@@ -1468,7 +1468,7 @@ def _merge(attachments: list[dict]) -> list[dict]:
         key = {"reminders": "reminders", "events": "events", "meals": "meals", "departures": "departures",
                "routes": "routes", "errands": "errands", "purchases": "purchases",
                "videos": "videos", "payments": "payments", "open": "open", "charts": "charts",
-               "weather": "weather"}.get(a["type"])
+               "weather": "weather", "places": "places"}.get(a["type"])
         if key is None:
             continue
         items = merged.setdefault(a["type"], {})

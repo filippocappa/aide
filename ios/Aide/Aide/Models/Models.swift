@@ -104,6 +104,8 @@ enum Attachment: Decodable, Hashable {
     case charts([ChartSpec])
     /// The forecast the assistant looked up, a card per day.
     case weather([DigestWeather])
+    /// Places found on Google Maps (restaurants and the like).
+    case places([PlaceCard])
     case unknown // a type this app version doesn't know: skipped
 
     init(from decoder: Decoder) throws {
@@ -132,17 +134,36 @@ enum Attachment: Decodable, Hashable {
         case "open": self = .open(try c.decode([OpenLink].self, forKey: .open))
         case "charts": self = .charts(try c.decode([ChartSpec].self, forKey: .charts))
         case "weather": self = .weather(try c.decode([DigestWeather].self, forKey: .weather))
+        case "places": self = .places(try c.decode([PlaceCard].self, forKey: .places))
         default: self = .unknown
         }
     }
     private enum CodingKeys: String, CodingKey {
         case type, reminders, events, meals, departures, routes, files, proposal, errands, purchases, products, videos, ask
-        case quiz, review, payments, open, charts, weather, priceWatches, releases, errandId, site
+        case quiz, review, payments, open, charts, weather, places, priceWatches, releases, errandId, site
     }
 
     static func known(_ list: [Attachment]?) -> [Attachment] {
         (list ?? []).filter { $0 != .unknown }
     }
+}
+
+/// A place from Google Maps (docs/API.md, Chat, attachments, `places`; 2026-12-10).
+struct PlaceCard: Decodable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let kind: String?
+    let address: String?
+    let rating: Double?
+    let ratings: Int?
+    let price: String?
+    let openNow: Bool?
+    let today: String?
+    let distance: Int?
+    let photo: String?
+    let url: String?
+    let phone: String?
+    let website: String?
 }
 
 /// A chart an agent drew of the user's own case (docs/API.md, Chat, attachments, `charts`; #67): curves, a shift

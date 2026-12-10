@@ -4,10 +4,13 @@ Plain HTTP with an API key. Field masks keep each request to the fields shown, w
 """
 
 import hashlib
+import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -16,12 +19,19 @@ import httpx
 from .. import usage
 from . import Tool, ToolOutput
 
+log = logging.getLogger(__name__)
+
 PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
 NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
-PLACE_FIELDS = ("places.displayName,places.formattedAddress,places.rating,places.userRatingCount,"
+PLACE_FIELDS = ("places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,"
                 "places.currentOpeningHours.openNow,places.currentOpeningHours.weekdayDescriptions,"
-                "places.googleMapsUri")
+                "places.googleMapsUri,places.location,places.priceLevel,places.primaryTypeDisplayName,"
+                "places.photos.name,places.nationalPhoneNumber,places.websiteUri")
+PHOTO_URL = "https://places.googleapis.com/v1/{name}/media"
+PHOTO_NAME = re.compile(r"places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+")
+PRICES = {"PRICE_LEVEL_FREE": "Free", "PRICE_LEVEL_INEXPENSIVE": "€", "PRICE_LEVEL_MODERATE": "€€",
+          "PRICE_LEVEL_EXPENSIVE": "€€€", "PRICE_LEVEL_VERY_EXPENSIVE": "€€€€"}
 ROUTE_FIELDS = ("routes.duration,routes.staticDuration,routes.distanceMeters,"
                 "routes.legs.steps.transitDetails")
 MAX_PLACES = 5
@@ -43,9 +53,29 @@ def _obj(properties: dict, required: list[str]) -> dict:
 
 
 class GoogleMaps:
-    def __init__(self, api_key: str, http: httpx.AsyncClient | None = None):
+    def __init__(self, api_key: str, http: httpx.AsyncClient | None = None, photos: Path | None = None):
         self._key = api_key
         self._http = http or httpx.AsyncClient(timeout=30)
+        self._photos = photos  # where place photos are kept once fetched (a place card's picture)
+
+    async def photo(self, name: str) -> bytes | None:
+        """A place's photo (`places/…/photos/…`, from a place card), 640 px wide, JPEG; fetched once, then kept.
+        None for a name that isn't one, or when Google has none."""
+        if not PHOTO_NAME.fullmatch(name):
+            return None
+        kept = self._photos / (hashlib.sha256(name.encode()).hexdigest()[:32] + ".jpg") if self._photos else None
+        if kept and kept.exists():
+            return kept.read_bytes()
+        started = time.monotonic()
+        r = await self._http.get(PHOTO_URL.format(name=name), params={"maxWidthPx": 640},
+                                 headers={"X-Goog-Api-Key": self._key}, follow_redirects=True)
+        usage.record("google_maps", "photo", ms=round((time.monotonic() - started) * 1000), ok=r.status_code < 400)
+        if r.status_code >= 400 or not r.content:
+            return None
+        if kept:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_bytes(r.content)
+        return r.content
 
     async def _post(self, url: str, fields: str, body: dict) -> dict:
         started = time.monotonic()
@@ -121,6 +151,37 @@ def _distance(meters: int) -> str:
     return f"{meters} m" if meters < 1000 else f"{meters / 1000:.1f} km"
 
 
+def _metres(a: tuple[float, float], b: tuple[float, float]) -> int:
+    """As the crow flies."""
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return round(2 * 6_371_000 * math.asin(math.sqrt(h)))
+
+
+def place_card(p: dict, weekday: int, origin: tuple[float, float] | None) -> dict:
+    """A place as the app's card draws it (docs/API.md, Chat, attachments, `places`)."""
+    hours = p.get("currentOpeningHours") or {}
+    days = hours.get("weekdayDescriptions") or []
+    at = p.get("location") or {}
+    spot = (at["latitude"], at["longitude"]) if "latitude" in at and "longitude" in at else None
+    url = p.get("googleMapsUri")
+    return {
+        "id": p.get("id") or p.get("displayName", {}).get("text", "?"),
+        "name": p.get("displayName", {}).get("text", "?"),
+        "kind": (p.get("primaryTypeDisplayName") or {}).get("text"),
+        "address": p.get("formattedAddress"),
+        "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
+        "price": PRICES.get(p.get("priceLevel")),
+        "open_now": hours.get("openNow"),
+        "today": days[weekday].split(": ", 1)[-1] if len(days) == 7 else None,
+        "distance": _metres(origin, spot) if origin and spot else None,
+        "photo": next((ph["name"] for ph in p.get("photos") or [] if ph.get("name")), None),
+        "url": url.split("&g_mp=")[0] if url else None,
+        "phone": p.get("nationalPhoneNumber"), "website": p.get("websiteUri"),
+        "lat": spot[0] if spot else None, "lon": spot[1] if spot else None,
+    }
+
+
 def _iso(dt: datetime) -> str:
     return dt.astimezone(ZoneInfo("UTC")).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -166,14 +227,27 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
         else:
             where = place_or_home(near, "area to search")
             found = await maps.search_places(f"{query} near {where}", bool(open_now))
+            if found:  # the distances on the cards are from there
+                try:
+                    if spot := await maps.locate(where):
+                        center = (spot["lat"], spot["lon"])
+                except Exception:
+                    log.warning("maps: couldn't place %r for the distances", where, exc_info=True)
         if not found:
             return "No places found." + (" (Only places open now were searched.)" if open_now else "")
         weekday = datetime.now(tz).weekday()  # weekdayDescriptions start on Monday
+        cards = [place_card(p, weekday, center) for p in found]
         out = []
-        for p in found:
+        for p, card in zip(found, cards):
             line = p.get("displayName", {}).get("text", "?")
+            if card["kind"]:
+                line += f" · {card['kind']}"
             if rating := p.get("rating"):
                 line += f" · ★{rating}" + (f" ({p['userRatingCount']})" if p.get("userRatingCount") else "")
+            if card["price"]:
+                line += f" · {card['price']}"
+            if card["distance"] is not None:
+                line += f" · {_distance(card['distance'])} away"
             hours = p.get("currentOpeningHours") or {}
             if "openNow" in hours:
                 line += " · open now" if hours["openNow"] else " · closed now"
@@ -183,7 +257,7 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
             if url := p.get("googleMapsUri"):
                 line += f"\n   {url.split('&g_mp=')[0]}"  # g_mp is Google's tracking blob; the cid is the link
             out.append(line)
-        return f"Near {where}:\n" + "\n".join(out)
+        return ToolOutput(f"Near {where}:\n" + "\n".join(out), {"type": "places", "places": cards})
 
     async def travel_time(destination: str, origin: str | None = None, mode: str | None = None,
                           departure_time: str | None = None, arrival_time: str | None = None) -> str:
@@ -271,9 +345,12 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
         return ToolOutput("\n".join(out), {"type": "routes", "routes": [card]})
 
     return [
-        Tool("find_places", "Find places with Google Maps: shops, pharmacies, restaurants, stations. Returns up to "
-             f"{MAX_PLACES} with name, rating, open or closed now, address, today's hours and a Google Maps link. "
-             "Searches near the user's home unless near is given (\"here\": near the user's phone).",
+        Tool("find_places", "Find places with Google Maps: restaurants, bars, shops, pharmacies, stations. Returns "
+             f"up to {MAX_PLACES} with name, kind, rating, price, distance, open or closed now, address, today's hours "
+             "and a Google Maps link. The app shows them as cards (photo, rating, price, distance, hours, and buttons "
+             "for Maps, calling, and Book, which asks you to book a table), so answer in a line or two (which you'd "
+             "pick and why) and don't list them or paste links. Searches near the user's home unless near is given "
+             "(\"here\": near the user's phone).",
              _obj({"query": {"type": "string", "description": "What to look for, e.g. 'pharmacy', 'sushi'"},
                    "open_now": {"type": "boolean", "description": "Only places open right now"},
                    "near": {"type": "string",

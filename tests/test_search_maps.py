@@ -200,18 +200,47 @@ async def test_find_places_near_home_with_field_mask():
     week = [f"{d}: 9:00 AM – 7:30 PM" for d in
             ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]]
     rec = Recorder(httpx.Response(200, json={"places": [{
-        "displayName": {"text": "Farmacia Centrale"}, "formattedAddress": "Via Dante 2, Milano",
-        "rating": 4.6, "userRatingCount": 120,
+        "id": "ChIJ1", "displayName": {"text": "Farmacia Centrale"}, "formattedAddress": "Via Dante 2, Milano",
+        "rating": 4.6, "userRatingCount": 120, "primaryTypeDisplayName": {"text": "Pharmacy"},
         "currentOpeningHours": {"openNow": True, "weekdayDescriptions": week},
-        "googleMapsUri": "https://maps.google.com/?cid=1&g_mp=Cidnb"}]}))
+        "location": {"latitude": 45.4660, "longitude": 9.1859},
+        "googleMapsUri": "https://maps.google.com/?cid=1&g_mp=Cidnb"}]}),
+        httpx.Response(200, json={"places": [{"displayName": {"text": "Home"},
+                                               "location": {"latitude": 45.4642, "longitude": 9.1900}}]}))
     out = await maps(rec)["find_places"].handler(query="pharmacy", open_now=True)
     req = rec.requests[0]
     assert req.headers["X-Goog-Api-Key"] == "gm-key"
-    assert "places.googleMapsUri" in req.headers["X-Goog-FieldMask"] and "places.photos" not in req.headers["X-Goog-FieldMask"]
-    assert rec.body() == {"textQuery": f"pharmacy near {HOME}", "pageSize": 5, "openNow": True}
+    assert "places.googleMapsUri" in req.headers["X-Goog-FieldMask"] and "places.photos.name" in req.headers["X-Goog-FieldMask"]
+    assert rec.body(0) == {"textQuery": f"pharmacy near {HOME}", "pageSize": 5, "openNow": True}
+    assert rec.body(1)["textQuery"] == HOME  # where the distances are from
     today = week[datetime.now(ROME).weekday()].split(": ", 1)[1]
-    assert out == (f"Near {HOME}:\nFarmacia Centrale · ★4.6 (120) · open now\n   Via Dante 2, Milano\n"
-                   f"   Today: {today}\n   https://maps.google.com/?cid=1")
+    assert out == (f"Near {HOME}:\nFarmacia Centrale · Pharmacy · ★4.6 (120) · 377 m away · open now\n"
+                   f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1")
+    [card] = out.attachment["places"]
+    assert out.attachment["type"] == "places"
+    assert card == {"id": "ChIJ1", "name": "Farmacia Centrale", "kind": "Pharmacy", "address": "Via Dante 2, Milano",
+                    "rating": 4.6, "ratings": 120, "price": None, "open_now": True, "today": today, "distance": 377,
+                    "photo": None, "url": "https://maps.google.com/?cid=1", "phone": None, "website": None,
+                    "lat": 45.4660, "lon": 9.1859}
+
+
+def test_a_restaurant_card_has_its_price_photo_and_phone():
+    from aide.tools.maps import place_card
+    card = place_card({"id": "ChIJ2", "displayName": {"text": "Trattoria"}, "priceLevel": "PRICE_LEVEL_MODERATE",
+                       "photos": [{"name": "places/ChIJ2/photos/AbC_1"}], "nationalPhoneNumber": "011 123 4567",
+                       "websiteUri": "https://trattoria.it"}, 0, None)
+    assert (card["price"], card["photo"], card["phone"], card["website"], card["distance"]) == (
+        "€€", "places/ChIJ2/photos/AbC_1", "011 123 4567", "https://trattoria.it", None)
+
+
+async def test_a_place_photo_is_fetched_once_then_kept(tmp_path):
+    rec = Recorder(httpx.Response(200, content=b"jpeg"))
+    gm = GoogleMaps("gm-key", client(rec), photos=tmp_path)
+    assert await gm.photo("places/ChIJ2/photos/AbC_1") == b"jpeg"
+    assert await gm.photo("places/ChIJ2/photos/AbC_1") == b"jpeg" and len(rec.requests) == 1
+    assert rec.requests[0].url.path == "/v1/places/ChIJ2/photos/AbC_1/media"
+    assert rec.requests[0].headers["X-Goog-Api-Key"] == "gm-key" and "key=" not in str(rec.requests[0].url)
+    assert await gm.photo("../../etc/passwd") is None and len(rec.requests) == 1
 
 
 async def test_find_places_elsewhere_and_empty():

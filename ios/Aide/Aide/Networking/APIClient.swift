@@ -332,6 +332,24 @@ final class APIClient {
         return data
     }
 
+    /// A place card's photo (docs/API.md, Chat, attachments, `places`), through the server; kept like a chat photo.
+    func placePhoto(_ name: String) async throws -> Data {
+        let key = "place-" + name.replacingOccurrences(of: "/", with: "_")
+        if let data = photos[key] { return data }
+        if let (data, _) = store?.load(key) {
+            photos[key] = data
+            return data
+        }
+        var req = try request("GET", "/v1/places/photo", query: [URLQueryItem(name: "name", value: name)], auth: true,
+                              timeout: 30, body: nil)
+        req.setValue("image/*", forHTTPHeaderField: "Accept")
+        let (data, http) = try await fetch(req)
+        try check(data, http)
+        photos[key] = data
+        store?.save(data, as: key)
+        return data
+    }
+
     func deleteConversation(_ id: String) async throws {
         let _: OKResponse = try await send("DELETE", "/v1/conversations/\(id)", body: EmptyBody())
     }
