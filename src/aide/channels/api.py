@@ -1256,6 +1256,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                     a["proposal"] = notebook.proposal_json(p)  # applied or declined since
                 elif a["type"] == "files":
                     a["files"] = [file_json(f) for old in a["files"] if (f := study.files.get(old["id"]))]
+                elif a["type"] == "undo" and agent.undos and (u := agent.undos.json(a["undo"]["id"])):
+                    a["undo"] = u  # undone or too old since
                 elif a["type"] == "ask" and (t := asks.get(a["ask"]["id"])):
                     a["ask"] = ask_json(t, True, True, True)  # the turns since, as the notes are shown
                 elif a["type"] == "videos" and videos:  # a working card shows how far it got; deleted ones go
@@ -1278,6 +1280,18 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         call_rows = calls.store.since(conversation_id, since) if conversation_id else []
         return {"messages": messages, "smart": agent.thinking(CONVERSATION, conversation_id), "calls": call_rows,
                 **({"working": running} if running else {})}
+
+    @app.post("/v1/undo/{undo_id}", dependencies=[Depends(auth)])
+    async def undo_change(undo_id: int):
+        """Put back a small change an agent made at once (#61): `ok` false with why when it can't."""
+        if agent.undos is None or agent.undos.get(undo_id) is None:
+            raise HTTPException(404, "nothing to undo with that id")
+        ok, text = agent.undos.undo(undo_id)
+        if ok:
+            u = agent.undos.get(undo_id) or {}
+            activity.record(db.conn, u.get("agent") or ORCHESTRATOR, "action", "Undid a change", u.get("text"),
+                            u.get("conversation"))
+        return {"ok": ok, "text": text, "undo": agent.undos.json(undo_id)}
 
     @app.post("/v1/feedback", dependencies=[Depends(auth)])
     async def rate(body: FeedbackIn):

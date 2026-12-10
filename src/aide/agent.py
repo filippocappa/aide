@@ -26,6 +26,7 @@ from .db import Database, utcnow
 from .engine import Engine, ask_text
 from .photos import PhotoStore
 from .router import Router
+from .undo import UndoStore
 from .routines import RoutineStore
 from .tools import Tool, ToolRegistry
 from .tools.memory import memory_tools
@@ -169,6 +170,7 @@ class Agent:
         # model answers every voice turn.
         self.voice_quiz: VoiceQuiz | None = None
         self.router: Router | None = None  # picks the specialist for a message to Aide (#59); __main__ sets it
+        self.undos: UndoStore | None = None  # small changes kept with what they were, for Undo (#61); __main__ sets it
         self.unrouted: Callable[[str | None], bool] | None = None  # Aide's chats the router leaves alone (Tomorrow)
         # One registry per agent: its share of the server's tools, plus memory, routines and cancel_queued, and
         # `agent_tools(agent id, any agent)` for other per-agent sets (objectives).
@@ -1356,7 +1358,14 @@ class Agent:
                 return "Not during a check: no pages are opened then (web_search still works).", True
             if not tool.confirm:
                 self._step(agent, tool, args)
+                kept = self.undos.before(name, args) if self.undos else None
                 out, err = await self._execute(name, args, registry)
+                if not err and kept and self.undos:  # a small change: one line under the reply with Undo (#61)
+                    try:
+                        if card := self.undos.kept(name, agent, self._conversation or channel, out, kept):
+                            self._attachments.append(card)
+                    except Exception:
+                        log.warning("keeping %s for undo failed", name, exc_info=True)
                 if not err and self._on_step and (page := getattr(out, "page", None)):
                     try:
                         self._on_step(agent, None, None, page)  # the page Aide is browsing, for the app (#77)
