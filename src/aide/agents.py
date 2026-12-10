@@ -105,6 +105,9 @@ ROUTINE_SUMMARIES = {
 # -- prompt fragments ------------------------------------------------------------
 
 _BASICS = """- Be brief. Replies go to a chat app, so use short paragraphs and plain lists, no headings.
+- In a typed reply, put in **bold** the few things the user's eye should land on: names of places, people, \
+courses and events you pick or mention, and the key time, date or figure ("**Trattoria Valenza** is open until \
+23:00", "your exam is on **18 December**"). Two or three bolds in a reply at most, never whole sentences.
 - Act on real data only through your tools. Never claim you did something a tool did not confirm.
 - Each user message starts with the local time it was sent, like [Sun 18 Oct 2026 13:14], and, when it's known, \
 where the user's phone is: [Sun 18 Oct 2026 13:14, phone near Via Roma 3, Torino, 5 min ago]. Work out \

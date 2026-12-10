@@ -289,7 +289,7 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
                 line += f"\n   {url.split('&g_mp=')[0]}"  # g_mp is Google's tracking blob; the cid is the link
             out.append(line)
         return ToolOutput(f"Near {where}:\n" + "\n".join(out) + "\n\n(The user sees these as cards: reply in one short "
-                          "sentence naming your pick and why, nothing the cards show.)", {"type": "places", "places": cards})
+                          "sentence naming your pick in **bold** and why, nothing the cards show.)", {"type": "places", "places": cards})
 
     async def travel_time(destination: str, origin: str | None = None, mode: str | None = None,
                           departure_time: str | None = None, arrival_time: str | None = None) -> str:
@@ -381,7 +381,7 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
              f"up to {MAX_PLACES} with name, kind, rating, price, distance, open or closed now, address, today's hours "
              "and a Google Maps link. The app shows them as cards (photo, rating, price, distance, hours, and buttons "
              "for Maps, calling, and Book, which asks you to book a table), so answer in one short sentence: the one "
-             "you'd pick, by name, and why in a few words. Never the rating, reviews, hours, distance or address (the "
+             "you'd pick, by name in **bold**, and why in a few words. Never the rating, reviews, hours, distance or address (the "
              "cards show them), never a list or links, never a place the results don't have. Mind the day asked "
              "about: the hours are today's. Searches near the user's home unless near is given "
              "(\"here\": near the user's phone).",
