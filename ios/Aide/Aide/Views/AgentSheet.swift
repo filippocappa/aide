@@ -150,21 +150,21 @@ struct AgentSheet: View {
                     PersonalityPage(agent: agent, persona: $persona).macPageBack()
                 } label: {
                     IdentityCard(title: "Personality", line: personalityLine, quote: tagline,
-                                 icon: "heart.fill", colors: [Color(uiColor: UIColor(hex: 0x6E5A8A)), Color(uiColor: UIColor(hex: 0x9B7FA8))])
+                                 date: persona?.updatedAt, icon: "heart.fill", skin: .personality)
                 }
                 .buttonStyle(.plain)
                 HStack(spacing: 12) {
                     NavigationLink {
                         InstructionsPage(agent: agent).macPageBack()
                     } label: {
-                        IdentityCard(title: "Instructions", line: "How \(agent.name) is told to work",
-                                     icon: "text.alignleft", colors: [Color(uiColor: UIColor(hex: 0x3F5872)), Color(uiColor: UIColor(hex: 0x6F8AA3))])
+                        IdentityCard(title: "Instructions", line: "How it's told to work",
+                                     icon: "text.alignleft", skin: .instructions)
                     }
                     NavigationLink {
                         MemoryView().macPageBack()
                     } label: {
-                        IdentityCard(title: "Memory", line: memoryLine,
-                                     icon: "bubble.left.fill", colors: [Color(uiColor: UIColor(hex: 0x6B6420)), Color(uiColor: UIColor(hex: 0xA39A3A))])
+                        IdentityCard(title: "Memory", line: memoryLine, date: memories?.compactMap(\.createdAt).max(),
+                                     icon: "bubble.left.fill", skin: .memory)
                     }
                 }
                 .buttonStyle(.plain)
@@ -178,9 +178,9 @@ struct AgentSheet: View {
     /// Who changed the personality last, else what it is.
     private var personalityLine: String {
         switch persona?.by {
-        case "aide": "Changed by \(agent.name) when you asked"
+        case "aide": "Changed when you asked"
         case "user": "As you wrote it"
-        default: "How \(agent.name) talks to you"
+        default: "How it talks to you"
         }
     }
 
@@ -194,7 +194,7 @@ struct AgentSheet: View {
 
     /// How many notes this agent reads: the shared ones and its own (Aide reads them all).
     private var memoryLine: String {
-        guard let memories else { return "What \(agent.name) remembers" }
+        guard let memories else { return "What it remembers" }
         let mine = agent.orchestrator ? memories : memories.filter { $0.agent == nil || $0.agent == agent.id }
         return mine.count == 1 ? "1 thing it remembers" : "\(mine.count) things it remembers"
     }
@@ -206,44 +206,157 @@ struct AgentSheet: View {
     }
 }
 
-/// One of the Identity tab's cards, after Muse's Soul and Memory: a colour, the title, a line, a quote, an icon.
+/// One of the Identity tab's cards, after Muse's Soul and Memory: a textured colour (a mesh of soft light, a fold of
+/// light on some, grain), the title in heavy capitals, a mono line, an italic quote on the wide one, the date it last
+/// changed and an icon at the foot.
 private struct IdentityCard: View {
     let title: String
     let line: String
     var quote: String?
+    var date: String?
     let icon: String
-    let colors: [Color]
+    let skin: CardSkin
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title.uppercased())
-                .font(.headline.weight(.heavy))
+                .font(.system(size: 19, weight: .heavy))
                 .foregroundStyle(.white)
-            Text(line)
-                .font(.caption2.weight(.medium).monospaced())
-                .foregroundStyle(.white.opacity(0.7))
+            Text(line.uppercased())
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .tracking(1.2)
+                .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-            Spacer(minLength: 12)
+            if let quote {
+                Text(quote)
+                    .font(.subheadline.italic())
+                    .foregroundStyle(.white.opacity(0.88))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
+            Spacer(minLength: 18)
             HStack(alignment: .bottom) {
-                if let quote {
-                    Text(quote)
-                        .font(.subheadline.italic())
-                        .foregroundStyle(.white.opacity(0.9))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let day = Self.day(date) {
+                    Text(day)
+                        .font(.system(size: 12, weight: .regular, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
                 Spacer(minLength: 8)
                 Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.62))
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .frame(maxWidth: .infinity, minHeight: 142, alignment: .topLeading)
+        .background { skin.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+        .overlay {
+            // Light on the top edge, as on a lit card's bevel.
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04), .white.opacity(0.08)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+        }
+        .shadow(color: skin.deep.opacity(0.45), radius: 14, y: 8)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
+
+    /// `2026-12-10…` as 10.12.26.
+    private static func day(_ iso: String?) -> String? {
+        guard let iso, iso.count >= 10 else { return nil }
+        let p = iso.prefix(10).split(separator: "-")
+        guard p.count == 3, p[0].count == 4 else { return nil }
+        return "\(p[2]).\(p[1]).\(p[0].suffix(2))"
+    }
+}
+
+/// A card's surface: its colour lit from the top left and deepening to the bottom right through soft blobs of light,
+/// on some a fold of light (a wide curve, brighter inside), and a fine grain over it all.
+private struct CardSkin: View {
+    let light: Color
+    let base: Color
+    let deep: Color
+    var glow: Color
+    var fold = false
+
+    static let personality = CardSkin(light: hex(0xC9A2C4), base: hex(0x8C6894), deep: hex(0x3E2A48), glow: hex(0xE8C3D8))
+    static let instructions = CardSkin(light: hex(0x8FB2CF), base: hex(0x3D6283), deep: hex(0x152233), glow: hex(0xB9D6EC),
+                                       fold: true)
+    static let memory = CardSkin(light: hex(0xA25AE0), base: hex(0x5A1FA6), deep: hex(0x1F0A3D), glow: hex(0xC98BFF),
+                                 fold: true)
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // The light drifts, slowly, each blob on its own beat, and the fold sways: alive, as Muse's cards are.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            GeometryReader { g in
+                let w = g.size.width, h = g.size.height
+                ZStack {
+                    LinearGradient(colors: [light, base, deep],
+                                   startPoint: UnitPoint(x: 0.1 * sin(t / 7), y: 0.1 * cos(t / 9)),
+                                   endPoint: .bottomTrailing)
+                    Ellipse().fill(glow.opacity(0.55 + 0.1 * sin(t / 3.1)))
+                        .frame(width: w * 0.9, height: h * 0.8)
+                        .blur(radius: min(w, h) * 0.22)
+                        .offset(x: w * (-0.28 + 0.14 * sin(t / 4.3)), y: h * (-0.32 + 0.16 * cos(t / 5.7)))
+                    Ellipse().fill(base.opacity(0.9))
+                        .frame(width: w * 0.7, height: h * 0.7)
+                        .blur(radius: min(w, h) * 0.2)
+                        .offset(x: w * (0.1 + 0.18 * cos(t / 6.1)), y: h * (0.12 + 0.14 * sin(t / 4.9)))
+                    Ellipse().fill(deep)
+                        .frame(width: w * 0.9, height: h * 0.9)
+                        .blur(radius: min(w, h) * 0.25)
+                        .offset(x: w * (0.38 + 0.1 * sin(t / 7.3)), y: h * (0.5 + 0.08 * cos(t / 6.7)))
+                    if fold {
+                        // A big circle whose edge sweeps from the top across to the bottom right: lighter inside,
+                        // a bright rim fading along it.
+                        let r = max(w, h) * 1.25
+                        Circle()
+                            .fill(LinearGradient(colors: [glow.opacity(0.32), glow.opacity(0.06)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .clear],
+                                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+                                        .blur(radius: 1.5))
+                            .frame(width: r * 2, height: r * 2)
+                            .position(x: w * (0.42 + 0.07 * sin(t / 5.3)) + r, y: h * (-0.35 + 0.08 * cos(t / 6.9)) + r * 0.15)
+                            .blur(radius: 2)
+                    }
+                    Grain()
+                }
+            }
+        }
+    }
+
+    private static func hex(_ v: UInt32) -> Color { Color(uiColor: UIColor(hex: v)) }
+}
+
+/// Film grain: a tile of random specks, light and dark, laid over the colour.
+private struct Grain: View {
+    var body: some View {
+        Image(decorative: Self.tile, scale: 2)
+            .resizable(resizingMode: .tile)
+            .blendMode(.overlay)
+            .opacity(0.55)
+            .allowsHitTesting(false)
+    }
+
+    private static let tile: CGImage = {
+        let n = 128
+        var g = SystemRandomNumberGenerator()
+        var pixels = [UInt8](repeating: 0, count: n * n * 2)  // grey, alpha
+        for i in 0..<(n * n) {  // premultiplied: the grey no more than the alpha
+            let alpha = UInt8.random(in: 40...110, using: &g)
+            pixels[i * 2] = UInt8.random(in: 0...alpha, using: &g)
+            pixels[i * 2 + 1] = alpha
+        }
+        return pixels.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 2,
+                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                .makeImage()!
+        }
+    }()
 }
