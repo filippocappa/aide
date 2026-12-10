@@ -189,3 +189,28 @@ async def test_the_greeting_reads_the_weather_section():
     s = await service(Recorder(payload()), geocode=maps_locate).section(D, datetime(2026, 11, 4, 8, tzinfo=ROME))
     assert to_text(None, [s], ROME) == ("**Weather**\n• Now 12°, partly cloudy. 12–16°, rain 17:00–20:00 (70%), "
                                         "7° colder than the day before (Torino)")
+
+
+async def test_the_tool_shows_the_day_as_a_card():
+    tool = weather_tools(service(Recorder(payload()), geocode=maps_locate), ROME)[0]
+    out = await tool.handler(day=str(D))
+    [x] = out.attachment["weather"]
+    assert out.attachment["type"] == "weather" and x["id"] == "Torino|2026-11-04" and x["date"] == "2026-11-04"
+    assert x["rain"]["chance"] == 70 and x["hours"] and "days" not in x
+
+
+async def test_the_card_for_now_has_the_week_after_it():
+    from aide.weather import card
+    fc = parse(payload(), ROME, "Torino", 45.07, 7.69)
+    x = card(fc, D, datetime(2026, 11, 4, 8, 10, tzinfo=ROME), days=True)
+    assert x["now"]["temp"] == 12 and [d["date"] for d in x["days"]] == ["2026-11-05"]
+    assert x["days"][0] == {"date": "2026-11-05", "high": 15, "low": 6, "symbol": "cloud.sun",
+                            "words": "Partly cloudy", "rain_chance": 5}
+
+
+def test_weather_cards_merge_by_day():
+    from aide.agent import _merge
+    a = {"type": "weather", "weather": [{"id": "Torino|2026-11-04", "high": 14}]}
+    b = {"type": "weather", "weather": [{"id": "Torino|2026-11-04", "high": 15}, {"id": "Torino|2026-11-05"}]}
+    assert _merge([a, b]) == [{"type": "weather", "weather": [{"id": "Torino|2026-11-04", "high": 15},
+                                                              {"id": "Torino|2026-11-05"}]}]

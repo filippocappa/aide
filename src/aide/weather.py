@@ -265,6 +265,35 @@ def out_note(fc: Forecast, when: datetime) -> str | None:
 # -- the service ---------------------------------------------------------------------------------------------------
 
 
+def card(fc: Forecast, d: date, now: datetime, days: bool = False) -> dict | None:
+    """Day `d`'s weather as the app draws it (docs/API.md, "Weather"): the digest's section and the card under a
+    reply. Today's hours start at this hour; `days` adds the week after it, a line each."""
+    today = d == now.date()
+    s = day_summary(fc, d, now if today else None)
+    if s is None:
+        return None
+    hours = [h for h in fc.hours_of(d) if WAKING[0] <= h.at.hour <= WAKING[1]
+             and (not today or h.at >= now.replace(minute=0, second=0, microsecond=0))]
+    rain = s["rain"]
+    out = {
+        "id": f"{fc.place or f'{fc.lat:.2f},{fc.lon:.2f}'}|{d.isoformat()}",
+        "place": fc.place, "date": d.isoformat(), "summary": s["summary"],
+        "high": round(s["high"]), "low": round(s["low"]), "words": words(s["code"]), "symbol": symbol(s["code"]),
+        "now": ({"temp": round(fc.now["temp"]), "feels": round(fc.now["feels"]) if fc.now["feels"] is not None
+                 else None, "words": words(fc.now["code"]), "symbol": symbol(fc.now["code"], fc.now["day"])}
+                if today and fc.now else None),
+        "rain": ({"from": rain["from"].isoformat(), "to": rain["to"].isoformat(), "chance": rain["chance"],
+                  "mm": rain["mm"], "snow": rain["snow"]} if rain else None),
+        "flags": s["flags"],
+        "hours": [{"at": h.at.isoformat(), "temp": round(h.temp), "rain_chance": h.rain_chance,
+                   "symbol": symbol(h.code, h.day)} for h in hours]}
+    if days:
+        out["days"] = [{"date": x.day.isoformat(), "high": round(x.high), "low": round(x.low),
+                        "symbol": symbol(x.code), "words": words(x.code), "rain_chance": x.rain_chance}
+                       for x in fc.days if x.day > d]
+    return out
+
+
 class Weather:
     def __init__(self, tz: ZoneInfo, home: str | None = None, location=None,
                  geocode: Callable[[str, tuple[float, float] | None], Awaitable[dict | None]] | None = None,
@@ -369,24 +398,8 @@ class Weather:
         except Exception:
             log.warning("digest: no weather", exc_info=True)
             return None
-        today = d == now.date()
-        s = day_summary(fc, d, now if today else None)
-        if s is None:
-            return None
-        hours = [h for h in fc.hours_of(d) if WAKING[0] <= h.at.hour <= WAKING[1]
-                 and (not today or h.at >= now.replace(minute=0, second=0, microsecond=0))]
-        rain = s["rain"]
-        return {"type": "weather", "title": title, "weather": {
-            "place": fc.place, "date": d.isoformat(), "summary": s["summary"],
-            "high": round(s["high"]), "low": round(s["low"]), "words": words(s["code"]), "symbol": symbol(s["code"]),
-            "now": ({"temp": round(fc.now["temp"]), "feels": round(fc.now["feels"]) if fc.now["feels"] is not None
-                     else None, "words": words(fc.now["code"]), "symbol": symbol(fc.now["code"], fc.now["day"])}
-                    if today and fc.now else None),
-            "rain": ({"from": rain["from"].isoformat(), "to": rain["to"].isoformat(), "chance": rain["chance"],
-                      "mm": rain["mm"], "snow": rain["snow"]} if rain else None),
-            "flags": s["flags"],
-            "hours": [{"at": h.at.isoformat(), "temp": round(h.temp), "rain_chance": h.rain_chance,
-                       "symbol": symbol(h.code, h.day)} for h in hours]}}
+        x = card(fc, d, now)
+        return {"type": "weather", "title": title, "weather": x} if x else None
 
     async def note_for(self, lat: float, lon: float, when: datetime) -> str | None:
         """Rain or snow for someone heading out at `when` from here, in a line; None if dry or unknown."""
@@ -412,11 +425,15 @@ def _town(address: str) -> str | None:
 
 
 def weather_tools(weather: Weather, tz: ZoneInfo):
-    from .tools import Tool
+    from .tools import Tool, ToolOutput
 
     def hour_line(h: Hour) -> str:
         return f"{h.at:%H:%M} {_deg(h.temp)} {words(h.code).lower()}" + (f", rain {h.rain_chance}%"
                                                                           if h.rain_chance >= 20 else "")
+
+    def shown(text: str, x: dict | None) -> str:
+        """The text for the model, the day as a card under the reply."""
+        return ToolOutput(text, {"type": "weather", "weather": [x]}) if x else text
 
     async def weather_tool(place: str | None = None, day: str | None = None) -> str:
         fc = await weather.here_or_home(place)
@@ -428,8 +445,8 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
             if s is None:
                 return f"No forecast for {d:%a %d %b} (it covers the next {DAYS} days)."
             hours = [h for h in fc.hours_of(d) if WAKING[0] <= h.at.hour <= WAKING[1]]
-            return "\n".join([f"Weather {where}, {d:%a %d %b}: {s['summary']}.", "Hour by hour:",
-                              *(f"- {hour_line(h)}" for h in hours[::2])])
+            return shown("\n".join([f"Weather {where}, {d:%a %d %b}: {s['summary']}.", "Hour by hour:",
+                                    *(f"- {hour_line(h)}" for h in hours[::2])]), card(fc, d, now))
         out = []
         if fc.now:
             out.append(f"Weather {where}, now {_deg(fc.now['temp'])}"
@@ -448,7 +465,7 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
                 s = day_summary(fc, x.day)
                 out.append(f"- {x.day:%a %d %b}: {s['summary'] if s else words(x.code)}"
                            + (f" ({round(x.rain_mm)} mm)" if x.rain_mm and x.rain_mm >= 1 else ""))
-        return "\n".join(out) or "No forecast came back."
+        return shown("\n".join(out) or "No forecast came back.", card(fc, now.date(), now, days=True))
 
     return [Tool(
         "weather", "The weather forecast (Open-Meteo): now, the next hours and the next 7 days, or one day hour by "

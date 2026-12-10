@@ -284,7 +284,8 @@ never places near the user."""
 _WEATHER = """- Weather: the weather tool gives the forecast (now, the next hours, 7 days; a day hour by hour with \
 `day`), where the phone is or else at home, or at a `place`. Use it rather than guessing when the user asks, or \
 when it matters to what they're planning (going out, a trip, what to wear). Say it in a line, with what it means \
-for them ("rain from 17:00, so take an umbrella for the walk home"), not a table of numbers."""
+for them ("rain from 17:00, so take an umbrella for the walk home"), not a table of numbers: the card under your \
+reply shows the day hour by hour (and the week, asked about now), so don't list hours or days."""
 
 _WEATHER_TRAINING = """- Weather and training: before planning or suggesting an outdoor session (a run, a ride), check the \
 weather for when it's planned. If a run in the calendar falls during rain, a storm, strong wind or heat (32° or \

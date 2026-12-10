@@ -180,6 +180,10 @@ from the tools the assistant used in that turn, not parsed from its text:
   (81 each), so the app can move it from before to after. A point with `after` true sits on the shifted curves (an
   equilibrium after the change); an area is a polygon to shade, within the axes. The server checked it all, so the
   app draws it as given.
+- `weather`: when the assistant looked up the forecast (since 2026-12-10; the `weather` tool), a card per day,
+  `{"type": "weather", "weather": [Day]}`. A Day is the digest section's `weather` object (see Weather) with an `"id"`
+  (`"<place>|<date>"`); asked about now (no day, or today) it also has `"days"`, the week after it, a line each:
+  `[{"date", "high", "low", "symbol", "words", "rain_chance"}]` (`rain_chance` may be `null`).
 - At most one attachment per type; an item shown twice in a turn appears once, in its latest state. The app
   skips types it doesn't know.
 - The model is told the app shows these as cards, so the text is a short sentence, not the list line by line.
@@ -927,11 +931,12 @@ The app skips section types it doesn't know. `404` if none has been generated ye
 
 Since 2026-11-03. Open-Meteo's forecast (no key; cached 30 min per place), read-only. Where: the phone's last fix
 while it's under 2 h old, else `AIDE_HOME_ADDRESS` (found with Maps when it's on, else Open-Meteo's geocoder).
-There's no endpoint of its own: it comes in the digest's `weather` section, in the `weather` tool's answers (Aide,
+There's no endpoint of its own: it comes in the digest's `weather` section, in the `weather` tool's answers and as
+their `weather` attachment under the reply (since 2026-12-10; see Chat, attachments) (Aide,
 Secretary and Coach; the `weather` connector on `/v1/agents`, read-only), and as a line in a leave-now tram alert's
 `body` when rain or snow is likely within the hour ("Rain likely (70%): take an umbrella.").
 
-The digest section's `weather` object:
+The digest section's `weather` object (since 2026-12-10 also with an `"id"`, as the attachment's):
 ```json
 {
   "place": "Torino",                 // "where you are", or the town of home

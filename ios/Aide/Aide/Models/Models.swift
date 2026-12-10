@@ -102,6 +102,8 @@ enum Attachment: Decodable, Hashable {
     case open([OpenLink])
     /// Charts an agent drew of the user's own case.
     case charts([ChartSpec])
+    /// The forecast the assistant looked up, a card per day.
+    case weather([DigestWeather])
     case unknown // a type this app version doesn't know: skipped
 
     init(from decoder: Decoder) throws {
@@ -129,12 +131,13 @@ enum Attachment: Decodable, Hashable {
         case "payments": self = .payments(try c.decode([Payment].self, forKey: .payments))
         case "open": self = .open(try c.decode([OpenLink].self, forKey: .open))
         case "charts": self = .charts(try c.decode([ChartSpec].self, forKey: .charts))
+        case "weather": self = .weather(try c.decode([DigestWeather].self, forKey: .weather))
         default: self = .unknown
         }
     }
     private enum CodingKeys: String, CodingKey {
         case type, reminders, events, meals, departures, routes, files, proposal, errands, purchases, products, videos, ask
-        case quiz, review, payments, open, charts, priceWatches, releases, errandId, site
+        case quiz, review, payments, open, charts, weather, priceWatches, releases, errandId, site
     }
 
     static func known(_ list: [Attachment]?) -> [Attachment] {
@@ -1725,6 +1728,19 @@ struct DigestWeather: Decodable, Hashable {
     let rain: Rain?
     let flags: [String]?
     let hours: [Hour]?
+    /// On a chat's weather card (since 2026-12-10): "<place>|<date>", the day, and, asked about now, the week after it.
+    var id: String?
+    var date: String?
+    var days: [WeekDay]?
+    struct WeekDay: Decodable, Hashable, Identifiable {
+        let date: String
+        let high: Int
+        let low: Int
+        let symbol: String
+        let words: String
+        let rainChance: Int?
+        var id: String { date }
+    }
 }
 
 struct Digest: Decodable {

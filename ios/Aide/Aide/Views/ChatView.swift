@@ -1505,6 +1505,8 @@ struct AttachmentCard: View {
             if !links.isEmpty { OpenLinksCard(links: links) }
         case .charts(let charts):
             VStack(spacing: 10) { ForEach(charts) { ChartCard(chart: $0) } }
+        case .weather(let days):
+            VStack(spacing: 10) { ForEach(days, id: \.self) { SkyCard(weather: $0) } }
         case .unknown:
             EmptyView()
         }

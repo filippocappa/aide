@@ -133,6 +133,7 @@
 		4A39A8C780609596BE9A3670 /* CourseDateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A67EFF0F10261D9FC6C908E /* CourseDateViews.swift */; };
 		4C000D653119BA082E8C4B3A /* LivePebble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B4431689B0F772EB8EDA27 /* LivePebble.swift */; };
 		4C69EEB628BC4CE89610B781 /* EventLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD448611F6C2528A4B7C49A /* EventLiveActivity.swift */; };
+		4EA089F985011F84504C8216 /* SkyCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8B77C8C7CB400B163C823B /* SkyCard.swift */; };
 		4F8E671544A9ABE370D492F4 /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF10BCDADB734A13BDB47BE /* MacRootView.swift */; };
 		4FB496AD42CA08D51DDFEF94 /* AgentLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A69E8EEFF682D9CF99C9B61 /* AgentLiveActivity.swift */; };
 		501E99B6F8D5D4FADFD48235 /* FocusFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 424B97B69E5AD6DFCF48682F /* FocusFilter.swift */; };
@@ -275,6 +276,7 @@
 		AB47C78813A7D9D6A36C00BD /* AgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */; };
 		AE0859B5C95E576736CFC536 /* UsageMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0907972D2ED227BDE1E5A9 /* UsageMath.swift */; };
 		AE18902BD0E8216C3EAD480D /* MacUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B681840D8379B92E739C78A /* MacUsage.swift */; };
+		AE43BB5BB719B31E739CE477 /* SkyCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8B77C8C7CB400B163C823B /* SkyCard.swift */; };
 		AE4481965DD74DA5C291F29E /* LockMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1292B0F4A4E45229FB6C10E0 /* LockMonitor.swift */; };
 		AE8542172C3DA4A5425D9B56 /* ChartCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4745FE6D2AFB699752059723 /* ChartCard.swift */; };
 		AEEA7D4B2EB40173AC263CF1 /* PracticeExamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89DCCE1ECE38E9C6D93676B /* PracticeExamView.swift */; };
@@ -594,6 +596,7 @@
 		6E1B259BBCE24A81EE5735B1 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		6EF10BCDADB734A13BDB47BE /* MacRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
 		6EFAFE1FAE47F015DBAA26E4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6F8B77C8C7CB400B163C823B /* SkyCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyCard.swift; sourceTree = "<group>"; };
 		7386B4E42939B32072754CC0 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		75A4AEC9022A036D36BF776D /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
 		7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePanel.swift; sourceTree = "<group>"; };
@@ -809,6 +812,7 @@
 				415C01E53630052EF49DC680 /* ScreenTimeView.swift */,
 				597324C87B2813B2539928D3 /* ScreenView.swift */,
 				DBB893CFE71A535E6990CADF /* SettingsView.swift */,
+				6F8B77C8C7CB400B163C823B /* SkyCard.swift */,
 				00D0E77D83EBF4D69DEE3D2F /* SlashCommands.swift */,
 				031232FED72D4C9A787D8843 /* StudyCards.swift */,
 				DC83DCF9FC37E09A3454C537 /* StudyNowView.swift */,
@@ -1803,6 +1807,7 @@
 				844F877620A3ABB63759741C /* SheetCache.swift in Sources */,
 				88216F10B071EDF3FE45BDCF /* SiteRule.swift in Sources */,
 				D458DCBBCCFFCED61C593420 /* Skeleton.swift in Sources */,
+				AE43BB5BB719B31E739CE477 /* SkyCard.swift in Sources */,
 				D83A7303F5763FE67508150A /* SlashCommands.swift in Sources */,
 				024F2D8A495A2AAA4CCB1A65 /* SleepSummary.swift in Sources */,
 				143A571F111EC65BA92C06E9 /* SpeechDetector.swift in Sources */,
@@ -1940,6 +1945,7 @@
 				6A16F8A7856F7F6C0DAFD10D /* SheetCache.swift in Sources */,
 				057A630ECA4CFCF2D69AE773 /* SiteRule.swift in Sources */,
 				9B7C05BF6AA1755870A8620F /* Skeleton.swift in Sources */,
+				4EA089F985011F84504C8216 /* SkyCard.swift in Sources */,
 				2E693C851AEF1AF36552B4D9 /* SlashCommands.swift in Sources */,
 				F889CC6C37E9D4CC8806D49B /* SleepSummary.swift in Sources */,
 				DF67394A3A18D94603A30688 /* SpeechDetector.swift in Sources */,
