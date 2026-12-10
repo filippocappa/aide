@@ -16,10 +16,10 @@ enum PebbleProps {
 
     static let all: [String: (parts: [Part], cuts: [Part])] = [
         // Before the first step
-        "thinking": ([.circle(212, 52, 20), .circle(190, 84, 7)],
-                   [.circle(202, 52, 3.6), .circle(212, 52, 3.6), .circle(222, 52, 3.6)]),
-        // The web, trams, maps
-        "searching": ([.rrect(76, 138, 104, 54, 9), .rrect(62, 188, 132, 10, 5)],
+        "thinking": ([.circle(208, 52, 24), .circle(184, 86, 8)],
+                   [.circle(196, 52, 4.2), .circle(208, 52, 4.2), .circle(220, 52, 4.2)]),
+        // The web
+        "searching": ([.ring(194, 150, 18, 9), .line([CGPoint(x: 207, y: 163), CGPoint(x: 226, y: 182)], 12)],
                    []),
         // A page, a file
         "reading": ([.poly([CGPoint(x: 90, y: 146), CGPoint(x: 126, y: 154), CGPoint(x: 126, y: 188), CGPoint(x: 90, y: 180)], 4), .poly([CGPoint(x: 130, y: 154), CGPoint(x: 166, y: 146), CGPoint(x: 166, y: 180), CGPoint(x: 130, y: 188)], 4)],
@@ -55,14 +55,23 @@ enum PebbleProps {
         "snowcloud": ([.rrect(166, 140, 58, 24, 12), .circle(184, 142, 12), .circle(203, 136, 15), .line([CGPoint(x: 182.0, y: 185.0), CGPoint(x: 182.0, y: 169.0)], 3.2), .line([CGPoint(x: 188.9, y: 181.0), CGPoint(x: 175.1, y: 173.0)], 3.2), .line([CGPoint(x: 175.1, y: 181.0), CGPoint(x: 188.9, y: 173.0)], 3.2), .line([CGPoint(x: 207.0, y: 188.0), CGPoint(x: 207.0, y: 172.0)], 3.2), .line([CGPoint(x: 213.9, y: 184.0), CGPoint(x: 200.1, y: 176.0)], 3.2), .line([CGPoint(x: 200.1, y: 184.0), CGPoint(x: 213.9, y: 176.0)], 3.2)],
                    []),
         // Rain
-        "umbrella": ([.poly([CGPoint(x: 168.0, y: 148.0), CGPoint(x: 168.7, y: 142.2), CGPoint(x: 170.6, y: 136.7), CGPoint(x: 173.7, y: 131.8), CGPoint(x: 177.8, y: 127.7), CGPoint(x: 182.7, y: 124.6), CGPoint(x: 188.2, y: 122.7), CGPoint(x: 194.0, y: 122.0), CGPoint(x: 199.8, y: 122.7), CGPoint(x: 205.3, y: 124.6), CGPoint(x: 210.2, y: 127.7), CGPoint(x: 214.3, y: 131.8), CGPoint(x: 217.4, y: 136.7), CGPoint(x: 219.3, y: 142.2), CGPoint(x: 220.0, y: 148.0)], 3), .line([CGPoint(x: 194, y: 146), CGPoint(x: 194, y: 184), CGPoint(x: 197, y: 191), CGPoint(x: 203, y: 193), CGPoint(x: 208, y: 189)], 5)],
-                   [.circle(177, 154, 8.3), .circle(194, 154, 8.3), .circle(211, 154, 8.3)]),
+        "umbrella": ([.poly([CGPoint(x: 126.0, y: 64.0), CGPoint(x: 126.5, y: 57.1), CGPoint(x: 128.2, y: 50.4), CGPoint(x: 130.8, y: 44.0), CGPoint(x: 134.4, y: 38.1), CGPoint(x: 138.9, y: 32.9), CGPoint(x: 144.1, y: 28.4), CGPoint(x: 150.0, y: 24.8), CGPoint(x: 156.4, y: 22.2), CGPoint(x: 163.1, y: 20.5), CGPoint(x: 170.0, y: 20.0), CGPoint(x: 176.9, y: 20.5), CGPoint(x: 183.6, y: 22.2), CGPoint(x: 190.0, y: 24.8), CGPoint(x: 195.9, y: 28.4), CGPoint(x: 201.1, y: 32.9), CGPoint(x: 205.6, y: 38.1), CGPoint(x: 209.2, y: 44.0), CGPoint(x: 211.8, y: 50.4), CGPoint(x: 213.5, y: 57.1), CGPoint(x: 214.0, y: 64.0)], 3), .line([CGPoint(x: 170, y: 40), CGPoint(x: 170, y: 74)], 5.5)],
+                   [.circle(141, 71, 15), .circle(170, 71, 15), .circle(199, 71, 15)]),
+        // Trams
+        "tram": ([.rrect(172, 128, 48, 50, 11), .rrect(178, 136, 36, 17, 5), .circle(182, 166, 3.6), .circle(210, 166, 3.6), .line([CGPoint(x: 196, y: 128), CGPoint(x: 196, y: 116)], 3.5), .line([CGPoint(x: 186, y: 116), CGPoint(x: 206, y: 116)], 3.5)],
+                   []),
+        // Places and directions
+        "map": ([.circle(196, 140, 17), .poly([CGPoint(x: 181, y: 147), CGPoint(x: 211, y: 147), CGPoint(x: 196, y: 180)], 3), .circle(196, 140, 6.5)],
+                   []),
+        // An errand: shops, bookings
+        "shopping": ([.rrect(172, 140, 48, 44, 7), .line([CGPoint(x: 185.0, y: 142.0), CGPoint(x: 185.5, y: 138.6), CGPoint(x: 187.1, y: 135.5), CGPoint(x: 189.5, y: 133.1), CGPoint(x: 192.6, y: 131.5), CGPoint(x: 196.0, y: 131.0), CGPoint(x: 199.4, y: 131.5), CGPoint(x: 202.5, y: 133.1), CGPoint(x: 204.9, y: 135.5), CGPoint(x: 206.5, y: 138.6), CGPoint(x: 207.0, y: 142.0)], 4.5)],
+                   []),
     ]
 
     /// Each part's colour in the app (0xRRGGBB), in order.
     static let paint: [String: [UInt32]] = [
         "thinking": [0xF7F5F0, 0xF7F5F0],
-        "searching": [0xC5CAD0, 0x9EA4AB],
+        "searching": [0x3A4047, 0x8B5E3C],
         "reading": [0x5B7FB8, 0x5B7FB8],
         "writing": [0xE9C9A0, 0xF2C230],
         "calendar": [0xE46A5E, 0x4A4F55, 0x4A4F55],
@@ -75,12 +84,15 @@ enum PebbleProps {
         "raincloud": [0xA9B2BC, 0xA9B2BC, 0xA9B2BC, 0x5FA3F0, 0x5FA3F0, 0x5FA3F0],
         "snowcloud": [0xC9CFD6, 0xC9CFD6, 0xC9CFD6, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF],
         "umbrella": [0x2A2D31, 0x2A2D31],
+        "tram": [0xF08A24, 0x2E3A48, 0xFFF4D6, 0xFFF4D6, 0x4A4F55, 0x4A4F55],
+        "map": [0xEA4B3C, 0xEA4B3C, 0xFFFFFF],
+        "shopping": [0xC9935A, 0x8B5E3C],
     ]
 
     /// The open eyes for each: where they look from their place, and their size.
     static let eyes: [String: (look: CGSize, radius: CGFloat)] = [
         "thinking": (CGSize(width: 8, height: -10), 9),
-        "searching": (CGSize(width: 0, height: -2), 9.5),
+        "searching": (CGSize(width: -2, height: 2), 10),
         "reading": (CGSize(width: 0, height: 2), 9),
         "writing": (CGSize(width: -2, height: 9), 8.5),
         "calendar": (CGSize(width: 0, height: 4), 9.5),
@@ -92,6 +104,9 @@ enum PebbleProps {
         "cloud": (CGSize(width: 4, height: -3), 10),
         "raincloud": (CGSize(width: 4, height: -3), 10),
         "snowcloud": (CGSize(width: 4, height: -3), 10),
-        "umbrella": (CGSize(width: 0, height: 0), 10),
+        "umbrella": (CGSize(width: 0, height: -3), 10),
+        "tram": (CGSize(width: 2, height: 2), 10),
+        "map": (CGSize(width: 2, height: 2), 10),
+        "shopping": (CGSize(width: 2, height: 4), 10),
     ]
 }

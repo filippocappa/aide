@@ -80,8 +80,8 @@ struct LivePebble: View {
     }
 
     /// How Pebble works (2026-12-10: one Pebble for everything, so it shows what it's at, holding it: the props are
-    /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a laptop, the eyes across its screen
-    /// as it types. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
+    /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a magnifier, the eyes sweeping and
+    /// the lens going with them. Trams, places, errands: a tram rocking, a map pin dropping in, a shopping bag swinging. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
     /// scribbling, eyes down and narrowed, a small nod. The calendar and mail: the page or envelope, the eyes going
     /// over it. The forecast once it's in: the sun turning, a cloud drifting, an umbrella swaying. Health: a heart beating. Doing (clicking through a page, an errand, a confirmed action): a cursor
     /// that clicks every 1.1 s, Pebble pressing with it. `look` adds to the face's own look, `open` narrows the eyes,
@@ -101,10 +101,23 @@ struct LivePebble: View {
         case "thinking":
             return Work(shift: CGSize(width: 0, height: sin(t * 2) * 2.5))
         case "searching":
-            // over the laptop: the eyes across its screen and back, a small nod as it types
             let s = sin(t * 1.7)
-            let typing = max(0, sin(t * 7)) * 0.25
-            return Work(look: CGSize(width: s * 7, height: 1 + cos(t * 0.85)), turn: s * 1.5, press: typing)
+            return Work(look: CGSize(width: s * 7, height: cos(t * 0.85) * 2), turn: s * 3,
+                        shift: CGSize(width: s * 5, height: cos(t * 1.7) * 3))
+        case "tram":
+            // rocking along the rails
+            let s = sin(t * 3)
+            return Work(look: CGSize(width: sin(t * 0.9) * 3, height: 0), turn: s * 1.2,
+                        shift: CGSize(width: sin(t * 0.9) * 3, height: abs(s) * -1.5))
+        case "map":
+            // the pin dropping in again and again, the eyes on it
+            let p = t.truncatingRemainder(dividingBy: 1.6) / 1.6
+            let drop = p < 0.25 ? -(1 - p / 0.25) * 10 : p < 0.4 ? sin((p - 0.25) / 0.15 * .pi) * -2.5 : 0
+            return Work(look: CGSize(width: 2, height: drop * 0.2), shift: CGSize(width: 0, height: drop))
+        case "shopping":
+            // the bag swinging on its handle
+            let s = sin(t * 2.2)
+            return Work(look: CGSize(width: s * 3, height: 1), turn: s * 2, shift: CGSize(width: s * 3, height: abs(s) * -1))
         case "reading":
             let p = t.truncatingRemainder(dividingBy: 1.6) / 1.6
             let line = Double(Int(t / 1.6) % 3)
@@ -158,8 +171,11 @@ struct LivePebble: View {
         // The weather is looked up like anything else; once it's in, the chat holds up what it's like for a moment
         // (`WeatherScreen.Kind.prop`).
         case "weather": return "searching"
-        case "click", "errand": return "doing"
-        default: return "searching" // the web, trams, maps
+        case "transit": return "tram"
+        case "map": return "map"
+        case "errand": return "shopping"
+        case "click": return "doing"
+        default: return "searching" // the web
         }
     }
 
