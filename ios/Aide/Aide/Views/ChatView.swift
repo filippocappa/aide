@@ -1597,6 +1597,8 @@ struct AttachmentCard: View {
             }
         case .places(let places):
             if !places.isEmpty { PlacesCarousel(places: places) }
+        case .deliveries(let deliveries):
+            if !deliveries.isEmpty { DeliveriesCard(deliveries: deliveries) }
         case .undos(let lines):
             if !lines.isEmpty { UndoLines(lines: lines) }
         case .unknown:

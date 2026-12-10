@@ -43,6 +43,7 @@ from .lessons import LessonStore
 from .quiz import QuizStore
 from .reminders import ReminderStore
 from .plans import PlanStore
+from .mailfinds import MailFinds, delivery_tools
 from .reviews import ReviewStore, ReviewWatcher
 from .router import Router
 from .undo import UndoStore, targets as undo_targets
@@ -287,6 +288,11 @@ def main() -> None:
         gmail = Gmail(settings.gmail_client_id, settings.gmail_client_secret, settings.gmail_refresh_token)
         drafts = Drafts(db.conn, settings.timezone, gmail, client, settings.model, cal)
         tools += mail_tools(gmail, settings.timezone) + draft_tools(drafts, gmail)
+    # Tickets, bookings and parcels in the mail (#55): proposed events in the home chat, a deliveries list.
+    finds = MailFinds(db.conn, settings.timezone, gmail, client, settings.model, plans if cal else None,
+                      settings.default_calendar)
+    if gmail:
+        tools += delivery_tools(finds)
     else:
         log.warning("GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN not set: mail tools disabled")
     # fetch_page reads pages whole in a browser of its own (data/reading/, not the errands' logins), each site's
@@ -420,7 +426,8 @@ def main() -> None:
     esse3.post = agent.post  # a sign-up asked for in a chat: its card and result there
     agent.files = study.files  # PDFs sent in a chat (#78)
     agent.agenda = agenda
-    agent.engine = drafts.engine = engine  # background work on the Claude plan, when chosen
+    finds.agent, finds.push = agent, push
+    agent.engine = drafts.engine = finds.engine = engine  # background work on the Claude plan, when chosen
     agent.voice_quiz = VoiceQuiz(quizzes, study)  # "B" by voice in a quiz: marked with no model call
     agent.undos = UndoStore(db.conn, undo_targets(reminders))  # small changes with Undo under the reply (#61)
     if settings.router_model:  # a message to Aide goes straight to the specialist when it's clear whose it is (#59)
@@ -452,6 +459,7 @@ def main() -> None:
     digest.bedtime = bedtime
     digest.nudges = nudges
     digest.drafts = drafts if gmail else None
+    digest.deliveries = finds if gmail else None
 
     if not whisper_available():
         log.warning("faster-whisper not installed (uv sync --extra whisper): lecture recordings not accepted")
@@ -523,6 +531,7 @@ def main() -> None:
             *([vault.run()] if vault else []),
             *([moodle.run()] if settings.moodle_url else []),
             esse3.run(),
+            finds.run(),
             *([transit.timetable.run(), watcher.run()] if transit else []),
             *([leave.run()] if leave else []),
             *([events.run()] if events else []),
@@ -558,7 +567,7 @@ def main() -> None:
                              weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan, studyplans=studyplans,
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
                              focus=focus, focus_watch=focus_watch, calls=calls, maps=maps,
-                             passwords=passwords, esse3=esse3, nudges=nudges,
+                             passwords=passwords, esse3=esse3, nudges=nudges, finds=finds,
                              speech=Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech",
                                            settings.elevenlabs_model,
                                            {"en": settings.elevenlabs_voice_en, "it": settings.elevenlabs_voice_it}))

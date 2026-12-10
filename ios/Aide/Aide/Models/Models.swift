@@ -107,6 +107,8 @@ enum Attachment: Decodable, Hashable {
     /// Places found on Google Maps (restaurants and the like).
     case places([PlaceCard])
     case undos([UndoLine])
+    /// Parcels on their way, from the mail (#55).
+    case deliveries([Delivery])
     case unknown // a type this app version doesn't know: skipped
 
     init(from decoder: Decoder) throws {
@@ -137,12 +139,14 @@ enum Attachment: Decodable, Hashable {
         case "weather": self = .weather(try c.decode([DigestWeather].self, forKey: .weather))
         case "places": self = .places(try c.decode([PlaceCard].self, forKey: .places))
         case "undos": self = .undos(try c.decode([UndoLine].self, forKey: .undos))
+        case "deliveries": self = .deliveries(try c.decode([Delivery].self, forKey: .deliveries))
         default: self = .unknown
         }
     }
     private enum CodingKeys: String, CodingKey {
         case type, reminders, events, meals, departures, routes, files, proposal, errands, purchases, products, videos, ask
         case quiz, review, payments, open, charts, weather, places, priceWatches, releases, errandId, site, undos
+        case deliveries
     }
 
     static func known(_ list: [Attachment]?) -> [Attachment] {
@@ -159,6 +163,76 @@ struct UndoLine: Decodable, Hashable, Identifiable {
 }
 
 /// What `POST /v1/undo/{id}` answered: `ok` false with why ("It has changed since…").
+/// A parcel on its way, found in the mail (docs/API.md, "Mail finds", #55).
+struct Delivery: Decodable, Identifiable, Hashable {
+    let id: Int
+    let title: String
+    var merchant: String?
+    /// ordered, shipped, out_for_delivery, ready_for_pickup, delivered, cancelled, problem.
+    let status: String
+    /// The day it should arrive, YYYY-MM-DD.
+    var expected: String?
+    var carrier: String?
+    var tracking: String?
+    var url: String?
+    var orderRef: String?
+    /// Where to pick it up, or what went wrong.
+    var note: String?
+    var deliveredAt: String?
+    var updatedAt: String?
+
+    var isDone: Bool { status == "delivered" || status == "cancelled" }
+
+    /// "Out for delivery", "Arrives Fri 12 Dec".
+    var statusText: String {
+        switch status {
+        case "ordered": return expectedText.map { "Ordered · arrives \($0)" } ?? "Ordered"
+        case "out_for_delivery": return "Out for delivery"
+        case "ready_for_pickup": return "Ready to pick up"
+        case "delivered": return "Delivered"
+        case "cancelled": return "Cancelled"
+        case "problem": return "A problem"
+        default: return expectedText.map { "Arrives \($0)" } ?? "On its way"
+        }
+    }
+
+    var expectedText: String? {
+        guard let expected, let day = Self.day.date(from: expected) else { return nil }
+        if Calendar.current.isDateInToday(day) { return "today" }
+        if Calendar.current.isDateInTomorrow(day) { return "tomorrow" }
+        return day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    var symbol: String {
+        switch status {
+        case "out_for_delivery": return "truck.box.fill"
+        case "ready_for_pickup": return "building.2.fill"
+        case "delivered": return "checkmark.circle.fill"
+        case "cancelled": return "xmark.circle.fill"
+        case "problem": return "exclamationmark.triangle.fill"
+        default: return "shippingbox.fill"
+        }
+    }
+
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+}
+
+struct DeliveryList: Decodable {
+    let deliveries: [Delivery]
+    var enabled: Bool = true
+}
+
+struct DeliveryPatch: Encodable {
+    var status: String?
+    var hidden: Bool?
+}
+
 struct UndoResult: Decodable {
     let ok: Bool
     let text: String
@@ -1700,6 +1774,7 @@ struct DigestSection: Decodable, Identifiable {
         case replies([MailDraft])
         case weather(DigestWeather)
         case bedtime(BedtimePlan)
+        case deliveries([Delivery])
         case text(String)
         case unknown // a section type this app version doesn't know: skipped
     }
@@ -1724,13 +1799,14 @@ struct DigestSection: Decodable, Identifiable {
         case "replies": content = .replies(try c.decode([MailDraft].self, forKey: .drafts))
         case "weather": content = (try? c.decode(DigestWeather.self, forKey: .weather)).map { .weather($0) } ?? .unknown
         case "bedtime": content = (try? c.decode(BedtimePlan.self, forKey: .bedtime)).map { .bedtime($0) } ?? .unknown
+        case "deliveries": content = (try? c.decode([Delivery].self, forKey: .deliveries)).map { .deliveries($0) } ?? .unknown
         case "text": content = .text(try c.decode(String.self, forKey: .text))
         default: content = .unknown
         }
     }
     private enum CodingKeys: String, CodingKey {
         case type, title, events, items, reminders, habits, sleep, usualAsleepMin, score, text, objectives, period, drafts
-        case weather, bedtime
+        case weather, bedtime, deliveries
     }
 }
 

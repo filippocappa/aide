@@ -32,6 +32,7 @@ struct DigestView: View {
                 case .replies(let drafts): group(section.title) { DigestDraftRows(drafts: drafts) }
                 case .weather(let weather): group(section.title) { WeatherCard(weather: weather) }
                 case .bedtime(let plan): group(section.title) { BedtimeCard(plan: plan) }
+                case .deliveries(let parcels): group(section.title) { DeliveriesCard(deliveries: parcels) }
                 case .text, .unknown: EmptyView() // the greeting already says it
                 }
             }

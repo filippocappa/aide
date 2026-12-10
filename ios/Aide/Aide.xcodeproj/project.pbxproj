@@ -186,6 +186,7 @@
 		6B0EE1E926DFB5FD01E80199 /* UsageReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F41469809377FE5BEAF0871 /* UsageReportView.swift */; };
 		6B4364FB23EAD3E5E23039BE /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87678035748931339F27CC91 /* Photos.swift */; };
 		6C118A251DD20CA52B402C29 /* MacShield.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7510E58A67A58DB9D0E7725 /* MacShield.swift */; };
+		6CFB49D47AFAB227381CE0E6 /* DeliveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C13480A7D7F7C0115A36CC4 /* DeliveryViews.swift */; };
 		6DA7ACDE971323C214D45600 /* TeamWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0183C66CE418FFB138873C0E /* TeamWidget.swift */; };
 		6E94285E1C458FD526D2A8D9 /* UsageContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC54B732BF73C2DF581C78C3 /* UsageContext.swift */; };
 		6F50A0BBCD8AE4B87A0300EC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32DFE4D7AD03B872AE8A96C /* Models.swift */; };
@@ -378,6 +379,7 @@
 		F4CBC49331862920D6DD3CC7 /* HabitIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55FA885056211A769DEA36F2 /* HabitIntents.swift */; };
 		F54C21D9A83154F5BFC44430 /* Figure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77E5D11C27686D088BF88108 /* Figure.swift */; };
 		F5595BD5FD50A31D65278BE9 /* PasswordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AD11C685FB347E4E8C04C77 /* PasswordsView.swift */; };
+		F6117FEF3C9F93ABC4AB07C0 /* DeliveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C13480A7D7F7C0115A36CC4 /* DeliveryViews.swift */; };
 		F614DA3B13A442B67942E8F1 /* LivePebble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B4431689B0F772EB8EDA27 /* LivePebble.swift */; };
 		F67B1DA71AC81F9406D66D56 /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = 8B5E594B62999D04B82E9EC7 /* icon-128.png */; };
 		F6B00D2F77B7F975287A6827 /* WidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F809AD4D845567498CDA11 /* WidgetIntents.swift */; };
@@ -610,6 +612,7 @@
 		78FD630BFAF2C84AC4AF0659 /* DigestViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestViewModel.swift; sourceTree = "<group>"; };
 		7934D306980F7BA0DBBD8E3D /* Aide.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Aide.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A67EFF0F10261D9FC6C908E /* CourseDateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseDateViews.swift; sourceTree = "<group>"; };
+		7C13480A7D7F7C0115A36CC4 /* DeliveryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryViews.swift; sourceTree = "<group>"; };
 		7C464F08A7716AB55667B694 /* GuardDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardDelegate.swift; sourceTree = "<group>"; };
 		7CE9963D6AB6412DCE47203D /* ExamPlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExamPlanViews.swift; sourceTree = "<group>"; };
 		7D640389AE91783420BAD492 /* UsageReport.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = UsageReport.entitlements; sourceTree = "<group>"; };
@@ -776,6 +779,7 @@
 				44C5DADD1850C6A342CB0F42 /* ChatView.swift */,
 				58AE8C76701A110B13945027 /* ChatViewModel.swift */,
 				7A67EFF0F10261D9FC6C908E /* CourseDateViews.swift */,
+				7C13480A7D7F7C0115A36CC4 /* DeliveryViews.swift */,
 				8F38E82A30132956316CD8AC /* DeparturesCard.swift */,
 				E8F4F63D7C636512F7DD2BAF /* DigestSettingsView.swift */,
 				F5ED0D6A1A2E1D99A90095F3 /* DigestSheet.swift */,
@@ -1727,6 +1731,7 @@
 				3C0ACD19CCAFE22FFC075630 /* ChatsView.swift in Sources */,
 				2C47EB0568EF58D2534C38AC /* Columns.swift in Sources */,
 				4A39A8C780609596BE9A3670 /* CourseDateViews.swift in Sources */,
+				6CFB49D47AFAB227381CE0E6 /* DeliveryViews.swift in Sources */,
 				E16C8767B048CC165C4ACDB7 /* DeparturesCard.swift in Sources */,
 				DAAADFCFA7B16A1BD70DF202 /* Dictation.swift in Sources */,
 				DAFEE2E684BC48DD701D876F /* DigestSettingsView.swift in Sources */,
@@ -1880,6 +1885,7 @@
 				AAEBF323BEFFB372CAD82193 /* ChatsView.swift in Sources */,
 				55A4F8B285147A2EED1394FF /* Columns.swift in Sources */,
 				E42D1D100C72EAD253601644 /* CourseDateViews.swift in Sources */,
+				F6117FEF3C9F93ABC4AB07C0 /* DeliveryViews.swift in Sources */,
 				491F45628A791B6298C0076C /* DeparturesCard.swift in Sources */,
 				DF39F32CCF58921FDEAED51C /* Dictation.swift in Sources */,
 				6050EEA9BDAD57AB18630D2E /* DigestSettingsView.swift in Sources */,

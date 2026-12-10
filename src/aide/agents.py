@@ -22,7 +22,7 @@ PLANS = ("propose_events",)
 TOMORROW = ("plan_tomorrow",)  # Secretary's evening plan of the next day (dayplan.py)
 REMINDERS = ("create_reminder", "list_reminders", "update_reminder", "complete_reminder", "delete_reminder")
 MAIL = ("search_mail", "list_unread", "read_mail", "read_thread", "send_mail", "reply_mail", "list_drafts",
-        "draft_reply", "discard_draft")
+        "draft_reply", "discard_draft", "deliveries")
 MAPS = ("find_places", "travel_time")
 WEATHER = ("weather",)
 UNI = ("uni_timetable",)

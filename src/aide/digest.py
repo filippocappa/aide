@@ -103,7 +103,8 @@ This is the wake-up briefing: they have just got up, and you know the time. In t
 when they got up and how long they slept compared with their usual (like 6h40), recovery in a few words, then \
 what's next today and when to leave if a leave-by time is given (otherwise just the time), the weather only if \
 it changes something (rain when they'll be out, a big drop in temperature, strong wind, heat: "take an umbrella, \
-rain from 17:00"; a fine ordinary day isn't worth a word), then the one email that wants an answer, if any. Compare only with their own usual numbers; never make medical claims or give \
+rain from 17:00"; a fine ordinary day isn't worth a word), then the one email that wants an answer, if any, and a parcel arriving or waiting to be picked up \
+today (Parcels today) in a few words. Compare only with their own usual numbers; never make medical claims or give \
 medical advice. If there's no sleep data, don't mention sleep. For example: "Morning. You're up at 8:10 after \
 6h40, a bit under your usual, and your body looks recovered. Lecture at 9:30 in Città Studi: leave by 8:55 by \
 tram. Giulia replied about Saturday."
@@ -242,6 +243,7 @@ class DigestService:
         self.home = home
         self.objectives: "ObjectiveStore | None" = None  # set by the app, with the planner
         self.planner: "ObjectivePlanner | None" = None
+        self.deliveries = None  # MailFinds, with mail: parcels arriving today in the morning (#55)
         self.drafts: "Drafts | None" = None  # set by the app when mail is connected: the evening drafts replies
         self.whereabouts: "Whereabouts | None" = None  # where the phone is; set by the app when Maps is on
         self.weather: "Weather | None" = None  # weather.Weather: the day's weather in the one-day digests
@@ -380,6 +382,10 @@ class DigestService:
                 {**reminder_json(r, self.tz), "overdue": r.due_at < now} for r in due]})
         if kind == "evening" and self.bedtime and (night := await self._bedtime()):
             sections.append(night)
+        if kind in MORNING and self.deliveries and (parcels := self.deliveries.today(now.date())):
+            sections.append({"type": "deliveries", "title": "Parcels today",
+                             "deliveries": [self.deliveries.as_json(d) for d in parcels],
+                             "lines": [self.deliveries.line(d) for d in parcels]})
         if kind == "evening" and self.drafts and (drafts := self.drafts.waiting()):
             sections.append({"type": "replies", "title": "Replies to send", "drafts": drafts})
         habits = self.habits.all()
@@ -721,6 +727,8 @@ def to_text(greeting: str | None, sections: list[dict], tz: ZoneInfo) -> str:
                 rows = [_event_line(e, tz) for e in s["events"]] or ["Nothing scheduled."]
             case "mail":
                 rows = [f"{m['from']}: {m['subject']}" for m in s["items"]]
+            case "deliveries":
+                rows = s["lines"]
             case "replies":
                 rows = [f"{d['from']}: {d['subject']}" + (f" ({d['why']})" if d["why"] else "") for d in s["drafts"]]
             case "reminders":

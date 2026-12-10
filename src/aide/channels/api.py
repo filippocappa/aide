@@ -33,6 +33,7 @@ from ..studynow import ROUND, NothingToStudy, StudyNow
 from ..studyplans import StudyPlans
 from ..errands import ErrandRunner, ErrandStore
 from ..pricewatch import PriceWatches
+from ..mailfinds import MailFinds
 from ..releases import Releases
 from ..food import MACROS, MAX_RANGE as MAX_MEAL_DAYS, FoodStore, logging_day, totals
 from ..foods import MAX_NAME as MAX_FOOD_NAME, FoodDB, free_notes
@@ -136,6 +137,11 @@ class FoodsLogIn(BaseModel):
 class MealAgainIn(BaseModel):
     day: date | None = Field(None, alias="date")
     conversation_id: str | None = None
+
+
+class DeliveryPatch(BaseModel):
+    status: str | None = None  # "delivered": the user has it
+    hidden: bool | None = None  # off the list
 
 
 class MealPatch(BaseModel):
@@ -883,7 +889,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                examplan: ExamPlan | None = None, passwords: PasswordStore | None = None,
                esse3: Esse3Reader | None = None, decider: Decider | None = None,
                nudges: Nudges | None = None, studyplans: StudyPlans | None = None,
-               speech: Speech | None = None) -> FastAPI:
+               speech: Speech | None = None, finds: MailFinds | None = None) -> FastAPI:
     db: Database = agent.db
     rated_replies = FeedbackStore(db.conn)
     calls = calls or LiveCalls(agent, db.conn)  # no voice to connect: calls are off
@@ -4061,6 +4067,31 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if w is None:
             raise HTTPException(404, f"no price watch {watch_id}")
         return w
+
+    # -- tickets, bookings and parcels from the mail (#55) ----------------------------------
+
+    @app.get("/v1/deliveries", dependencies=[Depends(auth)])
+    async def list_deliveries():
+        if finds is None or not finds.enabled:
+            return {"deliveries": [], "enabled": False}
+        return {"deliveries": [finds.as_json(d) for d in finds.shown()], "enabled": True}
+
+    @app.patch("/v1/deliveries/{delivery_id}", dependencies=[Depends(auth)])
+    async def change_delivery(delivery_id: int, body: DeliveryPatch):
+        if finds is None:
+            raise HTTPException(404, "no mail on this server")
+        try:
+            return finds.as_json(finds.update(delivery_id, body.status, body.hidden))
+        except KeyError:
+            raise HTTPException(404, "no such delivery") from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/v1/mail/finds/run", dependencies=[Depends(auth)])
+    async def scan_mail_finds():
+        if finds is None or not finds.enabled:
+            raise HTTPException(404, "no mail on this server")
+        return {"found": await finds.scan()}
 
     @app.get("/v1/pricewatches", dependencies=[Depends(auth)])
     async def list_price_watches(status: str | None = None):

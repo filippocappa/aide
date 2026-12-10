@@ -560,6 +560,16 @@ final class APIClient {
         try await send("GET", "/v1/purchases", query: days.map { [URLQueryItem(name: "days", value: String($0))] } ?? [])
     }
 
+    // MARK: Parcels from the mail (docs/API.md, "Mail finds", #55)
+
+    func deliveries() async throws -> DeliveryList {
+        try await send("GET", "/v1/deliveries")
+    }
+
+    func updateDelivery(_ id: Int, _ patch: DeliveryPatch) async throws -> Delivery {
+        try await send("PATCH", "/v1/deliveries/\(id)", body: patch)
+    }
+
     // MARK: Price watches (docs/API.md, "Browser errands", Price watches)
 
     func priceWatches() async throws -> PriceWatchList {

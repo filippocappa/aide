@@ -860,6 +860,46 @@ greeting read it, after the fixed rules, which come first.
   the default. Say "Aide changed this" when it's `aide`.
 - `text` is markdown: a `#` heading, an italic line, `- ` bullets with **bold** leads.
 
+## Mail finds
+
+Tickets, bookings and parcels found in your mail (#55, since 2026-12-10). Every 20 minutes the server looks once at
+each message from the last 2 days (not sent, spam, social or forums). A filter on the sender, subject and preview
+picks what might be a ticket, a booking or a parcel, and only those go to the fast model.
+
+- **A ticket or booking with a set time** (train, bus, flight, a table, an appointment, a show) is proposed in Aide's
+  home chat: a message ("Found in your mail: Train Torino → Milano (FR 9512), Fri 12 Dec, 08:05 at Torino Porta
+  Nuova. Add it to the calendar?") with an `events` attachment of one `proposed` item, a plan like any other (see
+  Events and plans: `POST /v1/plans/{id}/add` is the tap). It isn't proposed when it's past or already in the
+  calendar (around the same time with a word of the title in common, or its booking code in an event). The same
+  booking at a new time proposes the new one ("…has changed: now …") and drops the old proposal; a cancellation
+  drops it, or says so in a line when it was already added. A push comes only when it's within 2 days.
+- **A parcel** goes in the deliveries list below, kept up to date by later mail about the same order or tracking
+  number. Only waiting at a pick-up point (`ready_for_pickup`) or a `problem` gets a line in the home chat, with a
+  `deliveries` attachment and no push. The morning and wake-up digests get a `deliveries` section with what's out
+  for delivery, waiting to be picked up, or expected by today.
+
+The model only fills in fields: nothing in a mail is ever run.
+
+| | Body | Returns |
+|---|---|---|
+| `GET /v1/deliveries` | | `{"deliveries": [Delivery], "enabled": true}`: on their way first, by expected day, then the delivered or cancelled ones from the last 3 days. One with no news for 30 days drops off. `enabled: false` without mail. |
+| `PATCH /v1/deliveries/{id}` | `{"status": "delivered"}` (got it) and/or `{"hidden": true}` (off the list) | the Delivery. `404` unknown, `422` an unknown status. |
+| `POST /v1/mail/finds/run` | | `{"found": {"event": 1, "parcel": 2, "none": 3, "skipped": 20}}`: a scan now (for testing). |
+
+A Delivery:
+```json
+{"id": 4, "title": "USB-C cable", "merchant": "Amazon", "status": "shipped", "expected": "2026-12-12",
+ "carrier": "BRT", "tracking": "0512345", "url": "https://…", "order_ref": "405-123", "note": null,
+ "purchase_id": null, "delivered_at": null, "updated_at": "2026-12-10T09:12:00+01:00"}
+```
+- `status`: `ordered`, `shipped`, `out_for_delivery`, `ready_for_pickup`, `delivered`, `cancelled`, `problem`.
+  A later mail never moves one back from `delivered` or `cancelled`.
+- `expected`: a local date or `null`. `note`: where and until when to pick it up (and its code), or what went
+  wrong; `null` otherwise. `url`: the tracking page (https only) or `null`. `purchase_id`: the errand's purchase
+  with the same order number (see Browser errands), when Aide bought it.
+- In chat: `{"type": "deliveries", "deliveries": [Delivery]}` under a reply (Aide's `deliveries` tool: "where's
+  my parcel?") or under the home chat's line about a pick-up or a problem.
+
 ## Digest
 
 A summary the server builds on a schedule: morning (`daily`), evening, weekly or monthly, plus the wake-up
@@ -891,6 +931,8 @@ made last, since 2026-10-26) →
     {"type": "weather", "title": "Weather", "weather": { /* see Weather below; one-day digests only */ }},
     {"type": "bedtime", "title": "Tonight", "bedtime": { /* a Plan, see Apple Health, Bedtime; evening only */ }},
     {"type": "replies", "title": "Replies to send", "drafts": [ /* Draft objects, see Mail drafts; evening only */ ]},
+    {"type": "deliveries", "title": "Parcels today", "deliveries": [ /* Delivery objects, see Mail finds; morning and wake only */ ],
+     "lines": ["USB-C cable (Amazon): out for delivery today"]},
     {"type": "objectives", "title": "Objectives for today", "period": "day", "start": "2026-10-19",
      "objectives": [ /* Objective objects, see Objectives */ ]},
     {"type": "text", "title": "Looking ahead", "text": "free-form markdown"}

@@ -38,6 +38,7 @@ struct TodayView: View {
     @State private var notesLoaded = false
     /// Courses with spaced repetition's deck for today (docs/API.md, "Practice exams").
     @State private var dueCourses: [StudyCourse] = []
+    @State private var deliveries: [Delivery] = [] // parcels the mail told of (#55)
     @State private var error: String?
     /// The period being planned now.
     @State private var planning: String?
@@ -151,6 +152,7 @@ struct TodayView: View {
             } else {
                 WaitingSection(approvals: approvals, agent: nil, reload: { await loadApprovals() }) { open($0) }
                 dueSection
+                DeliveriesSection(deliveries: $deliveries)
                 habitsSection.id(TodayFocus.habits)
                 notesSection.id(TodayFocus.notes)
             }
@@ -173,6 +175,7 @@ struct TodayView: View {
                 digestSection.id(TodayFocus.digest)
                 WaitingSection(approvals: approvals, agent: nil, reload: { await loadApprovals() }) { open($0) }
                 dueSection
+                DeliveriesSection(deliveries: $deliveries)
             }
             if showsGoals { objectivesSection }
             if showsDay { notesSection.id(TodayFocus.notes) }
@@ -242,6 +245,10 @@ struct TodayView: View {
         let due = course.notebook?.due ?? 0, new = course.notebook?.new ?? 0
         return [due > 0 ? "\(due) due to recall" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }
             .joined(separator: " · ")
+    }
+
+    private func loadDeliveries() async {
+        if let list = try? await env.api.deliveries() { deliveries = list.deliveries } // an older server: none
     }
 
     private func loadDue() async {
@@ -512,8 +519,10 @@ struct TodayView: View {
         async let notes: Void = showsDay ? loadNotes() : ()
         async let latest: Void = showsDay ? digest.loadLatest() : ()
         async let due: Void = loadDue()
+        async let parcels: Void = showsDay ? loadDeliveries() : ()
         await approvals
         await due
+        await parcels
         await habits
         await objectives
         await notes
