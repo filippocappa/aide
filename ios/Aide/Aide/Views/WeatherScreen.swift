@@ -197,34 +197,44 @@ struct WeatherScreen: View {
         }
     }
 
-    /// Frost growing in from the corners and edges: an icy rim, and crystals glinting on it.
+    /// Frost as on a cold window (2026-12-10: the crystal stars looked like snowflakes, not frost): an icy haze
+    /// creeping in from the edges, thickest in the corners and uneven along them, with a fine rime of glints in it.
     private func frost(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        let grow = min(1, t / 2.2)
-        let ice = Color(red: 0.86, green: 0.94, blue: 1)
-        let corners = [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height),
-                       CGPoint(x: size.width, y: size.height)]
-        for c in corners {
-            let r = size.width * (0.35 + 0.25 * grow)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
-                     with: .radialGradient(Gradient(colors: [ice.opacity(0.42 * grow), ice.opacity(0.12 * grow), ice.opacity(0)]),
-                                           center: c, startRadius: 0, endRadius: r))
+        let grow = min(1, t / 2.4)
+        let ice = Color(red: 0.84, green: 0.93, blue: 1)
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 18))
+            // corners
+            for c in [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height),
+                      CGPoint(x: size.width, y: size.height)] {
+                let r = size.width * (0.3 + 0.28 * grow)
+                layer.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
+                           with: .radialGradient(Gradient(colors: [ice.opacity(0.5 * grow), ice.opacity(0.16 * grow),
+                                                                   ice.opacity(0)]),
+                                                 center: c, startRadius: 0, endRadius: r))
+            }
+            // patches along the edges, each its own depth, so the rim is uneven like real frost
+            for i in 0..<16 {
+                let along = Self.r(i + 940), side = i % 4
+                let depth = size.width * (0.06 + 0.1 * Self.r(i + 950)) * grow
+                let p = side == 0 ? CGPoint(x: along * size.width, y: 0)
+                    : side == 1 ? CGPoint(x: along * size.width, y: size.height)
+                    : side == 2 ? CGPoint(x: 0, y: along * size.height) : CGPoint(x: size.width, y: along * size.height)
+                layer.fill(Path(ellipseIn: CGRect(x: p.x - depth * 1.6, y: p.y - depth, width: depth * 3.2, height: depth * 2)),
+                           with: .color(ice.opacity(0.22 * grow)))
+            }
         }
-        for i in 0..<70 {
-            // crystals hug the edges: one coordinate near 0 or the side's length
-            let along = Self.r(i + 900), off = pow(Self.r(i + 910), 2.2) * size.width * 0.22 * grow
+        // rime: tiny glints near the edges, twinkling
+        for i in 0..<120 {
+            let along = Self.r(i + 900), off = pow(Self.r(i + 910), 2.4) * size.width * 0.2 * grow
             let side = i % 4
             let p = side == 0 ? CGPoint(x: along * size.width, y: off)
                 : side == 1 ? CGPoint(x: along * size.width, y: size.height - off)
                 : side == 2 ? CGPoint(x: off, y: along * size.height) : CGPoint(x: size.width - off, y: along * size.height)
-            let len = 3 + Self.r(i + 920) * 6
-            let glint = 0.35 + 0.5 * (0.5 + 0.5 * sin(t * 2.5 + Double(i) * 1.3))
-            var star = Path()
-            for k in 0..<3 {
-                let a = Double(k) * .pi / 3 + Self.r(i + 930)
-                star.move(to: CGPoint(x: p.x - cos(a) * len, y: p.y - sin(a) * len))
-                star.addLine(to: CGPoint(x: p.x + cos(a) * len, y: p.y + sin(a) * len))
-            }
-            ctx.stroke(star, with: .color(.white.opacity(glint * grow)), lineWidth: 0.8)
+            let d = 0.8 + Self.r(i + 920) * 1.4
+            let glint = 0.2 + 0.6 * pow(0.5 + 0.5 * sin(t * (1.5 + Self.r(i + 930) * 2) + Double(i) * 1.3), 3)
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)),
+                     with: .color(.white.opacity(glint * grow)))
         }
     }
 
