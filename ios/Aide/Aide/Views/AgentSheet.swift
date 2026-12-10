@@ -259,62 +259,102 @@ private struct IdentityCard: View {
 }
 
 /// A card's surface: its colour lit from the top left and deepening to the bottom right through soft blobs of light,
-/// on some a fold of light (a wide curve, brighter inside), and a fine grain over it all.
+/// a fine grain over it all, and each card alive in its own way (2026-12-10: the same drift on both read as one
+/// animation): Personality's light swirls round like an aura and glows with a heartbeat under its heart; Memory's
+/// light drifts under a fold, and specks of light (memories) rise through it.
 private struct CardSkin: View {
+    enum Motion { case aura, rising }
+
     let light: Color
     let base: Color
     let deep: Color
     var glow: Color
-    var fold = false
+    var motion: Motion
 
     static let personality = CardSkin(light: hex(0xD9A6C8), base: hex(0x8C5C94), deep: hex(0x2E1838), glow: hex(0xFFD2EA),
-                                      fold: true)
-    static let instructions = CardSkin(light: hex(0x8FB2CF), base: hex(0x3D6283), deep: hex(0x152233), glow: hex(0xB9D6EC),
-                                       fold: true)
+                                      motion: .aura)
     static let memory = CardSkin(light: hex(0xA25AE0), base: hex(0x5A1FA6), deep: hex(0x1F0A3D), glow: hex(0xC98BFF),
-                                 fold: true)
+                                 motion: .rising)
 
     var body: some View {
-        // The light drifts, each blob on its own beat, and the fold sways: alive, as Muse's cards are. Moving with
-        // Reduce Motion on too (the user's phone has it, and wants these alive: 2026-12-10); it's a slow drift of colour.
+        // Moving with Reduce Motion on too (the user's phone has it, and wants these alive: 2026-12-10).
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate * 2.5
+            let t = context.date.timeIntervalSinceReferenceDate
             GeometryReader { g in
                 let w = g.size.width, h = g.size.height
                 ZStack {
-                    LinearGradient(colors: [light, base, deep],
-                                   startPoint: UnitPoint(x: 0.25 * sin(t / 7), y: 0.25 * cos(t / 9)),
-                                   endPoint: .bottomTrailing)
-                    Ellipse().fill(glow.opacity(0.55 + 0.2 * sin(t / 3.1)))
-                        .frame(width: w * 0.9, height: h * 0.8)
-                        .blur(radius: min(w, h) * 0.22)
-                        .offset(x: w * (-0.22 + 0.26 * sin(t / 4.3)), y: h * (-0.28 + 0.26 * cos(t / 5.7)))
-                    Ellipse().fill(base.opacity(0.9))
-                        .frame(width: w * 0.7, height: h * 0.7)
-                        .blur(radius: min(w, h) * 0.2)
-                        .offset(x: w * (0.1 + 0.3 * cos(t / 6.1)), y: h * (0.12 + 0.24 * sin(t / 4.9)))
-                    Ellipse().fill(deep)
-                        .frame(width: w * 0.9, height: h * 0.9)
-                        .blur(radius: min(w, h) * 0.25)
-                        .offset(x: w * (0.38 + 0.2 * sin(t / 7.3)), y: h * (0.5 + 0.16 * cos(t / 6.7)))
-                    if fold {
-                        // A big circle whose edge sweeps from the top across to the bottom right: lighter inside,
-                        // a bright rim fading along it.
-                        let r = max(w, h) * 1.25
-                        Circle()
-                            .fill(LinearGradient(colors: [glow.opacity(0.32), glow.opacity(0.06)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .clear],
-                                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
-                                        .blur(radius: 1.5))
-                            .frame(width: r * 2, height: r * 2)
-                            .position(x: w * (0.42 + 0.14 * sin(t / 5.3)) + r, y: h * (-0.35 + 0.16 * cos(t / 6.9)) + r * 0.15)
-                            .blur(radius: 2)
+                    LinearGradient(colors: [light, base, deep], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    switch motion {
+                    case .aura: aura(w, h, t)
+                    case .rising: rising(w, h, t)
                     }
                     Grain()
                 }
             }
         }
+    }
+
+    /// Colours turning round a point up on the left, as a slow swirl of light, and a glow that beats (lub-dub) round
+    /// the heart in the corner.
+    @ViewBuilder private func aura(_ w: CGFloat, _ h: CGFloat, _ t: Double) -> some View {
+        let side = max(w, h) * 1.7
+        AngularGradient(colors: [glow, base, light, deep, glow.opacity(0.8), base, glow], center: .center)
+            .frame(width: side, height: side)
+            .rotationEffect(.degrees(t * 32))
+            .blur(radius: min(w, h) * 0.22)
+            .opacity(0.75)
+            .position(x: w * (0.3 + 0.08 * sin(t * 0.7)), y: h * (0.3 + 0.08 * cos(t * 0.9)))
+        let p = t.truncatingRemainder(dividingBy: 1.3)
+        let beat = p < 0.14 ? sin(p / 0.14 * .pi) : p > 0.24 && p < 0.38 ? sin((p - 0.24) / 0.14 * .pi) * 0.6 : 0
+        Circle()
+            .fill(RadialGradient(colors: [glow.opacity(0.75), glow.opacity(0)], center: .center, startRadius: 0,
+                                 endRadius: min(w, h) * 0.32))
+            .frame(width: min(w, h) * 0.64, height: min(w, h) * 0.64)
+            .scaleEffect(0.85 + 0.4 * beat)
+            .opacity(0.55 + 0.45 * beat)
+            .position(x: w - 30, y: h - 28)
+    }
+
+    /// Soft light drifting, a fold of light swaying across, and specks rising from the foot and fading at the top.
+    @ViewBuilder private func rising(_ w: CGFloat, _ h: CGFloat, _ t: Double) -> some View {
+        let s = t * 1.6
+        Ellipse().fill(glow.opacity(0.5 + 0.15 * sin(s / 3.1)))
+            .frame(width: w * 0.9, height: h * 0.8)
+            .blur(radius: min(w, h) * 0.22)
+            .offset(x: w * (-0.22 + 0.22 * sin(s / 4.3)), y: h * (-0.28 + 0.2 * cos(s / 5.7)))
+        Ellipse().fill(deep)
+            .frame(width: w * 0.9, height: h * 0.9)
+            .blur(radius: min(w, h) * 0.25)
+            .offset(x: w * (0.38 + 0.12 * sin(s / 7.3)), y: h * (0.5 + 0.1 * cos(s / 6.7)))
+        let r = max(w, h) * 1.25
+        Circle()
+            .fill(LinearGradient(colors: [glow.opacity(0.3), glow.opacity(0.05)], startPoint: .topLeading,
+                                 endPoint: .bottomTrailing))
+            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top,
+                                                          endPoint: .bottom), lineWidth: 1.5).blur(radius: 1.5))
+            .frame(width: r * 2, height: r * 2)
+            .position(x: w * (0.42 + 0.12 * sin(s / 5.3)) + r, y: h * (-0.35 + 0.14 * cos(s / 6.9)) + r * 0.15)
+            .blur(radius: 2)
+        Canvas { ctx, size in
+            for i in 0..<18 {
+                let speed = 0.12 + Self.r(i) * 0.14                 // of the height a second
+                let life = (t * speed + Self.r(i + 20)).truncatingRemainder(dividingBy: 1)
+                let y = size.height * (1.05 - 1.15 * life)
+                let x = size.width * (0.08 + 0.84 * Self.r(i + 40)) + sin(t * (0.8 + Self.r(i + 60)) + Double(i)) * 7
+                let d = 2 + Self.r(i + 80) * 3.5
+                let a = sin(life * .pi) * (0.5 + 0.4 * Self.r(i + 100))
+                ctx.fill(Path(ellipseIn: CGRect(x: x - d * 1.6, y: y - d * 1.6, width: d * 3.2, height: d * 3.2)),
+                         with: .color(glow.opacity(a * 0.25)))
+                ctx.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)),
+                         with: .color(.white.opacity(a)))
+            }
+        }
+    }
+
+    /// The same "random" number for a seed each time, 0..<1.
+    private static func r(_ seed: Int) -> Double {
+        let x = sin(Double(seed) * 12.9898 + 78.233) * 43758.5453
+        return x - x.rounded(.down)
     }
 
     private static func hex(_ v: UInt32) -> Color { Color(uiColor: UIColor(hex: v)) }

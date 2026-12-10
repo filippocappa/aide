@@ -156,8 +156,16 @@ struct ChatView: View {
             }
             // A weather reply just in: the weather over the whole screen for a few seconds (2026-12-10).
             if let show = chat.weatherShow {
-                WeatherScreen(kind: WeatherScreen.kind(for: show.weather), frost: WeatherScreen.frosty(show.weather),
-                              start: show.at)
+                WeatherScreen(kind: show.kind, frost: show.frost, start: show.at)
+                    .overlay(alignment: .center) {
+                        if let name = show.name {
+                            Text(name)
+                                .font(.headline)
+                                .padding(.horizontal, 16).padding(.vertical, 8)
+                                .glass(in: Capsule())
+                                .transition(.opacity)
+                        }
+                    }
                     .id(show.at)
                     .task(id: show.at) {
                         try? await Task.sleep(for: .seconds(WeatherScreen.length))
@@ -1181,6 +1189,7 @@ private struct TimeStamp: View {
 }
 
 private struct MessageRow: View {
+    @EnvironmentObject private var chat: ChatViewModel
     let message: ChatViewModel.Message
     var foldedErrands: Set<Int> = []
     /// 👍/👎 (a rating, or nil to take it back, and a note): the turn is kept for the developer to look at.
@@ -1265,6 +1274,13 @@ private struct MessageRow: View {
 
     /// Long-press (right-click on the Mac): Copy, Share and the rating, as Muse and Messages keep them off the page.
     @ViewBuilder private var menu: some View {
+        if let weather = message.attachments.lazy.compactMap({ a -> DigestWeather? in
+            if case .weather(let days) = a { return days.first } else { return nil }
+        }).first {
+            Button { chat.weatherShow = .init(weather) } label: { Label("Play the weather", systemImage: "play.fill") }
+            Button { chat.playEverySky() } label: { Label("Play every sky", systemImage: "cloud.sun.rain") }
+            Divider()
+        }
         Button {
             UIPasteboard.general.string = message.text
             copied = true

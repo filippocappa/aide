@@ -147,9 +147,37 @@ final class ChatViewModel: ObservableObject {
     /// The reply on its way will be said in a card (a weather step ran): its words wait for the card, with the step
     /// still showing, instead of a bubble that the card then replaces (2026-12-10).
     @Published private(set) var liveHolds = false
-    /// A weather reply just came in, to play over the whole screen for a few seconds (`WeatherScreen`): its weather
-    /// and when it came. Set only for a reply that arrives while the chat is open, never from the history.
-    @Published var weatherShow: (weather: DigestWeather, at: Date)?
+    /// The weather playing over the whole screen for a few seconds (`WeatherScreen`): a weather reply just in (never
+    /// one from the history), one played again from its card's menu, or each sky in turn (`playEverySky`), named.
+    @Published var weatherShow: WeatherShow?
+
+    struct WeatherShow {
+        let kind: WeatherScreen.Kind
+        var frost = false
+        var name: String?
+        let at = Date()
+
+        init(kind: WeatherScreen.Kind, frost: Bool = false, name: String? = nil) {
+            self.kind = kind; self.frost = frost; self.name = name
+        }
+
+        init(_ weather: DigestWeather) {
+            self.init(kind: WeatherScreen.kind(for: weather), frost: WeatherScreen.frosty(weather))
+        }
+    }
+
+    /// Every sky the screen can play, one after the other, each named (from a weather card's menu: 2026-12-10).
+    func playEverySky() {
+        let skies: [(WeatherScreen.Kind, Bool, String)] = [(.rain, false, "Rain"), (.storm, false, "Storm"),
+            (.snow, false, "Snow"), (.sun, false, "Sun"), (.clouds, false, "Clouds"), (.fog, false, "Fog"),
+            (.clouds, true, "Frost"), (.night, false, "Clear night")]
+        Task {
+            for (kind, frost, name) in skies {
+                weatherShow = WeatherShow(kind: kind, frost: frost, name: name)
+                try? await Task.sleep(for: .seconds(WeatherScreen.length - 0.8))
+            }
+        }
+    }
     /// What the agent is doing for the reply on its way ("Searching the web for …"), while a tool runs.
     @Published private(set) var liveStep: String? {
         didSet { if liveStep == nil { liveStepKind = nil; livePage = nil } }
@@ -950,7 +978,7 @@ final class ChatViewModel: ObservableObject {
                                         consulted: reply.consulted, team: reply.team.isEmpty ? liveTeam : reply.team,
                                         routed: reply.routed, serverID: reply.messageId))
                 for case .weather(let days) in reply.attachments {
-                    if let first = days.first { weatherShow = (first, Date()) }
+                    if let first = days.first { weatherShow = WeatherShow(first) }
                 }
                 pending = reply.pending
                 if let id = reply.conversationId { conversationID = id }
