@@ -157,7 +157,7 @@ WORKING = {
     # The canopy's scalloped edge is in its outline, not cut: a cut takes every part, and it broke the stick.
     "umbrella": ("Rain", [("poly", _arc(194, 62, 40, 180, 360, 20)
                            + [p for cx in (220, 194, 168) for p in _arc(cx, 69, 13.5, 344.5, 195.5, 8)], 2),
-                          ("line", [(194, 40), (194, 150), (197, 158), (204, 161), (210, 155)], 5.5)],
+                          ("line", [(194, 40), (194, 120), (191, 128), (184, 131), (178, 125)], 5.5)],
                  [], (-2, -3, 10)),
     # Trams (GTT), places and directions, errands in the browser (2026-12-10).
     "tram": ("Trams", [("rrect", 172, 128, 48, 50, 11), ("rrect", 178, 136, 36, 17, 5),
