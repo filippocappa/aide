@@ -63,8 +63,29 @@ struct SkyCard: View {
                 }
                 Text(subtitle).font(.footnote).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                     .minimumScaleFactor(0.85)
+                if let wet = wetLine {
+                    Label(wet, systemImage: weather.rain?.snow == true ? "snowflake" : "drop.fill")
+                        .font(.footnote.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Self.rain)
+                        .labelStyle(SkyLabel())
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                        .padding(.top, 2)
+                }
             }
         }
+    }
+
+    /// With rain (or snow) coming, its chance and when (2026-12-10: the temperature alone said nothing about it):
+    /// "70% rain · 14:00–17:00", else the wettest hour's chance, "40% rain at 18:00".
+    private var wetLine: String? {
+        if let r = weather.rain {
+            let what = r.snow == true ? "snow" : "rain"
+            let from = Self.clock(r.from), to = Self.clock(r.to)
+            return "\(r.chance)% \(what)" + (from.isEmpty ? "" : " · \(from)–\(to)")
+        }
+        guard let wettest = weather.hours?.max(by: { $0.rainChance < $1.rainChance }), wettest.rainChance >= 30
+        else { return nil }
+        return "\(wettest.rainChance)% rain at \(Self.clock(wettest.at))"
     }
 
     /// "Here · Now · H 10°  L 0° · feels −3°"
@@ -87,7 +108,7 @@ struct SkyCard: View {
     }
 
     private func hourStrip(_ hours: [DigestWeather.Hour]) -> some View {
-        let wet = hours.contains { $0.rainChance >= 30 }
+        let wet = hours.contains { $0.rainChance >= 20 }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
                 ForEach(hours) { hour in
@@ -97,7 +118,7 @@ struct SkyCard: View {
                             .font(.callout).frame(height: 20)
                         Text("\(hour.temp)°").font(.footnote.weight(.medium)).monospacedDigit()
                         if wet {
-                            Text(hour.rainChance >= 30 ? "\(hour.rainChance)%" : " ")
+                            Text(hour.rainChance >= 20 ? "\(hour.rainChance)%" : " ")
                                 .font(.caption2.weight(.bold)).foregroundStyle(Self.rain)
                         }
                     }
@@ -154,6 +175,11 @@ struct SkyCard: View {
     }
 
     /// "Now" for the hour we're in (at night today's hours start at 07:00), else "14".
+    /// "14:00".
+    private static func clock(_ at: String) -> String {
+        Wire.parse(at)?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) ?? ""
+    }
+
     private static func hourLabel(_ at: String) -> String {
         guard let date = Wire.parse(at) else { return "" }
         let now = Date()
@@ -230,10 +256,10 @@ private struct SkyLabel: LabelStyle {
 
 /// The sky behind a weather card, alive (2026-12-10: the flat gradient was plain): stars that twinkle and a moon's
 /// glow at night, the sun's glow on a clear day, soft clouds drifting across, rain falling in streaks, snow
-/// drifting down, a flash now and then in a storm. Still with Reduce Motion.
+/// drifting down, a flash now and then in a storm. Moving with Reduce Motion on too (the user's phone has it
+/// and wants the weather alive, 2026-12-10).
 struct SkyBackdrop: View {
     let symbol: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var night: Bool { symbol.contains("moon") }
     private var clouds: Int {
@@ -248,8 +274,8 @@ struct SkyBackdrop: View {
     var body: some View {
         ZStack {
             SkyCard.sky(symbol)
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-                let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in
                     if night { stars(&ctx, size, t) }
                     glow(&ctx, size, t)

@@ -153,19 +153,12 @@ struct AgentSheet: View {
                                  date: persona?.updatedAt, icon: "heart.fill", skin: .personality)
                 }
                 .buttonStyle(.plain)
-                HStack(spacing: 12) {
-                    NavigationLink {
-                        InstructionsPage(agent: agent).macPageBack()
-                    } label: {
-                        IdentityCard(title: "Instructions", line: "How it's told to work",
-                                     icon: "text.alignleft", skin: .instructions)
-                    }
-                    NavigationLink {
-                        MemoryView().macPageBack()
-                    } label: {
-                        IdentityCard(title: "Memory", line: memoryLine, date: memories?.compactMap(\.createdAt).max(),
-                                     icon: "bubble.left.fill", skin: .memory)
-                    }
+                // Instructions aren't shown (2026-12-10: too long to be worth reading); Memory takes the row.
+                NavigationLink {
+                    MemoryView().macPageBack()
+                } label: {
+                    IdentityCard(title: "Memory", line: memoryLine, date: memories?.compactMap(\.createdAt).max(),
+                                 icon: "bubble.left.fill", skin: .memory)
                 }
                 .buttonStyle(.plain)
             }
@@ -287,30 +280,29 @@ private struct CardSkin: View {
     static let memory = CardSkin(light: hex(0xA25AE0), base: hex(0x5A1FA6), deep: hex(0x1F0A3D), glow: hex(0xC98BFF),
                                  fold: true)
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        // The light drifts, slowly, each blob on its own beat, and the fold sways: alive, as Muse's cards are.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+        // The light drifts, each blob on its own beat, and the fold sways: alive, as Muse's cards are. Moving with
+        // Reduce Motion on too (the user's phone has it, and wants these alive: 2026-12-10); it's a slow drift of colour.
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate * 2.5
             GeometryReader { g in
                 let w = g.size.width, h = g.size.height
                 ZStack {
                     LinearGradient(colors: [light, base, deep],
-                                   startPoint: UnitPoint(x: 0.1 * sin(t / 7), y: 0.1 * cos(t / 9)),
+                                   startPoint: UnitPoint(x: 0.25 * sin(t / 7), y: 0.25 * cos(t / 9)),
                                    endPoint: .bottomTrailing)
-                    Ellipse().fill(glow.opacity(0.55 + 0.1 * sin(t / 3.1)))
+                    Ellipse().fill(glow.opacity(0.55 + 0.2 * sin(t / 3.1)))
                         .frame(width: w * 0.9, height: h * 0.8)
                         .blur(radius: min(w, h) * 0.22)
-                        .offset(x: w * (-0.28 + 0.14 * sin(t / 4.3)), y: h * (-0.32 + 0.16 * cos(t / 5.7)))
+                        .offset(x: w * (-0.22 + 0.26 * sin(t / 4.3)), y: h * (-0.28 + 0.26 * cos(t / 5.7)))
                     Ellipse().fill(base.opacity(0.9))
                         .frame(width: w * 0.7, height: h * 0.7)
                         .blur(radius: min(w, h) * 0.2)
-                        .offset(x: w * (0.1 + 0.18 * cos(t / 6.1)), y: h * (0.12 + 0.14 * sin(t / 4.9)))
+                        .offset(x: w * (0.1 + 0.3 * cos(t / 6.1)), y: h * (0.12 + 0.24 * sin(t / 4.9)))
                     Ellipse().fill(deep)
                         .frame(width: w * 0.9, height: h * 0.9)
                         .blur(radius: min(w, h) * 0.25)
-                        .offset(x: w * (0.38 + 0.1 * sin(t / 7.3)), y: h * (0.5 + 0.08 * cos(t / 6.7)))
+                        .offset(x: w * (0.38 + 0.2 * sin(t / 7.3)), y: h * (0.5 + 0.16 * cos(t / 6.7)))
                     if fold {
                         // A big circle whose edge sweeps from the top across to the bottom right: lighter inside,
                         // a bright rim fading along it.
@@ -322,7 +314,7 @@ private struct CardSkin: View {
                                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
                                         .blur(radius: 1.5))
                             .frame(width: r * 2, height: r * 2)
-                            .position(x: w * (0.42 + 0.07 * sin(t / 5.3)) + r, y: h * (-0.35 + 0.08 * cos(t / 6.9)) + r * 0.15)
+                            .position(x: w * (0.42 + 0.14 * sin(t / 5.3)) + r, y: h * (-0.35 + 0.16 * cos(t / 6.9)) + r * 0.15)
                             .blur(radius: 2)
                     }
                     Grain()

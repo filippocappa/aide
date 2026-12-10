@@ -267,6 +267,22 @@ def svg(eyes: str, fill: str = "#000", tile: str | None = None, scale: float = 1
     )
 
 
+def lit(eyes: str, shine: bool, scale: float = 1.2) -> str:
+    """The light on Pebble for the app icon's layers, inside the body (eyes left as holes): the glossy spot where
+    the light hits, up and to the left, or the shade over the lower half."""
+    t = f"translate(128 128) scale({scale}) translate(-128 -128)"
+    if shine:
+        paint = ('<radialGradient id="g" cx="0.36" cy="0.3" r="0.42"><stop offset="0" stop-color="#fff" '
+                 'stop-opacity="0.55"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.16"/>'
+                 '<stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>')
+    else:
+        paint = ('<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="#000" '
+                 'stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.32"/></linearGradient>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Aide, {"shine" if shine else "shade"}'
+            f'</title><defs>{paint}</defs><path fill="url(#g)" fill-rule="evenodd" transform="{t}" '
+            f'd="{BODY}{eyes}"/></svg>\n')
+
+
 # Small-size cut: bigger body, heavier eyes, for 16-32 px (the Mac menu bar).
 def small_svg(fill: str = "#000") -> str:
     eyes = arc_eye(128 - 30, 126, r=17, t=16) + arc_eye(128 + 30, 126, r=17, t=16)
@@ -288,11 +304,13 @@ def write_svgs() -> None:
     for face in WORKING:
         (OUT / "working" / f"{face}.svg").write_text(working_svg(face))
     write_swift()
-    # The app icon's one layer: Pebble alone on Icon Composer's 1024 canvas, no tile.
+    # The app icon's layers on Icon Composer's 1024 canvas, no tile: Pebble, and over it the light as the app draws
+    # it (Figure.swift's `shaded`, 2026-12-10): a glossy spot up and left, the lower half in shade.
     APP_ICON.mkdir(parents=True, exist_ok=True)
-    (APP_ICON / "pebble.svg").write_text(
-        svg(EXPRESSIONS["calm"], fill=SLATE, scale=1.2).replace("<svg ", '<svg width="1024" height="1024" ', 1)
-    )
+    size = '<svg width="1024" height="1024" '
+    (APP_ICON / "pebble.svg").write_text(svg(EXPRESSIONS["calm"], fill=SLATE, scale=1.2).replace("<svg ", size, 1))
+    (APP_ICON / "shine.svg").write_text(lit(EXPRESSIONS["calm"], shine=True).replace("<svg ", size, 1))
+    (APP_ICON / "shade.svg").write_text(lit(EXPRESSIONS["calm"], shine=False).replace("<svg ", size, 1))
 
 
 # -- idle animation: slow breathing, a blink every few seconds ------------------

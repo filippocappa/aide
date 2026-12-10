@@ -143,6 +143,15 @@ struct ChatView: View {
                     .padding(.top, Self.headerHeight - 2)
                     .transition(.opacity)
             }
+            // A weather reply just in: the weather over the whole screen for a few seconds (2026-12-10).
+            if let show = chat.weatherShow, let kind = WeatherScreen.kind(for: show.weather) {
+                WeatherScreen(kind: kind, start: show.at)
+                    .id(show.at)
+                    .task(id: show.at) {
+                        try? await Task.sleep(for: .seconds(WeatherScreen.length))
+                        if chat.weatherShow?.at == show.at { chat.weatherShow = nil }
+                    }
+            }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.78), value: voice.isActive)
         .animation(.easeInOut(duration: 0.3), value: chat.writing)

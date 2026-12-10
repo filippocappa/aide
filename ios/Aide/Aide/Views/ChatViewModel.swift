@@ -147,6 +147,9 @@ final class ChatViewModel: ObservableObject {
     /// The reply on its way will be said in a card (a weather step ran): its words wait for the card, with the step
     /// still showing, instead of a bubble that the card then replaces (2026-12-10).
     @Published private(set) var liveHolds = false
+    /// A weather reply just came in, to play over the whole screen for a few seconds (`WeatherScreen`): its weather
+    /// and when it came. Set only for a reply that arrives while the chat is open, never from the history.
+    @Published var weatherShow: (weather: DigestWeather, at: Date)?
     /// What the agent is doing for the reply on its way ("Searching the web for …"), while a tool runs.
     @Published private(set) var liveStep: String? {
         didSet { if liveStep == nil { liveStepKind = nil; livePage = nil } }
@@ -946,6 +949,9 @@ final class ChatViewModel: ObservableObject {
                 messages.append(Message(role: .assistant, text: reply.reply, attachments: reply.attachments,
                                         consulted: reply.consulted, team: reply.team.isEmpty ? liveTeam : reply.team,
                                         routed: reply.routed, serverID: reply.messageId))
+                for case .weather(let days) in reply.attachments {
+                    if let first = days.first { weatherShow = (first, Date()) }
+                }
                 pending = reply.pending
                 if let id = reply.conversationId { conversationID = id }
                 liveTeam = []

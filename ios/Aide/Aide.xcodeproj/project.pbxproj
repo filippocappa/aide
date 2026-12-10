@@ -257,6 +257,7 @@
 		9B7C05BF6AA1755870A8620F /* Skeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0707EC0845E48ECBB81D60A4 /* Skeleton.swift */; };
 		9B8791810EE9DED24ECBA53A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
 		9E964C66BAD175385D222CD3 /* ScreenTimeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA213D456FF8A690E35B36F /* ScreenTimeService.swift */; };
+		9EE795D9A365039C70D56FB9 /* WeatherScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B747D8A05CE74395329B64 /* WeatherScreen.swift */; };
 		9FB906D2A531CC060C95C877 /* BodyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD7E67230FC828BB66C66EC /* BodyViews.swift */; };
 		A00101D99CBC86B4D25306A5 /* LockClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5487E7ED947288363682E7BA /* LockClock.swift */; };
 		A5645AF337ABD97A90CC9EEA /* LockClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5487E7ED947288363682E7BA /* LockClock.swift */; };
@@ -327,6 +328,7 @@
 		D21FB0A5DC4C7B3FD956D49A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D443D985D7B7DABE315411B /* HomeView.swift */; };
 		D259E5ED445AAD916338AD4E /* ChatCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6177946B4C6A961F8213E6AA /* ChatCache.swift */; };
 		D340A738067BC1E71E6D4EF1 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C02A40AE154F5373B2E531 /* RoutinesView.swift */; };
+		D36824F94B85FA7D071580A5 /* WeatherScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B747D8A05CE74395329B64 /* WeatherScreen.swift */; };
 		D458DCBBCCFFCED61C593420 /* Skeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0707EC0845E48ECBB81D60A4 /* Skeleton.swift */; };
 		D6594EE3034A34E66ED368DE /* SiteRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3BEC42530F936EC515F8885 /* SiteRule.swift */; };
 		D78633C25E2C6DF83E260EF3 /* ReleaseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1BD6CD4D4C474584D9A8A2 /* ReleaseViews.swift */; };
@@ -686,6 +688,7 @@
 		D12F846838B8D62626D2C798 /* MacCourseFolders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCourseFolders.swift; sourceTree = "<group>"; };
 		D149E6CB59AD5A3AF545B2DC /* PlacesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesView.swift; sourceTree = "<group>"; };
 		D22CC0EC44582B201436684C /* MacGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacGlance.swift; sourceTree = "<group>"; };
+		D3B747D8A05CE74395329B64 /* WeatherScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherScreen.swift; sourceTree = "<group>"; };
 		D4080DE38A42D802DEB88FDB /* MacExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacExtension.swift; sourceTree = "<group>"; };
 		D4D8A0B8F7DCA64CD5227B8C /* Extension */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Extension; sourceTree = SOURCE_ROOT; };
 		D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightViews.swift; sourceTree = "<group>"; };
@@ -827,6 +830,7 @@
 				AE34FAE9A713F5C8D1AE1DA5 /* TransitAlertsView.swift */,
 				CC57D10E5C0CD2E06529692F /* VideoViews.swift */,
 				7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */,
+				D3B747D8A05CE74395329B64 /* WeatherScreen.swift */,
 				EE705887165B8FBB658B0D7C /* WeekGrid.swift */,
 				D7DDCAD5B02A385C9E492CEB /* WeightViews.swift */,
 				F400DF56B5477C01E10C062A /* YouView.swift */,
@@ -1832,6 +1836,7 @@
 				CB0EE634A585D77AA9BC3B87 /* VoiceLog.swift in Sources */,
 				0FCF8B6FDC9B0F339B8500A4 /* VoicePanel.swift in Sources */,
 				FC83AC03A4ABF7789B5E28D6 /* VoiceRound.swift in Sources */,
+				D36824F94B85FA7D071580A5 /* WeatherScreen.swift in Sources */,
 				CE7DEBF09F4453EB661AFC75 /* WeekGrid.swift in Sources */,
 				3D533DFC5B0CE8E94D3D2FD2 /* WeightViews.swift in Sources */,
 				F2D4B4034DF4F2BC4239DD3B /* YouView.swift in Sources */,
@@ -1976,6 +1981,7 @@
 				E0244E5AF24BFFC84C55D2A4 /* VoicePanel.swift in Sources */,
 				C17EE2E7835D816567186F11 /* VoiceRound.swift in Sources */,
 				313DDC3B1BB41035C1030689 /* WakeUpIntent.swift in Sources */,
+				9EE795D9A365039C70D56FB9 /* WeatherScreen.swift in Sources */,
 				60AD1A28C3F65060E6416BBE /* WeekGrid.swift in Sources */,
 				058C1D6DDCF73028E25DB202 /* WeightViews.swift in Sources */,
 				791D0AEF6D11FEA15133C721 /* YouView.swift in Sources */,
