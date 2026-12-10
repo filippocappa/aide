@@ -80,8 +80,8 @@ struct LivePebble: View {
     }
 
     /// How Pebble works (2026-12-10: one Pebble for everything, so it shows what it's at, holding it: the props are
-    /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a magnifier, the eyes sweeping and
-    /// the lens going with them. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
+    /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a laptop, the eyes across its screen
+    /// as it types. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
     /// scribbling, eyes down and narrowed, a small nod. The calendar and mail: the page or envelope, the eyes going
     /// over it. The forecast once it's in: the sun turning, a cloud drifting, an umbrella swaying. Health: a heart beating. Doing (clicking through a page, an errand, a confirmed action): a cursor
     /// that clicks every 1.1 s, Pebble pressing with it. `look` adds to the face's own look, `open` narrows the eyes,
@@ -101,9 +101,10 @@ struct LivePebble: View {
         case "thinking":
             return Work(shift: CGSize(width: 0, height: sin(t * 2) * 2.5))
         case "searching":
+            // over the laptop: the eyes across its screen and back, a small nod as it types
             let s = sin(t * 1.7)
-            return Work(look: CGSize(width: s * 7, height: cos(t * 0.85) * 2), turn: s * 3,
-                        shift: CGSize(width: s * 5, height: cos(t * 1.7) * 3))
+            let typing = max(0, sin(t * 7)) * 0.25
+            return Work(look: CGSize(width: s * 7, height: 1 + cos(t * 0.85)), turn: s * 1.5, press: typing)
         case "reading":
             let p = t.truncatingRemainder(dividingBy: 1.6) / 1.6
             let line = Double(Int(t / 1.6) % 3)

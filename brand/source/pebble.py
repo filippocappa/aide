@@ -107,6 +107,23 @@ def _arc(cx, cy, r, a0, a1, n=14):
              round(cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)), 1)) for i in range(n + 1)]
 
 
+def _heart(c, k):
+    """A heart from its curve, k grid units per step of it, around c."""
+    pts = []
+    for i in range(36):
+        t = 2 * math.pi * i / 36
+        x = 16 * math.sin(t) ** 3
+        y = -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))
+        pts.append((round(c[0] + x * k, 1), round(c[1] + y * k, 1)))
+    return pts
+
+
+def _flake(c, r):
+    """A snowflake: three strokes through c."""
+    at = lambda a, d: (round(c[0] + d * math.cos(math.radians(a)), 1), round(c[1] + d * math.sin(math.radians(a)), 1))
+    return [("line", [at(a, r), at(a + 180, r)], 3.2) for a in (90, 30, 150)]
+
+
 _CLOUD = [("rrect", 166, 140, 58, 24, 12), ("circle", 184, 142, 12), ("circle", 203, 136, 15)]
 
 # face: (what it means, parts, cuts, eyes (dx, dy, r) from their place). Held up on the right, clear of the eyes and
@@ -114,8 +131,9 @@ _CLOUD = [("rrect", 166, 140, 58, 24, 12), ("circle", 184, 142, 12), ("circle", 
 WORKING = {
     "thinking": ("Before the first step", [("circle", 212, 52, 20), ("circle", 190, 84, 7)],
                  [("circle", 202, 52, 3.6), ("circle", 212, 52, 3.6), ("circle", 222, 52, 3.6)], (8, -10, 9)),
-    "searching": ("The web, trams, maps", [("ring", 194, 150, 18, 9), ("line", [(207, 163), (226, 182)], 12)],
-                  [], (-2, 2, 10)),
+    # Behind a laptop, looking things up on it (2026-12-10: was a magnifier).
+    "searching": ("The web, trams, maps", [("rrect", 76, 138, 104, 54, 9), ("rrect", 62, 188, 132, 10, 5)],
+                  [], (0, -2, 9.5)),
     "reading": ("A page, a file", [("poly", [(90, 146), (126, 154), (126, 188), (90, 180)], 4),
                                    ("poly", [(130, 154), (166, 146), (166, 180), (130, 188)], 4)],
                 [("line", [(98, 159), (118, 164)], 4), ("line", [(98, 170), (118, 175)], 4),
@@ -126,20 +144,19 @@ WORKING = {
                  [("line", [(164, 154), (230, 154)], 4), ("circle", 186, 167, 3.6), ("circle", 197, 167, 3.6),
                   ("circle", 208, 167, 3.6), ("circle", 186, 177, 3.6), ("circle", 197, 177, 3.6)], (0, 4, 9.5)),
     "mail": ("Mail", [("rrect", 168, 140, 58, 42, 8)], [("line", [(175, 147), (197, 164), (219, 147)], 5)], (2, 5, 9.5)),
-    "health": ("Sleep, training, food", [("circle", 186, 152, 13), ("circle", 210, 152, 13),
-                                         ("poly", [(173.5, 157), (222.5, 157), (198, 182)], 3)], [], (2, 4, 10)),
+    "health": ("Sleep, training, food", [("poly", _heart((198, 162), 1.6), 2)], [], (2, 4, 10)),
     "doing": ("Clicking through a page, an errand", [("poly", _cursor((188, 136)), 3)], [], (2, 4, 10)),
     # The forecast, held for a moment once it's in (while Aide checks, it searches): 2026-12-10.
     "sun": ("Sunny", [("circle", 200, 134, 13)] + _rays((200, 134), 18, 25, range(0, 360, 45)), [], (4, -3, 10)),
-    "moon": ("A clear night", [("circle", 202, 132, 16)], [("circle", 211, 125, 13.5)], (4, -3, 10)),
+    "moon": ("A clear night", [("circle", 198, 136, 22)], [("circle", 211, 126, 18.5)], (4, -3, 10)),
     "cloud": ("Cloudy, fog", _CLOUD, [], (4, -3, 10)),
     "raincloud": ("Storms", _CLOUD + [("line", [(178, 174), (174, 184)], 5), ("line", [(196, 174), (192, 184)], 5),
                                       ("line", [(214, 174), (210, 184)], 5)], [], (4, -3, 10)),
-    "snowcloud": ("Snow", _CLOUD + [("circle", 178, 180, 3.6), ("circle", 196, 184, 3.6), ("circle", 214, 180, 3.6)],
-                  [], (4, -3, 10)),
-    "umbrella": ("Rain", [("poly", _arc(196, 130, 27, 180, 360), 3),
-                          ("line", [(196, 128), (196, 170), (199, 177), (205, 179), (210, 175)], 5)],
-                 [("circle", 178, 136, 8.6), ("circle", 196, 136, 8.6), ("circle", 214, 136, 8.6)], (4, -3, 10)),
+    "snowcloud": ("Snow", _CLOUD + _flake((182, 177), 8) + _flake((207, 180), 8), [], (4, -3, 10)),
+    # Held up over Pebble's side, the handle in front of it (2026-12-10: it floated off to the side).
+    "umbrella": ("Rain", [("poly", _arc(194, 148, 26, 180, 360), 3),
+                          ("line", [(194, 146), (194, 184), (197, 191), (203, 193), (208, 189)], 5)],
+                 [("circle", 177, 154, 8.3), ("circle", 194, 154, 8.3), ("circle", 211, 154, 8.3)], (0, 0, 10)),
 }
 
 # What each prop's parts are painted in the app (2026-12-10: the props cut out of Pebble in its own colour had a
@@ -147,18 +164,18 @@ WORKING = {
 # order; the brand kit's marks stay one colour.
 PAINT = {
     "thinking": ["#F7F5F0", "#F7F5F0"],
-    "searching": ["#3A4047", "#8B5E3C"],
+    "searching": ["#C5CAD0", "#9EA4AB"],
     "reading": ["#5B7FB8", "#5B7FB8"],
     "writing": ["#E9C9A0", "#F2C230"],
     "calendar": ["#E46A5E", "#4A4F55", "#4A4F55"],
     "mail": ["#D5E3F3"],
-    "health": ["#E8505B"] * 3,
+    "health": ["#E8505B"],
     "doing": ["#2E3238"],
     "sun": ["#FFC53F"] * 9,
     "moon": ["#F3E3A0"],
     "cloud": ["#C3C9D0"] * 3,
     "raincloud": ["#A9B2BC"] * 3 + ["#5FA3F0"] * 3,
-    "snowcloud": ["#C9CFD6"] * 3 + ["#FFFFFF"] * 3,
+    "snowcloud": ["#C9CFD6"] * 3 + ["#FFFFFF"] * 6,
     "umbrella": ["#2A2D31", "#2A2D31"],
 }
 
