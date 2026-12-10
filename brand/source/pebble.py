@@ -155,9 +155,9 @@ WORKING = {
     # Open over Pebble's head, the stick down its side (2026-12-10: held lower it looked stuck on, the stick
     # down the middle of its face like a line drawn on it).
     # The canopy's scalloped edge is in its outline, not cut: a cut takes every part, and it broke the stick.
-    "umbrella": ("Rain", [("poly", _arc(194, 62, 40, 180, 360, 20)
-                           + [p for cx in (220, 194, 168) for p in _arc(cx, 69, 13.5, 344.5, 195.5, 8)], 2),
-                          ("line", [(194, 40), (194, 120), (191, 128), (184, 131), (178, 125)], 5.5)],
+    "umbrella": ("Rain", [("line", [(194, 50), (194, 120), (191, 128), (184, 131), (178, 125)], 5.5),
+                          ("poly", _arc(194, 62, 40, 180, 360, 20)
+                           + [p for cx in (220, 194, 168) for p in _arc(cx, 69, 13.5, 344.5, 195.5, 8)], 2)],
                  [], (-2, -3, 10)),
     # Trams (GTT), places and directions, errands in the browser (2026-12-10).
     "tram": ("Trams", [("rrect", 172, 128, 48, 50, 11), ("rrect", 178, 136, 36, 17, 5),
@@ -188,7 +188,7 @@ PAINT = {
     "cloud": ["#C3C9D0"] * 3,
     "raincloud": ["#A9B2BC"] * 3 + ["#5FA3F0"] * 3,
     "snowcloud": ["#C9CFD6"] * 3 + ["#FFFFFF"] * 6,
-    "umbrella": ["#2A2D31", "#8A9098"],  # the stick metal grey: black, it vanished over the dark frame
+    "umbrella": ["#8A9098", "#2A2D31"],  # the stick metal grey (black, it vanished over the dark frame), under the canopy
     "tram": ["#F08A24", "#2E3A48", "#FFF4D6", "#FFF4D6", "#4A4F55", "#4A4F55"],
     "map": ["#EA4B3C", "#EA4B3C", "#FFFFFF"],
     "shopping": ["#C9935A", "#8B5E3C"],
