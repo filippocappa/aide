@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Pebble, or one of its family (`Figure`), with a pulse: it squashes and stretches as it breathes, blinks while
-/// awake, wobbles while thinking, hops when happy, holds what it's at while at work (`workLook`, `PebbleProps`),
-/// and leans toward the finger. Each figure moves at its own pace.
+/// Pebble, or one of its family (`Figure`), with a pulse: it squashes and stretches as it breathes, blinks and
+/// looks about while awake (`roam`), does something of its own every few seconds (`idle`), wobbles while thinking,
+/// hops when happy, holds what it's at while at work (`workLook`, `PebbleProps`), leans toward the finger and
+/// follows it with its eyes, and squints happily when poked. Each figure moves at its own pace.
 /// Eyes are drawn in code so they can really close: blinks and switches between open and closed expressions
 /// shut the lids first instead of jumping between two pictures.
 /// Holds still when Reduce Motion is on.
@@ -26,9 +27,11 @@ struct LivePebble: View {
     @State private var lids: CGFloat = 1
     /// What it holds at work (`PebbleProps`): 0 put away … 1 out, so a new prop pops up instead of jumping in.
     @State private var propIn: CGFloat = 1
+    /// Poked while awake: a happy squint for a moment.
+    @State private var poked = false
 
     var body: some View {
-        let face = shown ?? mood
+        let face = poked ? "happy" : shown ?? mood
         let motion = figure.motion
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate * motion.tempo + motion.phase
@@ -39,27 +42,23 @@ struct LivePebble: View {
             let sway = still ? 0 : sin(t * 0.8) * 2.5
             let wobble = !still && thinking ? sin(t * 5) * 5 : 0
             let hop = !still && face == "happy" ? -abs(sin(t * 4.5)) * size * 0.06 * motion.bounce : 0
-            // Every ~7 s it does something on its own: a little hop and a curious tilt.
-            let cycle = t.truncatingRemainder(dividingBy: 7)
-            let curious = !still && cycle < 0.7 ? sin(cycle / 0.7 * .pi) : 0
-            let tilt = !still && cycle < 0.7 ? sin(cycle / 0.7 * 2 * .pi) * 7 : 0
-
-            // Every ~11 s while awake it looks around: a glance to one side, then the other, then back.
-            let glance = t.truncatingRemainder(dividingBy: 11)
-            let lookX: CGFloat = !still && face == "awake" && glance < 2.2 ? sin(glance / 2.2 * 2 * .pi) * 9 : 0
+            let idle = ["awake", "calm", "happy"].contains(face) ? Self.idle(at: t, still: still) : Idle()
             let eyes = FigureShape.openEyes(for: face)
             let look = (eyes?.look ?? .zero)
             let work = Self.workLook(face, at: t, still: still)
+            let roam = face == "awake" ? Self.roam(at: t, still: still) : .zero
             FigureShape(figure: figure, face: face,
-                        look: CGSize(width: look.width + lookX + work.look.width, height: look.height + work.look.height),
+                        look: CGSize(width: look.width + roam.width + idle.look.width + work.look.width + lean.width * 8,
+                                     height: look.height + roam.height + idle.look.height + work.look.height + lean.height * 5),
                         radius: eyes?.radius ?? 10,
                         openness: lids * Self.blink(at: t, still: still) * work.open,
                         propIn: propIn * work.beat, propShift: work.shift)
             .shaded()
             .frame(width: size, height: size)
-            .scaleEffect(x: 1 + breath + work.press * 0.04, y: 1 - breath - work.press * 0.07, anchor: .bottom)
-            .rotationEffect(.degrees(wobble + sway + tilt + work.turn))
-            .offset(y: bob + hop - curious * size * 0.07)
+            .scaleEffect(x: 1 + breath + work.press * 0.04 - idle.stretch * 0.6,
+                         y: 1 - breath - work.press * 0.07 + idle.stretch, anchor: .bottom)
+            .rotationEffect(.degrees(wobble + sway + idle.tilt + work.turn))
+            .offset(y: bob + hop - idle.lift * size * 0.09)
             .scaleEffect(x: 1 + squash - energy * 0.05, y: 1 - squash + energy * 0.14, anchor: .bottom)
             .animation(.easeOut(duration: 0.12), value: energy)
             .rotationEffect(.degrees(Double(lean.width) * 9 + kick))
@@ -68,7 +67,10 @@ struct LivePebble: View {
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
-        .onTapGesture { bounce(0.2) } // poke it
+        .onTapGesture { // poke it
+            bounce(0.2)
+            Task { await poke() }
+        }
         .onChange(of: bounceTrigger) { _, _ in bounce(0.16) }
         .onChange(of: mood) { _, new in
             bounce(0.12)
@@ -160,6 +162,69 @@ struct LivePebble: View {
         case "errand": "cart"
         default: "magnifyingglass"
         }
+    }
+
+    /// What it does now and then on its own: lifted off the ground (0…1 of the hop), tilted (degrees), stretched
+    /// (+ taller, − squashed), and where it looks meanwhile (grid units).
+    private struct Idle {
+        var lift = 0.0
+        var tilt = 0.0
+        var stretch: CGFloat = 0
+        var look = CGSize.zero
+    }
+
+    /// Every ~6 s it does something, in turn: a hop (a crouch, a stretch as it takes off, a squash as it lands), a
+    /// curious tilt looking up, a happy wiggle, a big stretch. The tilt goes to either side, turn about.
+    private static func idle(at t: TimeInterval, still: Bool) -> Idle {
+        guard !still else { return Idle() }
+        let n = Int(floor(t / 6)), c = t - floor(t / 6) * 6
+        let side: Double = (n / 4) % 2 == 0 ? 1 : -1
+        switch n % 4 {
+        case 0 where c < 0.95:
+            let p = c / 0.95
+            if p < 0.2 { return Idle(stretch: -0.08 * sin(p / 0.2 * .pi)) }
+            if p < 0.78 {
+                let q = (p - 0.2) / 0.58
+                return Idle(lift: sin(q * .pi), stretch: 0.07 * max(cos(q * .pi), 0),
+                            look: CGSize(width: 0, height: -3 * sin(q * .pi)))
+            }
+            return Idle(stretch: -0.09 * sin((p - 0.78) / 0.22 * .pi))
+        case 1 where c < 1.7:
+            let e = sin(c / 1.7 * .pi)
+            return Idle(tilt: 12 * side * e, look: CGSize(width: 4 * side * e, height: -5 * e))
+        case 2 where c < 0.9:
+            let p = c / 0.9
+            return Idle(lift: 0.25 * abs(sin(p * 3 * .pi)) * (1 - p), tilt: sin(p * 6 * .pi) * 7 * (1 - p))
+        case 3 where c < 1.5:
+            let e = sin(c / 1.5 * .pi)
+            return Idle(stretch: 0.1 * e, look: CGSize(width: 0, height: -4 * e))
+        default:
+            return Idle()
+        }
+    }
+
+    /// While awake the eyes wander: every ~3 s a quick glance (a dart, as eyes move) to a new spot, held there,
+    /// often back to the middle.
+    private static func roam(at t: TimeInterval, still: Bool) -> CGSize {
+        guard !still else { return .zero }
+        let spots = [CGSize.zero, CGSize(width: -8, height: 1), .zero, CGSize(width: 7, height: -3),
+                     CGSize(width: 3, height: 4), .zero, CGSize(width: -5, height: -4), CGSize(width: 8, height: 1)]
+        let g = t / 3.1, k = Int(floor(g)), f = g - floor(g)
+        let from = spots[(k + spots.count - 1) % spots.count], to = spots[k % spots.count]
+        let e = min(f / 0.07, 1), s = e * e * (3 - 2 * e)
+        return CGSize(width: from.width + (to.width - from.width) * s, height: from.height + (to.height - from.height) * s)
+    }
+
+    /// Poked while awake: the lids shut, a happy squint (and its hop) for a moment, then awake again.
+    private func poke() async {
+        guard !reduceMotion, !poked, (shown ?? mood) == "awake" else { return }
+        withAnimation(.easeIn(duration: 0.08)) { lids = 0 }
+        try? await Task.sleep(for: .milliseconds(80))
+        poked = true
+        try? await Task.sleep(for: .milliseconds(1300))
+        lids = 0
+        poked = false
+        withAnimation(.easeOut(duration: 0.16)) { lids = 1 }
     }
 
     /// A blink every ~4.3 s: the lids ease shut and open again over 0.22 s; every third one is a double blink.

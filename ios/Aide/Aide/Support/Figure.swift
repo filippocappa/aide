@@ -138,13 +138,23 @@ struct FigureShape: Shape {
     var propIn: CGFloat = 1
     var propShift: CGSize = .zero
 
-    /// The figure in the surrounding colour, lit from above: a soft highlight on top and a little shade below,
-    /// so it reads as a smooth object rather than a flat cut-out.
+    /// The figure in the surrounding colour, lit from the top left like a soft round stone (2026-12-10): the edge
+    /// catches the light on top and falls into shade underneath (inner shadows, so the eyes look set in), a glossy
+    /// spot where the light hits, and the lower half a little darker.
     func shaded() -> some View {
-        overlay(fill(LinearGradient(stops: [.init(color: .white.opacity(0.3), location: 0),
-                                            .init(color: .white.opacity(0), location: 0.55),
-                                            .init(color: .black.opacity(0.12), location: 1)],
-                                    startPoint: .top, endPoint: .bottom)))
+        GeometryReader { geo in
+            let s = min(geo.size.width, geo.size.height) * scale
+            // Where the light hits, a little up and left of the body's middle (the body is ~0.62 × 0.53 of s).
+            let spot = UnitPoint(x: 0.5 - 0.11 * scale, y: 0.5 - 0.12 * scale)
+            fill(.foreground
+                .shadow(.inner(color: .white.opacity(0.4), radius: s * 0.025, x: s * 0.01, y: s * 0.022))
+                .shadow(.inner(color: .black.opacity(0.42), radius: s * 0.055, x: -s * 0.012, y: -s * 0.04)))
+            .overlay(fill(EllipticalGradient(colors: [.white.opacity(0.45), .white.opacity(0.12), .white.opacity(0)],
+                                             center: spot, startRadiusFraction: 0, endRadiusFraction: 0.3 * scale)))
+            .overlay(fill(LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.5),
+                                                 .init(color: .black.opacity(0.2), location: 0.85)],
+                                         startPoint: .top, endPoint: .bottom)))
+        }
     }
 
     /// Eye placement for the expressions with open eyes; nil for the closed-eyed ones.
