@@ -105,6 +105,10 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   bases first in practice exams and Due today.
 - `charts.py`: Professor's and Aide's `draw_chart` (#67): the spec checked (formulas in x through a small evaluator,
   never `eval`), curves sampled, equilibria worked out; the app draws the card with Swift Charts.
+- `persona.py`: how Aide talks to the user (2026-12-10, after Muse's SOUL.md): a markdown text from a warm `DEFAULT`,
+  a system block after every agent's prompt (no cache breakpoint of its own) and in the digests' greeting; Aide's
+  `change_style` rewrites it when asked ("call me Fil"), the app edits or undoes it (`/v1/persona`; the agent sheet's
+  Identity tab: Personality, Instructions, Memory; `PersonalityPage`).
 - `feedback.py`: 👍/👎 on a reply with the whole turn as it ran (tools, results, agent, model, the router's pick).
   "Check the feedback" means `ssh cappa 'cd ~/Developer/aide && uv run --no-sync python -m aide.feedback'`.
 - `srs.py`: spaced repetition (#63): FSRS-4.5 over each question's and flashcard's answers in `quiz_answers`

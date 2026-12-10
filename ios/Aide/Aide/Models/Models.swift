@@ -305,6 +305,17 @@ struct MemoryItem: Decodable, Identifiable, Hashable {
 }
 struct MemoryList: Decodable { let items: [MemoryItem] }
 
+/// How Aide talks to the user (`GET /v1/persona`, docs/API.md "Personality"): markdown, from a default, changed in the
+/// app or by Aide when asked in chat.
+struct Persona: Decodable, Equatable {
+    let text: String
+    /// "user" or "aide": who changed it last; nil while it's the default.
+    let by: String?
+    let updatedAt: String?
+    let `default`: String
+    let canUndo: Bool
+}
+
 struct HistoryMessage: Decodable {
     let role: String
     let text: String

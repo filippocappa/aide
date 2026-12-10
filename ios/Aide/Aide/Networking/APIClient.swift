@@ -349,6 +349,19 @@ final class APIClient {
         let _: OKResponse = try await send("DELETE", "/v1/memory/\(id)", body: EmptyBody())
     }
 
+    func persona() async throws -> Persona {
+        try await send("GET", "/v1/persona")
+    }
+
+    /// Empty text: back to the default.
+    func setPersona(_ text: String) async throws -> Persona {
+        try await send("PUT", "/v1/persona", body: ["text": text])
+    }
+
+    func undoPersona() async throws -> Persona {
+        try await send("POST", "/v1/persona/undo", body: EmptyBody())
+    }
+
     func sendLocation(_ fix: LocationFix) async throws {
         let _: OKResponse = try await send("POST", "/v1/location", body: fix)
     }

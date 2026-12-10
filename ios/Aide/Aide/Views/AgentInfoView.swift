@@ -218,6 +218,138 @@ struct InstructionsPage: View {
     }
 }
 
+/// How Aide talks to you (2026-12-10, after Muse's SOUL.md): what the page is, then the text as a document. ✎ edits
+/// it; … undoes the last change or goes back to the default. Aide changes it too when asked in chat, and says so.
+struct PersonalityPage: View {
+    @EnvironmentObject private var env: AppEnvironment
+    let agent: Agent
+    @Binding var persona: Persona?
+    @State private var editing = false
+    @State private var problem: String?
+
+    var body: some View {
+        DocumentPage(about: about) {
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.top, 8)
+            }
+            if let persona {
+                DocText(text: persona.text).padding(.top, 8)
+            } else if problem == nil {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            }
+        }
+        .navigationTitle("Personality")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { editing = true } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityLabel("Edit")
+                    .disabled(persona == nil)
+                Menu {
+                    Button("Undo the last change", systemImage: "arrow.uturn.backward") {
+                        Task { await change { try await env.api.undoPersona() } }
+                    }
+                    .disabled(!(persona?.canUndo ?? false))
+                    Button("Back to the default", systemImage: "arrow.counterclockwise") {
+                        Task { await change { try await env.api.setPersona("") } }
+                    }
+                    .disabled(persona == nil || persona?.by == nil)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("More")
+            }
+        }
+        .sheet(isPresented: $editing) {
+            PersonalityEditor(text: persona?.text ?? "") { text in
+                await change { try await env.api.setPersona(text) }
+                return problem
+            }
+        }
+        .task { await change { try await env.api.persona() } }
+    }
+
+    private var about: String {
+        var line = "This is how \(agent.name) talks to you. It started from a default; \(agent.name) changes it when you "
+            + "ask in chat (\"call me Fil\", \"be more formal\") and tells you when it does. You can edit it any time."
+        if persona?.by == "aide", let at = persona?.updatedAt.flatMap(Self.day) { line += " \(agent.name) last changed it \(at)." }
+        if persona?.by == "user", let at = persona?.updatedAt.flatMap(Self.day) { line += " You last changed it \(at)." }
+        return line
+    }
+
+    /// "on 10 Dec", or "today".
+    private static func day(_ iso: String) -> String? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
+        return Calendar.current.isDateInToday(date) ? "today" : "on " + date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    private func change(_ call: () async throws -> Persona) async {
+        do {
+            persona = try await call()
+            problem = nil
+        } catch {
+            problem = "Couldn't reach Aide: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Editing the personality as text: Save sends it, an empty one goes back to the default.
+private struct PersonalityEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var busy = false
+    @State private var problem: String?
+    let save: (String) async -> String?
+
+    init(text: String, save: @escaping (String) async -> String?) {
+        _text = State(initialValue: text)
+        self.save = save
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 10) {
+                TextEditor(text: $text)
+                    .font(.callout.monospaced())
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .background(Theme.row, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Text(problem ?? "Markdown: a line starting with - is a point, **bold** for its lead. Leave it empty to go back to the default.")
+                    .font(.footnote)
+                    .foregroundStyle(problem == nil ? Color.secondary : Color.red)
+            }
+            .padding(16)
+            .background(Theme.grouped)
+            .navigationTitle("Personality")
+            .navigationBarTitleDisplayMode(.inline)
+            .macSheetTitle("Personality")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Save") {
+                            Task {
+                                busy = true
+                                problem = await save(text)
+                                busy = false
+                                if problem == nil { dismiss() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A connector's icon: the product's own app icon (from the App Store, 2026-12-09, in `Assets.xcassets/Logos`) where
 /// it's a product, else a tile in a colour with a symbol, shaped as an app icon either way.
 struct ConnectorLogo: View {
