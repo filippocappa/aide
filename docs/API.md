@@ -287,6 +287,19 @@ it and nothing changes in the chat.
   characters); rating again keeps the earlier note unless a new one comes. A `message_id` that isn't a reply in that
   chat is `400`.
 
+### Undo (since 2026-12-10, #61)
+
+A small change an agent makes at once (a habit's target or limit, a reminder's time or tick, a routine, a saved
+food, a tram alert, an objective, a price watch, the food goals and targets) comes with one line under the reply
+and an Undo. Deleting, sending, buying and the like are still queued for Confirm.
+
+- The reply's `attachments` have `{"type": "undos", "undos": [{"id": 12, "text": "Coffee limit set to 3 a day (was
+  5)", "state": "can"}]}`: one line per change. `state` is `"can"`, `"undone"` or `"expired"` (after 7 days);
+  `GET /v1/history` gives the state as it is now.
+- `POST /v1/undo/{id}` → `{"ok": true, "text": "Undone: …", "undo": {…, "state": "undone"}}`. When it can't (done
+  already, too old, or changed since, when nothing is written) `ok` is false and `text` says why. An unknown id is
+  `404`.
+
 ### Answering with 👍 or 👎 (since 2026-12-10, #60)
 
 A message to `/v1/chat` that is only 👍 or 👎 (no photos or files; a skin tone is fine) answers the latest reply:

@@ -106,6 +106,7 @@ enum Attachment: Decodable, Hashable {
     case weather([DigestWeather])
     /// Places found on Google Maps (restaurants and the like).
     case places([PlaceCard])
+    case undos([UndoLine])
     case unknown // a type this app version doesn't know: skipped
 
     init(from decoder: Decoder) throws {
@@ -135,17 +136,33 @@ enum Attachment: Decodable, Hashable {
         case "charts": self = .charts(try c.decode([ChartSpec].self, forKey: .charts))
         case "weather": self = .weather(try c.decode([DigestWeather].self, forKey: .weather))
         case "places": self = .places(try c.decode([PlaceCard].self, forKey: .places))
+        case "undos": self = .undos(try c.decode([UndoLine].self, forKey: .undos))
         default: self = .unknown
         }
     }
     private enum CodingKeys: String, CodingKey {
         case type, reminders, events, meals, departures, routes, files, proposal, errands, purchases, products, videos, ask
-        case quiz, review, payments, open, charts, weather, places, priceWatches, releases, errandId, site
+        case quiz, review, payments, open, charts, weather, places, priceWatches, releases, errandId, site, undos
     }
 
     static func known(_ list: [Attachment]?) -> [Attachment] {
         (list ?? []).filter { $0 != .unknown }
     }
+}
+
+/// A small change an agent made at once, with Undo (docs/API.md, "Undo"; #61): "Coffee limit set to 3 a day (was 5)".
+struct UndoLine: Decodable, Hashable, Identifiable {
+    let id: Int
+    let text: String
+    /// "can", "undone" or "expired" (kept 7 days).
+    let state: String
+}
+
+/// What `POST /v1/undo/{id}` answered: `ok` false with why ("It has changed since…").
+struct UndoResult: Decodable {
+    let ok: Bool
+    let text: String
+    let undo: UndoLine?
 }
 
 /// A place from Google Maps (docs/API.md, Chat, attachments, `places`; 2026-12-10).

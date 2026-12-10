@@ -1256,8 +1256,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                     a["proposal"] = notebook.proposal_json(p)  # applied or declined since
                 elif a["type"] == "files":
                     a["files"] = [file_json(f) for old in a["files"] if (f := study.files.get(old["id"]))]
-                elif a["type"] == "undo" and agent.undos and (u := agent.undos.json(a["undo"]["id"])):
-                    a["undo"] = u  # undone or too old since
+                elif a["type"] == "undos" and agent.undos:  # undone or too old since
+                    a["undos"] = [agent.undos.json(old["id"]) or old for old in a["undos"]]
                 elif a["type"] == "ask" and (t := asks.get(a["ask"]["id"])):
                     a["ask"] = ask_json(t, True, True, True)  # the turns since, as the notes are shown
                 elif a["type"] == "videos" and videos:  # a working card shows how far it got; deleted ones go

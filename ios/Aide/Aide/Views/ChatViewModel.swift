@@ -1116,6 +1116,13 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    /// Puts back a small change an agent made at once (#61); what changed shows on the next load.
+    func undo(_ id: Int) async throws -> UndoResult {
+        let result = try await api.undo(id)
+        if result.ok { await onServerChange?() }
+        return result
+    }
+
     /// 👎 on the latest reply that can be rated, with what went wrong ("/report …").
     func reportLast(_ note: String) async {
         guard let last = messages.last(where: { $0.role == .assistant && $0.serverID != nil }) else { return }

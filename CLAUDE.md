@@ -109,6 +109,10 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   a system block after every agent's prompt (no cache breakpoint of its own) and in the digests' greeting; Aide's
   `change_style` rewrites it when asked ("call me Fil"), the app edits or undoes it (`/v1/persona`; the agent sheet's
   Identity tab: Personality, Instructions, Memory; `PersonalityPage`).
+- `undo.py` (#61): small changes made at once (`targets()`: habits, reminders, routines, foods, tram alerts,
+  objectives, price watches, food goals and targets) keep the rows they changed, before and after; the reply gets an
+  `undos` line with Undo (`POST /v1/undo/{id}`), which writes them back only if nothing changed them since (7 days).
+  Screen Time locks and limits are left out on purpose: undoing "make it strict" would loosen a lock.
 - `feedback.py`: 👍/👎 on a reply with the whole turn as it ran (tools, results, agent, model, the router's pick).
   "Check the feedback" means `ssh cappa 'cd ~/Developer/aide && uv run --no-sync python -m aide.feedback'`.
 - `srs.py`: spaced repetition (#63): FSRS-4.5 over each question's and flashcard's answers in `quiz_answers`

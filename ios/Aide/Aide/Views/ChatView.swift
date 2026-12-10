@@ -1597,6 +1597,8 @@ struct AttachmentCard: View {
             }
         case .places(let places):
             if !places.isEmpty { PlacesCarousel(places: places) }
+        case .undos(let lines):
+            if !lines.isEmpty { UndoLines(lines: lines) }
         case .unknown:
             EmptyView()
         }
@@ -1909,5 +1911,61 @@ private struct NotebookBar: View {
         .padding(.horizontal, 16)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Writing the notes, \(progress.done) of \(progress.total) topics done. \(step ?? "")")
+    }
+}
+
+
+/// The small changes a reply made at once, a line each with Undo (#61): "Coffee limit set to 3 a day (was 5) · Undo".
+/// Undone, it says so; too old (7 days), the button goes.
+private struct UndoLines: View {
+    let lines: [UndoLine]
+    @EnvironmentObject private var chat: ChatViewModel
+    @State private var states: [Int: String] = [:]
+    @State private var why: [Int: String] = [:]
+    @State private var busy: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(lines) { line in
+                let state = states[line.id] ?? line.state
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: state == "undone" ? "arrow.uturn.backward.circle.fill" : "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line.text)
+                            .strikethrough(state == "undone", color: .secondary)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                        if let why = why[line.id] {
+                            Text(why).font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if state == "can" {
+                        Button("Undo") { Task { await undo(line) } }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .disabled(busy != nil)
+                    } else if state == "undone" {
+                        Text("Undone").font(.footnote).foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.footnote)
+            }
+        }
+        .padding(.horizontal, 4)
+        .sensoryFeedback(.success, trigger: states.values.filter { $0 == "undone" }.count)
+    }
+
+    private func undo(_ line: UndoLine) async {
+        busy = line.id
+        defer { busy = nil }
+        do {
+            let result = try await chat.undo(line.id)
+            if let now = result.undo { states[line.id] = now.state }
+            why[line.id] = result.ok ? nil : result.text
+        } catch {
+            why[line.id] = error.localizedDescription
+        }
     }
 }

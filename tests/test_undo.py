@@ -35,7 +35,8 @@ def test_a_change_is_kept_and_put_back(db):
     rows = undos.before("set_limit", {"limit_id": 1})
     set_limit(db, 3)
     card = undos.kept("set_limit", "coach", "c_1", "Coffee limit set to 3 a day.", rows)
-    assert card == {"type": "undo", "undo": {"id": 1, "text": "Coffee limit set to 3 a day (was 5)", "state": "can"}}
+    assert card == {"type": "undos", "undos": [{"id": 1, "text": "Coffee limit set to 3 a day (was 5)",
+                                                 "state": "can"}]}
     db.conn.execute("UPDATE limits_t SET last_seen = 'tue'")  # the server's own column: not a change
     assert undos.undo(1) == (True, "Undone: Coffee limit set to 3 a day (was 5)")
     assert db.conn.execute("SELECT per_day FROM limits_t").fetchone()[0] == 5
@@ -79,7 +80,7 @@ def test_a_whole_setting_says_no_was(db):
     rows = undos.before("food_targets", {})
     db.conn.execute("UPDATE settings SET value = ? WHERE key = 'food_targets'", (json.dumps({"kcal": 2400}),))
     card = undos.kept("food_targets", "coach", None, "Targets: 2400 kcal.", rows)
-    assert card["undo"]["text"] == "Targets: 2400 kcal."
+    assert card["undos"][0]["text"] == "Targets: 2400 kcal."
     assert undos.undo(1)[0]
     assert json.loads(db.conn.execute("SELECT value FROM settings WHERE key = 'food_targets'").fetchone()[0]) == \
         {"kcal": 2200}
@@ -116,5 +117,5 @@ async def test_the_agent_puts_an_undo_line_under_the_reply(db):
     agent = Agent(client, db, tools, model="fast-model", delegate=False, smart_model="smart-model")
     agent.undos = store(db)
     turn = await agent.respond("discord", "coffee limit 3")
-    assert {"type": "undo", "undo": {"id": 1, "text": "Coffee limit set to 3 a day (was 5)", "state": "can"}} \
+    assert {"type": "undos", "undos": [{"id": 1, "text": "Coffee limit set to 3 a day (was 5)", "state": "can"}]} \
         in turn.attachments

@@ -2,7 +2,7 @@
 
 What isn't destructive or outward-facing (a habit's target, a daily limit, the food targets, a reminder's time) runs
 at once, as before; now the rows it changed are kept as they were before and after, and the reply gets one line,
-"Set the coffee limit to 3 a day (was 5) · Undo" (an `undo` attachment, docs/API.md "Undo"). Undo writes the rows
+"Set the coffee limit to 3 a day (was 5) · Undo" (an `undos` attachment, docs/API.md "Undo"). Undo writes the rows
 back as they were, only if nothing changed them since; kept 7 days. Deleting, sending, buying and the like stay
 queued for Confirm: this changes nothing there.
 
@@ -149,7 +149,7 @@ class UndoStore:
         cur = self.conn.execute(
             "INSERT INTO undos (created_at, agent, conversation, tool, text, rows) VALUES (?, ?, ?, ?, ?, ?)",
             (_now().isoformat(), agent, conversation, tool, line, json.dumps(changed, default=str)))
-        return {"type": "undo", "undo": self.json(int(cur.lastrowid or 0))}
+        return {"type": "undos", "undos": [self.json(int(cur.lastrowid or 0))]}
 
     # -- the app ---------------------------------------------------------------------------
 

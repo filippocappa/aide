@@ -219,6 +219,11 @@ final class APIClient {
     private struct ThinkBody: Encodable { let conversationId: String?; let on: Bool }
 
     /// 👍 or 👎 on a reply (docs/API.md, "Rating a reply"); `rating` nil takes it back.
+    /// Puts back a small change an agent made at once (#61).
+    func undo(_ id: Int) async throws -> UndoResult {
+        try await send("POST", "/v1/undo/\(id)")
+    }
+
     func rate(messageID: Int, conversationID: String?, rating: String?, note: String? = nil) async throws {
         let _: OKResponse = try await send("POST", "/v1/feedback", body: RateBody(
             conversationId: conversationID, messageId: messageID, rating: rating, note: note))
