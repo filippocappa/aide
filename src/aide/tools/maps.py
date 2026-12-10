@@ -91,7 +91,7 @@ class GoogleMaps:
         return r.json()
 
     async def search_places(self, query: str, open_now: bool, center: tuple[float, float] | None = None) -> list[dict]:
-        body: dict = {"textQuery": query, "pageSize": MAX_PLACES}
+        body: dict = {"textQuery": query, "pageSize": MAX_PLACES, "languageCode": "en-GB"}  # hours as 19:30
         if center:
             body["locationBias"] = {"circle": {"center": {"latitude": center[0], "longitude": center[1]},
                                                "radius": NEARBY}}

@@ -211,7 +211,7 @@ async def test_find_places_near_home_with_field_mask():
     req = rec.requests[0]
     assert req.headers["X-Goog-Api-Key"] == "gm-key"
     assert "places.googleMapsUri" in req.headers["X-Goog-FieldMask"] and "places.photos.name" in req.headers["X-Goog-FieldMask"]
-    assert rec.body(0) == {"textQuery": f"pharmacy near {HOME}", "pageSize": 5, "openNow": True}
+    assert rec.body(0) == {"textQuery": f"pharmacy near {HOME}", "pageSize": 5, "languageCode": "en-GB", "openNow": True}
     assert rec.body(1)["textQuery"] == HOME  # where the distances are from
     today = week[datetime.now(ROME).weekday()].split(": ", 1)[1]
     assert out == (f"Near {HOME}:\nFarmacia Centrale · Pharmacy · ★4.6 (120) · 377 m away · open now\n"
@@ -246,7 +246,7 @@ async def test_a_place_photo_is_fetched_once_then_kept(tmp_path):
 async def test_find_places_elsewhere_and_empty():
     rec = Recorder(httpx.Response(200, json={}))
     out = await maps(rec)["find_places"].handler(query="sushi", near="Navigli")
-    assert rec.body() == {"textQuery": "sushi near Navigli", "pageSize": 5} and out == "No places found."
+    assert rec.body() == {"textQuery": "sushi near Navigli", "pageSize": 5, "languageCode": "en-GB"} and out == "No places found."
 
 
 async def test_no_home_and_no_origin_asks():
@@ -286,7 +286,7 @@ async def test_here_starts_from_the_phone():
     assert out.startswith("Drive from where you are to SME, Torino: 15 min, 6.1 km.")
     assert "origin=45.070300%2C7.686900" in out.attachment["routes"][0]["url"]
     await tools["find_places"].handler(query="pharmacy", near="Here")
-    assert rec.body(1) == {"textQuery": "pharmacy", "pageSize": 5, "locationBias": {"circle": {
+    assert rec.body(1) == {"textQuery": "pharmacy", "pageSize": 5, "languageCode": "en-GB", "locationBias": {"circle": {
         "center": {"latitude": 45.0703, "longitude": 7.6869}, "radius": 1500}}}
 
 
