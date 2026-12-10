@@ -71,7 +71,7 @@ struct ChatView: View {
         if chat.isSending { return LivePebble.working(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty) }
         if chat.isOpening { return "thinking" }
         if justReplied { return "happy" }
-        return composerFocused ? "awake" : "calm"
+        return "awake" // at rest the eyes are open: they wander and blink (2026-12-10; calm looked asleep)
     }
 
     private static let headerPebble: CGFloat = 66
