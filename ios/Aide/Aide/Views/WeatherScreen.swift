@@ -1,28 +1,34 @@
 import SwiftUI
 
 /// The weather over the whole screen for a few seconds when a weather reply comes in (2026-12-10: the card alone
-/// felt small): rain streaking down the glass, snow drifting, a storm's flashes, or the sun's warm light from the
-/// top; then it fades and stays out of the way (never takes a touch). Nothing for a cloudy or foggy day.
+/// felt small): rain streaking down the glass, snow drifting, a storm's flashes, the sun's rays, clouds or fog
+/// crossing, a clear night's stars, and frost creeping in from the corners on a frosty day; then it fades and stays
+/// out of the way (never takes a touch).
 struct WeatherScreen: View {
-    enum Kind { case rain, snow, storm, sun, night }
+    enum Kind { case rain, snow, storm, sun, clouds, fog, night }
 
     let kind: Kind
+    var frost = false
     let start: Date
     /// Seconds it plays, the fades included.
     static let length = 6.5
 
-    /// What a reply's weather plays: rain or snow when some is coming, else by the sky.
-    static func kind(for weather: DigestWeather) -> Kind? {
+    /// What a reply's weather plays: rain or snow when some is coming, else by the day's sky (or now's, for today).
+    static func kind(for weather: DigestWeather) -> Kind {
         let symbol = weather.now?.symbol ?? weather.symbol
-        if symbol.contains("bolt") { return .storm }
+        let day = weather.symbol
+        if symbol.contains("bolt") || day.contains("bolt") { return .storm }
         if symbol.contains("snow") || weather.rain?.snow == true { return .snow }
         if symbol.contains("rain") || symbol.contains("drizzle") || symbol.contains("sleet") || weather.rain != nil {
             return .rain
         }
+        if symbol.contains("fog") || day.contains("fog") { return .fog }
         if symbol == "sun.max" || symbol == "cloud.sun" { return .sun }
         if symbol == "moon.stars" || symbol == "moon" || symbol == "cloud.moon" { return .night }
-        return nil
+        return .clouds
     }
+
+    static func frosty(_ weather: DigestWeather) -> Bool { weather.flags?.contains("frost") == true }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60)) { context in
@@ -34,8 +40,11 @@ struct WeatherScreen: View {
                 case .storm: dim(&ctx, size, 0.24); rain(&ctx, size, t, heavy: true); flash(&ctx, size, t)
                 case .snow: dim(&ctx, size, 0.08); snow(&ctx, size, t)
                 case .sun: sun(&ctx, size, t)
+                case .clouds: clouds(&ctx, size, t)
+                case .fog: fog(&ctx, size, t)
                 case .night: stars(&ctx, size, t)
                 }
+                if frost { self.frost(&ctx, size, t) }
             }
             .opacity(fade)
         }
@@ -110,20 +119,112 @@ struct WeatherScreen: View {
         if a > 0 { ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(a))) }
     }
 
-    /// Warm light pouring from the top right, breathing, with motes of dust turning in it.
+    /// The sun up past the top right corner: its glow breathing and rays fanning down across the screen, slowly
+    /// turning and shimmering, with motes of dust drifting in them.
     private func sun(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        let warm = Color(red: 1, green: 0.84, blue: 0.5)
-        let c = CGPoint(x: size.width * 0.9, y: -size.height * 0.04)
-        let r = size.height * 0.75 * (1 + 0.05 * sin(t * 1.2))
+        let warm = Color(red: 1, green: 0.85, blue: 0.52)
+        let c = CGPoint(x: size.width * 0.95, y: -size.height * 0.05)
+        let reach = size.height * 1.15
         ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                 with: .radialGradient(Gradient(colors: [warm.opacity(0.42), warm.opacity(0.12), warm.opacity(0)]),
-                                       center: c, startRadius: 0, endRadius: r))
-        for i in 0..<28 {
-            let x = Self.r(i + 250) * size.width * 0.9 + sin(t * 0.4 + Double(i)) * 14
-            let y = Self.r(i + 260) * size.height * 0.6 - t * (6 + Self.r(i + 270) * 10)
+                 with: .radialGradient(Gradient(colors: [warm.opacity(0.5), warm.opacity(0.14), warm.opacity(0)]),
+                                       center: c, startRadius: 0, endRadius: size.height * 0.7 * (1 + 0.05 * sin(t * 1.2))))
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 6))
+            let turn = sin(t * 0.35) * 0.05
+            for i in 0..<9 {
+                // fanning from straight down (π/2) to straight left (π), each ray its own width and shimmer
+                let angle = .pi / 2 + (Double(i) + 0.5) / 9 * (.pi / 2) + turn + Self.r(i + 600) * 0.05
+                let width = 0.035 + Self.r(i + 610) * 0.05
+                let a = 0.1 + 0.12 * (0.5 + 0.5 * sin(t * (0.9 + Self.r(i + 620)) + Double(i) * 1.7))
+                var ray = Path()
+                ray.move(to: c)
+                ray.addLine(to: CGPoint(x: c.x + cos(angle - width) * reach, y: c.y + sin(angle - width) * reach))
+                ray.addLine(to: CGPoint(x: c.x + cos(angle + width) * reach, y: c.y + sin(angle + width) * reach))
+                ray.closeSubpath()
+                layer.fill(ray, with: .radialGradient(Gradient(colors: [warm.opacity(a * 2.2), warm.opacity(a), warm.opacity(0)]),
+                                                      center: c, startRadius: 0, endRadius: reach))
+            }
+        }
+        for i in 0..<30 {
+            let x = Self.r(i + 250) * size.width * 0.95 + sin(t * 0.4 + Double(i)) * 14
+            let y = Self.r(i + 260) * size.height * 0.7 - t * (6 + Self.r(i + 270) * 10)
             let d = 1.5 + Self.r(i + 280) * 2.5
-            let a = 0.25 + 0.35 * (0.5 + 0.5 * sin(t * 2 + Double(i)))
+            let a = 0.25 + 0.4 * (0.5 + 0.5 * sin(t * 2 + Double(i)))
             ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(warm.opacity(a)))
+        }
+    }
+
+    /// Big soft clouds sailing across the upper screen, a nearer, quicker layer under a far one.
+    private func clouds(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        dim(&ctx, size, 0.06)
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 22))
+            for i in 0..<6 {
+                let near = i >= 3
+                let w = size.width * (near ? 0.9 : 0.65) * (0.8 + Self.r(i + 700) * 0.4), h = w * 0.36
+                let speed = near ? 34.0 : 18.0
+                let span = size.width + w
+                let x = (Self.r(i + 710) * span + t * speed).truncatingRemainder(dividingBy: span) - w
+                let y = size.height * (near ? 0.1 + Self.r(i + 720) * 0.3 : Self.r(i + 720) * 0.22) - h * 0.3
+                let tone = Color(white: near ? 0.92 : 0.8).opacity(near ? 0.3 : 0.22)
+                for puff in 0..<3 {
+                    let pw = w * (puff == 1 ? 0.62 : 0.46), ph = h * (puff == 1 ? 1.35 : 1)
+                    let px = x + Double(puff) * w * 0.27, py = y + (puff == 1 ? -h * 0.3 : 0)
+                    layer.fill(Path(ellipseIn: CGRect(x: px, y: py, width: pw, height: ph)), with: .color(tone))
+                }
+            }
+        }
+    }
+
+    /// Fog: a pale veil and wide banks of mist drifting sideways at different heights and speeds, thickest low.
+    private func fog(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                 with: .linearGradient(Gradient(colors: [Color(white: 0.85).opacity(0.06), Color(white: 0.85).opacity(0.2)]),
+                                       startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 30))
+            for i in 0..<7 {
+                let w = size.width * (1.1 + Self.r(i + 800) * 0.6), h = size.height * (0.1 + Self.r(i + 810) * 0.08)
+                let dir: Double = i % 2 == 0 ? 1 : -1
+                let speed = (14 + Self.r(i + 820) * 16) * dir
+                let span = size.width + w
+                var x = (Self.r(i + 830) * span + t * speed).truncatingRemainder(dividingBy: span)
+                if x < 0 { x += span }
+                let y = size.height * (0.15 + Double(i) / 7 * 0.8) + sin(t * 0.5 + Double(i)) * 8
+                layer.fill(Path(ellipseIn: CGRect(x: x - w, y: y - h / 2, width: w, height: h)),
+                           with: .color(Color(white: 0.9).opacity(0.18 + Double(i) / 7 * 0.16)))
+            }
+        }
+    }
+
+    /// Frost growing in from the corners and edges: an icy rim, and crystals glinting on it.
+    private func frost(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let grow = min(1, t / 2.2)
+        let ice = Color(red: 0.86, green: 0.94, blue: 1)
+        let corners = [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height),
+                       CGPoint(x: size.width, y: size.height)]
+        for c in corners {
+            let r = size.width * (0.35 + 0.25 * grow)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
+                     with: .radialGradient(Gradient(colors: [ice.opacity(0.42 * grow), ice.opacity(0.12 * grow), ice.opacity(0)]),
+                                           center: c, startRadius: 0, endRadius: r))
+        }
+        for i in 0..<70 {
+            // crystals hug the edges: one coordinate near 0 or the side's length
+            let along = Self.r(i + 900), off = pow(Self.r(i + 910), 2.2) * size.width * 0.22 * grow
+            let side = i % 4
+            let p = side == 0 ? CGPoint(x: along * size.width, y: off)
+                : side == 1 ? CGPoint(x: along * size.width, y: size.height - off)
+                : side == 2 ? CGPoint(x: off, y: along * size.height) : CGPoint(x: size.width - off, y: along * size.height)
+            let len = 3 + Self.r(i + 920) * 6
+            let glint = 0.35 + 0.5 * (0.5 + 0.5 * sin(t * 2.5 + Double(i) * 1.3))
+            var star = Path()
+            for k in 0..<3 {
+                let a = Double(k) * .pi / 3 + Self.r(i + 930)
+                star.move(to: CGPoint(x: p.x - cos(a) * len, y: p.y - sin(a) * len))
+                star.addLine(to: CGPoint(x: p.x + cos(a) * len, y: p.y + sin(a) * len))
+            }
+            ctx.stroke(star, with: .color(.white.opacity(glint * grow)), lineWidth: 0.8)
         }
     }
 

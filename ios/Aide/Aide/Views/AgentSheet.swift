@@ -146,19 +146,20 @@ struct AgentSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
-                NavigationLink {
-                    PersonalityPage(agent: agent, persona: $persona).macPageBack()
-                } label: {
-                    IdentityCard(title: "Personality", line: personalityLine, quote: tagline,
-                                 date: persona?.updatedAt, icon: "heart.fill", skin: .personality)
-                }
-                .buttonStyle(.plain)
-                // Instructions aren't shown (2026-12-10: too long to be worth reading); Memory takes the row.
-                NavigationLink {
-                    MemoryView().macPageBack()
-                } label: {
-                    IdentityCard(title: "Memory", line: memoryLine, date: memories?.compactMap(\.createdAt).max(),
-                                 icon: "bubble.left.fill", skin: .memory)
+                // Side by side, the same size (2026-12-10; Instructions, once between them, isn't shown: too long).
+                HStack(alignment: .top, spacing: 12) {
+                    NavigationLink {
+                        PersonalityPage(agent: agent, persona: $persona).macPageBack()
+                    } label: {
+                        IdentityCard(title: "Personality", line: personalityLine, date: persona?.updatedAt,
+                                     icon: "heart.fill", skin: .personality)
+                    }
+                    NavigationLink {
+                        MemoryView().macPageBack()
+                    } label: {
+                        IdentityCard(title: "Memory", line: memoryLine, date: memories?.compactMap(\.createdAt).max(),
+                                     icon: "bubble.left.fill", skin: .memory)
+                    }
                 }
                 .buttonStyle(.plain)
             }
@@ -175,14 +176,6 @@ struct AgentSheet: View {
         case "user": "As you wrote it"
         default: "How it talks to you"
         }
-    }
-
-    /// The personality's italic line (`*…*`), as a taste of it on the card.
-    private var tagline: String? {
-        persona?.text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.count > 2 && $0.hasPrefix("*") && $0.hasSuffix("*") && !$0.hasPrefix("**") }
-            .map { String($0.dropFirst().dropLast()) }
     }
 
     /// How many notes this agent reads: the shared ones and its own (Aide reads them all).
@@ -244,7 +237,7 @@ private struct IdentityCard: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 15)
-        .frame(maxWidth: .infinity, minHeight: 142, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 168, alignment: .topLeading)
         .background { skin.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
         .overlay {
             // Light on the top edge, as on a lit card's bevel.
@@ -274,7 +267,8 @@ private struct CardSkin: View {
     var glow: Color
     var fold = false
 
-    static let personality = CardSkin(light: hex(0xC9A2C4), base: hex(0x8C6894), deep: hex(0x3E2A48), glow: hex(0xE8C3D8))
+    static let personality = CardSkin(light: hex(0xD9A6C8), base: hex(0x8C5C94), deep: hex(0x2E1838), glow: hex(0xFFD2EA),
+                                      fold: true)
     static let instructions = CardSkin(light: hex(0x8FB2CF), base: hex(0x3D6283), deep: hex(0x152233), glow: hex(0xB9D6EC),
                                        fold: true)
     static let memory = CardSkin(light: hex(0xA25AE0), base: hex(0x5A1FA6), deep: hex(0x1F0A3D), glow: hex(0xC98BFF),

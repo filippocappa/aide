@@ -74,7 +74,16 @@ enum Figure: Equatable {
             case _ where FigureShape.openEyes(for: face) != nil:
                 let r = radius * k, ry = max(r * openness, 1.2)
                 let at = CGPoint(x: cx + (look.width + gaze.width) * k, y: y + (look.height + gaze.height) * k)
-                p.addEllipse(in: CGRect(x: at.x - r, y: at.y - ry, width: 2 * r, height: 2 * ry))
+                var eye = Path(ellipseIn: CGRect(x: at.x - r, y: at.y - ry, width: 2 * r, height: 2 * ry))
+                // A catchlight, the body's colour left in the hole up toward the light (2026-12-10: open, the eyes
+                // read as two empty holes); it shrinks away as the lids close.
+                let glint = r * 0.34 * max(0, min(1, (openness - 0.45) / 0.4))
+                if glint > 0.4 {
+                    let g = CGPoint(x: at.x - r * 0.3, y: at.y - ry * 0.34)
+                    eye = eye.subtracting(Path(ellipseIn: CGRect(x: g.x - glint, y: g.y - glint, width: 2 * glint,
+                                                                 height: 2 * glint)))
+                }
+                p.addPath(eye)
             case "happy":
                 p.addPath(Self.arcEye(CGPoint(x: cx, y: y + 6 * k), k: k, from: 200, to: 340))
             case "sleeping":
@@ -160,7 +169,7 @@ struct FigureShape: Shape {
     /// Eye placement for the expressions with open eyes; nil for the closed-eyed ones.
     static func openEyes(for face: String) -> (look: CGSize, radius: CGFloat)? {
         switch face {
-        case "awake": (.zero, 10)
+        case "awake": (.zero, 11.5)
         // Thinking looks up and to the side, at its bubble; at work (2026-12-10) the eyes rest near what Pebble
         // holds (brand/source/pebble.py) and LivePebble moves them over it (`workLook`).
         default: PebbleProps.eyes[face]

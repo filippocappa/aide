@@ -145,7 +145,7 @@ struct LivePebble: View {
         case "calendar", "reminders": return "calendar"
         case "mail": return "mail"
         case "health": return "health"
-        case "weather": return "weather"
+        case "weather": return "thinking" // 2026-12-10: the sun-and-cloud prop didn't look good
         case "click", "errand": return "doing"
         default: return "searching" // the web, trams, maps
         }

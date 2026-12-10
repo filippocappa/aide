@@ -110,6 +110,17 @@ struct ChatView: View {
                  photoLimit: maxPhotos - photos.count)
     }
 
+    /// How a message comes in: a weather reply grows out of the typing dots where they were, whole and at once
+    /// (2026-12-10), others rise into place.
+    private static func arrives(_ message: ChatViewModel.Message) -> AnyTransition {
+        isWeather(message) ? .scale(scale: 0.25, anchor: .topLeading).combined(with: .opacity)
+            : .opacity.combined(with: .offset(y: 10))
+    }
+
+    private static func isWeather(_ message: ChatViewModel.Message) -> Bool {
+        message.attachments.contains { if case .weather = $0 { true } else { false } }
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             // The chat fills the screen and scrolls under Pebble. In a voice chat the voice panel takes its
@@ -144,8 +155,9 @@ struct ChatView: View {
                     .transition(.opacity)
             }
             // A weather reply just in: the weather over the whole screen for a few seconds (2026-12-10).
-            if let show = chat.weatherShow, let kind = WeatherScreen.kind(for: show.weather) {
-                WeatherScreen(kind: kind, start: show.at)
+            if let show = chat.weatherShow {
+                WeatherScreen(kind: WeatherScreen.kind(for: show.weather), frost: WeatherScreen.frosty(show.weather),
+                              start: show.at)
                     .id(show.at)
                     .task(id: show.at) {
                         try? await Task.sleep(for: .seconds(WeatherScreen.length))
@@ -403,7 +415,7 @@ struct ChatView: View {
                             }
                             if chat.startsWithDigest, message.id == chat.messages.first?.id { digestDetails }
                         }
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
+                        .transition(.asymmetric(insertion: Self.arrives(message), removal: .opacity))
                     }
                     if greetsToday { greeting.padding(.top, 20).transition(.opacity) }
                     if chat.isOpening { TypingBubble(caption: "Getting your digest…") }
@@ -415,8 +427,9 @@ struct ChatView: View {
                         }
                     }
                     if chat.isSending, let step = chat.liveStep {
-                        // A tool is running: say what (a search, the sites it reads), under any draft before it.
-                        TypingBubble(caption: step)
+                        // A tool is running: the header says what, under Aide's name (2026-12-10: said here too, it
+                        // was twice); only the dots here.
+                        TypingBubble(spoken: step)
                             .transition(.opacity)
                         if let page = chat.livePage { BrowsedPage(jpeg: page).transition(.opacity) }
                     } else if chat.isSending, draft.isEmpty, chat.liveTeam.last?.from != chat.orchestrator.id {
@@ -445,7 +458,8 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .pageColumn(MessageBoxGlass.column + 16)
-                .animation(.easeOut(duration: 0.28), value: chat.messages)
+                .animation(chat.messages.last.map(Self.isWeather) == true ? .spring(response: 0.5, dampingFraction: 0.68)
+                           : .easeOut(duration: 0.28), value: chat.messages)
                 .animation(.easeOut(duration: 0.2), value: chat.queued)
             }
             .scrollDismissesKeyboard(.immediately)
@@ -1634,7 +1648,9 @@ private struct QueuedRow: View {
 /// place in a bubble of their own as they come.
 private struct TypingBubble: View {
     var caption: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// What VoiceOver says instead of "Aide is writing", with no caption shown.
+    var spoken: String?
+    private let reduceMotion = false // the dots wave with Reduce Motion on too: still, they looked stuck (2026-12-10)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -1667,7 +1683,7 @@ private struct TypingBubble: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.2), value: caption)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caption ?? "Aide is writing")
+        .accessibilityLabel(caption ?? spoken ?? "Aide is writing")
     }
 
     /// Each dot's rise, 0…1: a hump every 1.2 s, the next dot 0.15 s behind.
