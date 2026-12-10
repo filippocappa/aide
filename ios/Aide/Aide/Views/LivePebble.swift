@@ -6,8 +6,7 @@ import SwiftUI
 /// follows it with its eyes, and squints happily when poked. Each figure moves at its own pace.
 /// Eyes are drawn in code so they can really close: blinks and switches between open and closed expressions
 /// shut the lids first instead of jumping between two pictures.
-/// It moves with Reduce Motion on too (2026-12-10: still, holding its props, it looked broken), as the Identity
-/// cards and the typing dots do.
+/// Holds still when Reduce Motion is on.
 struct LivePebble: View {
     var mood: String
     var size: CGFloat
@@ -19,7 +18,7 @@ struct LivePebble: View {
     var bounceTrigger: Int = 0
     var figure: Figure = .pebble
 
-    private let reduceMotion = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var squash: CGFloat = 0
     @State private var kick: Double = 0
     /// The expression on screen. It trails `mood` while the lids close for a change.
