@@ -250,3 +250,17 @@ struct WeatherScreen: View {
         }
     }
 }
+
+extension WeatherScreen.Kind {
+    /// What Pebble holds up in the chat's header while this plays (`PebbleProps`).
+    var prop: String {
+        switch self {
+        case .rain: "umbrella"
+        case .storm: "raincloud"
+        case .snow: "snowcloud"
+        case .sun: "sun"
+        case .night: "moon"
+        case .clouds, .fog: "cloud"
+        }
+    }
+}

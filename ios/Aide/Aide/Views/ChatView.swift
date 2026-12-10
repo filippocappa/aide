@@ -70,6 +70,7 @@ struct ChatView: View {
         if chat.isActing { return "doing" }
         if chat.isSending { return LivePebble.working(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty && !chat.liveHolds) }
         if chat.isOpening { return "thinking" }
+        if let show = chat.weatherShow { return show.kind.prop } // the forecast held up a moment
         if justReplied { return "happy" }
         return "awake" // at rest the eyes are open: they wander and blink (2026-12-10; calm looked asleep)
     }

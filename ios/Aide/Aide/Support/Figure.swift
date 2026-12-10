@@ -143,7 +143,8 @@ struct FigureShape: Shape {
     var openness: CGFloat = 1
     /// How much the artwork is scaled about the centre of its tile: 1.2 for the live one, 1 for the small mark.
     var scale: CGFloat = 1.2
-    /// The prop at work (`PebbleProps`): 0 gone … 1 full size, and where it's moved to, in grid units.
+    /// The prop at work (`PebbleProps`) in the figure's own colour, cut round (the brand kit's way): 0 gone … 1 full
+    /// size, and where it's moved to, in grid units. LivePebble passes 0 and paints it on top instead (`PropPaint`).
     var propIn: CGFloat = 1
     var propShift: CGSize = .zero
 
@@ -207,20 +208,88 @@ struct FigureShape: Shape {
 }
 
 
+/// What Pebble holds at work, painted over it in the prop's own colours (2026-12-10: cut out of the body in its colour,
+/// the gap round it read as a dark outline). Each colour a solid piece, lit on top and shaded below, with a soft
+/// shadow on Pebble. Takes the same frame, scale and prop motion as `FigureShape`.
+struct PropPaint: View {
+    var face: String
+    var scale: CGFloat = 1.2
+    var propIn: CGFloat = 1
+    var propShift: CGSize = .zero
+
+    var body: some View {
+        if let prop = PebbleProps.drawn[face] {
+            GeometryReader { geo in
+                let s = min(geo.size.width, geo.size.height) * scale
+                ZStack {
+                    ForEach(prop.pieces.indices, id: \.self) { i in
+                        let piece = prop.pieces[i]
+                        let colour = Color(uiColor: UIColor(hex: piece.colour))
+                        PropPiece(path: piece.path, anchor: prop.anchor, scale: scale, propIn: propIn, propShift: propShift)
+                            .fill(colour.gradient
+                                .shadow(.inner(color: .white.opacity(0.55), radius: s * 0.006, x: s * 0.003, y: s * 0.007))
+                                .shadow(.inner(color: .black.opacity(0.3), radius: s * 0.01, x: -s * 0.003, y: -s * 0.01)))
+                    }
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.35), radius: s * 0.013, x: -s * 0.003, y: s * 0.01)
+            }
+        }
+    }
+}
+
+/// One colour of a prop, grown from the prop's middle by `propIn` and moved by `propShift` (grid units).
+struct PropPiece: Shape {
+    let path: Path
+    let anchor: CGPoint
+    var scale: CGFloat
+    var propIn: CGFloat
+    var propShift: CGSize
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(propIn, .init(propShift.width, propShift.height)) }
+        set {
+            propIn = newValue.first
+            propShift = CGSize(width: newValue.second.first, height: newValue.second.second)
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard propIn > 0.02 else { return Path() }
+        let s = min(rect.width, rect.height) / 256 * scale
+        return path.applying(CGAffineTransform(translationX: anchor.x + propShift.width, y: anchor.y + propShift.height)
+            .scaledBy(x: propIn, y: propIn)
+            .translatedBy(x: -anchor.x, y: -anchor.y))
+            .applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
+                .scaledBy(x: s, y: s)
+                .translatedBy(x: -128, y: -128))
+    }
+}
+
 /// The props as paths (their parts in `PebbleProps.swift`, generated): each prop's fill less its cuts, the gap the
-/// body loses round it, and its middle, which it grows from. Made once.
+/// body loses round it, its middle, which it grows from, and its pieces by colour (`paint`). Made once.
 extension PebbleProps {
     struct Drawn {
         let fill: Path
         let gap: Path
         let anchor: CGPoint
+        let pieces: [(path: Path, colour: UInt32)]
     }
 
-    static let drawn: [String: Drawn] = all.mapValues { prop in
-        let fill = union(prop.parts, grow: 0).subtracting(union(prop.cuts, grow: 0))
+    static let drawn: [String: Drawn] = Dictionary(uniqueKeysWithValues: all.map { face, prop in
+        let cuts = union(prop.cuts, grow: 0)
+        let fill = union(prop.parts, grow: 0).subtracting(cuts)
         let box = fill.boundingRect
-        return Drawn(fill: fill, gap: union(prop.parts, grow: gap), anchor: CGPoint(x: box.midX, y: box.midY))
-    }
+        // Parts of one colour together, in the order the colours first come (later ones on top).
+        let paint = PebbleProps.paint[face] ?? []
+        var colours: [UInt32] = []
+        for c in paint where !colours.contains(c) { colours.append(c) }
+        let pieces = colours.map { c in
+            (path: union(zip(prop.parts, paint).filter { $0.1 == c }.map(\.0), grow: 0).subtracting(cuts), colour: c)
+        }
+        return (face, Drawn(fill: fill, gap: union(prop.parts, grow: gap), anchor: CGPoint(x: box.midX, y: box.midY),
+                            pieces: pieces))
+    })
 
     private static func union(_ parts: [Part], grow: CGFloat) -> Path {
         parts.reduce(Path()) { $0.union(path($1, grow: grow)) }

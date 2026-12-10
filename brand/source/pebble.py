@@ -101,6 +101,14 @@ def _rays(c, r0, r1, angles):
     return [("line", [at(r0, a), at(r1, a)], 5) for a in angles]
 
 
+def _arc(cx, cy, r, a0, a1, n=14):
+    """Points along a circle from a0 to a1 degrees (y down)."""
+    return [(round(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), 1),
+             round(cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)), 1)) for i in range(n + 1)]
+
+
+_CLOUD = [("rrect", 166, 140, 58, 24, 12), ("circle", 184, 142, 12), ("circle", 203, 136, 15)]
+
 # face: (what it means, parts, cuts, eyes (dx, dy, r) from their place). Held up on the right, clear of the eyes and
 # of the app's name tag over the frame's foot.
 WORKING = {
@@ -120,10 +128,38 @@ WORKING = {
     "mail": ("Mail", [("rrect", 168, 140, 58, 42, 8)], [("line", [(175, 147), (197, 164), (219, 147)], 5)], (2, 5, 9.5)),
     "health": ("Sleep, training, food", [("circle", 186, 152, 13), ("circle", 210, 152, 13),
                                          ("poly", [(173.5, 157), (222.5, 157), (198, 182)], 3)], [], (2, 4, 10)),
-    "weather": ("The weather", [("rrect", 166, 154, 54, 24, 12), ("circle", 184, 156, 12), ("circle", 201, 150, 15),
-                                ("circle", 216, 124, 9)] + _rays((216, 124), 12.5, 17.5, (180, 225, 270, 315, 0, 45)),
-                [], (4, -3, 10)),
     "doing": ("Clicking through a page, an errand", [("poly", _cursor((188, 136)), 3)], [], (2, 4, 10)),
+    # The forecast, held for a moment once it's in (while Aide checks, it searches): 2026-12-10.
+    "sun": ("Sunny", [("circle", 200, 134, 13)] + _rays((200, 134), 18, 25, range(0, 360, 45)), [], (4, -3, 10)),
+    "moon": ("A clear night", [("circle", 202, 132, 16)], [("circle", 211, 125, 13.5)], (4, -3, 10)),
+    "cloud": ("Cloudy, fog", _CLOUD, [], (4, -3, 10)),
+    "raincloud": ("Storms", _CLOUD + [("line", [(178, 174), (174, 184)], 5), ("line", [(196, 174), (192, 184)], 5),
+                                      ("line", [(214, 174), (210, 184)], 5)], [], (4, -3, 10)),
+    "snowcloud": ("Snow", _CLOUD + [("circle", 178, 180, 3.6), ("circle", 196, 184, 3.6), ("circle", 214, 180, 3.6)],
+                  [], (4, -3, 10)),
+    "umbrella": ("Rain", [("poly", _arc(196, 130, 27, 180, 360), 3),
+                          ("line", [(196, 128), (196, 170), (199, 177), (205, 179), (210, 175)], 5)],
+                 [("circle", 178, 136, 8.6), ("circle", 196, 136, 8.6), ("circle", 214, 136, 8.6)], (4, -3, 10)),
+}
+
+# What each prop's parts are painted in the app (2026-12-10: the props cut out of Pebble in its own colour had a
+# dark outline round them; in colours of their own, with light and shade, they need no cut). One per part, in
+# order; the brand kit's marks stay one colour.
+PAINT = {
+    "thinking": ["#F7F5F0", "#F7F5F0"],
+    "searching": ["#3A4047", "#8B5E3C"],
+    "reading": ["#5B7FB8", "#5B7FB8"],
+    "writing": ["#E9C9A0", "#F2C230"],
+    "calendar": ["#E46A5E", "#4A4F55", "#4A4F55"],
+    "mail": ["#D5E3F3"],
+    "health": ["#E8505B"] * 3,
+    "doing": ["#2E3238"],
+    "sun": ["#FFC53F"] * 9,
+    "moon": ["#F3E3A0"],
+    "cloud": ["#C3C9D0"] * 3,
+    "raincloud": ["#A9B2BC"] * 3 + ["#5FA3F0"] * 3,
+    "snowcloud": ["#C9CFD6"] * 3 + ["#FFFFFF"] * 3,
+    "umbrella": ["#2A2D31", "#2A2D31"],
 }
 
 
@@ -206,6 +242,10 @@ def write_swift() -> None:
         "    }\n\n"
         f"    static let gap: CGFloat = {GAP}\n\n"
         "    static let all: [String: (parts: [Part], cuts: [Part])] = [\n" + "\n".join(rows) + "\n    ]\n\n"
+        "    /// Each part's colour in the app (0xRRGGBB), in order.\n"
+        "    static let paint: [String: [UInt32]] = [\n"
+        + "\n".join(f'        "{face}": [{", ".join("0x" + c[1:].upper() for c in PAINT[face])}],' for face in WORKING)
+        + "\n    ]\n\n"
         "    /// The open eyes for each: where they look from their place, and their size.\n"
         "    static let eyes: [String: (look: CGSize, radius: CGFloat)] = [\n" + "\n".join(eyes) + "\n    ]\n"
         "}\n"
