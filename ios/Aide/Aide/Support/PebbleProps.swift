@@ -19,7 +19,7 @@ enum PebbleProps {
         "thinking": ([.circle(208, 52, 24), .circle(184, 86, 8)],
                    [.circle(196, 52, 4.2), .circle(208, 52, 4.2), .circle(220, 52, 4.2)]),
         // The web
-        "searching": ([.ring(194, 150, 18, 9), .line([CGPoint(x: 207, y: 163), CGPoint(x: 226, y: 182)], 12)],
+        "searching": ([.line([CGPoint(x: 210, y: 166), CGPoint(x: 226, y: 182)], 12), .ring(194, 150, 18, 9)],
                    []),
         // A page, a file
         "reading": ([.poly([CGPoint(x: 90, y: 146), CGPoint(x: 126, y: 154), CGPoint(x: 126, y: 188), CGPoint(x: 90, y: 180)], 4), .poly([CGPoint(x: 130, y: 154), CGPoint(x: 166, y: 146), CGPoint(x: 166, y: 180), CGPoint(x: 130, y: 188)], 4)],
@@ -55,13 +55,13 @@ enum PebbleProps {
         "snowcloud": ([.rrect(166, 140, 58, 24, 12), .circle(184, 142, 12), .circle(203, 136, 15), .line([CGPoint(x: 182.0, y: 185.0), CGPoint(x: 182.0, y: 169.0)], 3.2), .line([CGPoint(x: 188.9, y: 181.0), CGPoint(x: 175.1, y: 173.0)], 3.2), .line([CGPoint(x: 175.1, y: 181.0), CGPoint(x: 188.9, y: 173.0)], 3.2), .line([CGPoint(x: 207.0, y: 188.0), CGPoint(x: 207.0, y: 172.0)], 3.2), .line([CGPoint(x: 213.9, y: 184.0), CGPoint(x: 200.1, y: 176.0)], 3.2), .line([CGPoint(x: 200.1, y: 184.0), CGPoint(x: 213.9, y: 176.0)], 3.2)],
                    []),
         // Rain
-        "umbrella": ([.poly([CGPoint(x: 126.0, y: 64.0), CGPoint(x: 126.5, y: 57.1), CGPoint(x: 128.2, y: 50.4), CGPoint(x: 130.8, y: 44.0), CGPoint(x: 134.4, y: 38.1), CGPoint(x: 138.9, y: 32.9), CGPoint(x: 144.1, y: 28.4), CGPoint(x: 150.0, y: 24.8), CGPoint(x: 156.4, y: 22.2), CGPoint(x: 163.1, y: 20.5), CGPoint(x: 170.0, y: 20.0), CGPoint(x: 176.9, y: 20.5), CGPoint(x: 183.6, y: 22.2), CGPoint(x: 190.0, y: 24.8), CGPoint(x: 195.9, y: 28.4), CGPoint(x: 201.1, y: 32.9), CGPoint(x: 205.6, y: 38.1), CGPoint(x: 209.2, y: 44.0), CGPoint(x: 211.8, y: 50.4), CGPoint(x: 213.5, y: 57.1), CGPoint(x: 214.0, y: 64.0)], 3), .line([CGPoint(x: 170, y: 40), CGPoint(x: 170, y: 74)], 5.5)],
-                   [.circle(141, 71, 15), .circle(170, 71, 15), .circle(199, 71, 15)]),
+        "umbrella": ([.poly([CGPoint(x: 154.0, y: 62.0), CGPoint(x: 154.5, y: 55.7), CGPoint(x: 156.0, y: 49.6), CGPoint(x: 158.4, y: 43.8), CGPoint(x: 161.6, y: 38.5), CGPoint(x: 165.7, y: 33.7), CGPoint(x: 170.5, y: 29.6), CGPoint(x: 175.8, y: 26.4), CGPoint(x: 181.6, y: 24.0), CGPoint(x: 187.7, y: 22.5), CGPoint(x: 194.0, y: 22.0), CGPoint(x: 200.3, y: 22.5), CGPoint(x: 206.4, y: 24.0), CGPoint(x: 212.2, y: 26.4), CGPoint(x: 217.5, y: 29.6), CGPoint(x: 222.3, y: 33.7), CGPoint(x: 226.4, y: 38.5), CGPoint(x: 229.6, y: 43.8), CGPoint(x: 232.0, y: 49.6), CGPoint(x: 233.5, y: 55.7), CGPoint(x: 234.0, y: 62.0), CGPoint(x: 233.0, y: 65.4), CGPoint(x: 231.2, y: 61.4), CGPoint(x: 228.2, y: 58.3), CGPoint(x: 224.3, y: 56.2), CGPoint(x: 220.0, y: 55.5), CGPoint(x: 215.7, y: 56.2), CGPoint(x: 211.8, y: 58.3), CGPoint(x: 208.8, y: 61.4), CGPoint(x: 207.0, y: 65.4), CGPoint(x: 207.0, y: 65.4), CGPoint(x: 205.2, y: 61.4), CGPoint(x: 202.2, y: 58.3), CGPoint(x: 198.3, y: 56.2), CGPoint(x: 194.0, y: 55.5), CGPoint(x: 189.7, y: 56.2), CGPoint(x: 185.8, y: 58.3), CGPoint(x: 182.8, y: 61.4), CGPoint(x: 181.0, y: 65.4), CGPoint(x: 181.0, y: 65.4), CGPoint(x: 179.2, y: 61.4), CGPoint(x: 176.2, y: 58.3), CGPoint(x: 172.3, y: 56.2), CGPoint(x: 168.0, y: 55.5), CGPoint(x: 163.7, y: 56.2), CGPoint(x: 159.8, y: 58.3), CGPoint(x: 156.8, y: 61.4), CGPoint(x: 155.0, y: 65.4)], 2), .line([CGPoint(x: 194, y: 40), CGPoint(x: 194, y: 150), CGPoint(x: 197, y: 158), CGPoint(x: 204, y: 161), CGPoint(x: 210, y: 155)], 5.5)],
+                   []),
         // Trams
         "tram": ([.rrect(172, 128, 48, 50, 11), .rrect(178, 136, 36, 17, 5), .circle(182, 166, 3.6), .circle(210, 166, 3.6), .line([CGPoint(x: 196, y: 128), CGPoint(x: 196, y: 116)], 3.5), .line([CGPoint(x: 186, y: 116), CGPoint(x: 206, y: 116)], 3.5)],
                    []),
         // Places and directions
-        "map": ([.circle(196, 140, 17), .poly([CGPoint(x: 181, y: 147), CGPoint(x: 211, y: 147), CGPoint(x: 196, y: 180)], 3), .circle(196, 140, 6.5)],
+        "map": ([.circle(196, 140, 17), .poly([CGPoint(x: 182.6, y: 146.4), CGPoint(x: 209.4, y: 146.4), CGPoint(x: 196, y: 178)], 2), .circle(196, 140, 6.5)],
                    []),
         // An errand: shops, bookings
         "shopping": ([.rrect(172, 140, 48, 44, 7), .line([CGPoint(x: 185.0, y: 142.0), CGPoint(x: 185.5, y: 138.6), CGPoint(x: 187.1, y: 135.5), CGPoint(x: 189.5, y: 133.1), CGPoint(x: 192.6, y: 131.5), CGPoint(x: 196.0, y: 131.0), CGPoint(x: 199.4, y: 131.5), CGPoint(x: 202.5, y: 133.1), CGPoint(x: 204.9, y: 135.5), CGPoint(x: 206.5, y: 138.6), CGPoint(x: 207.0, y: 142.0)], 4.5)],
@@ -71,7 +71,7 @@ enum PebbleProps {
     /// Each part's colour in the app (0xRRGGBB), in order.
     static let paint: [String: [UInt32]] = [
         "thinking": [0xF7F5F0, 0xF7F5F0],
-        "searching": [0x3A4047, 0x8B5E3C],
+        "searching": [0x8B5E3C, 0x3A4047],
         "reading": [0x5B7FB8, 0x5B7FB8],
         "writing": [0xE9C9A0, 0xF2C230],
         "calendar": [0xE46A5E, 0x4A4F55, 0x4A4F55],
@@ -83,7 +83,7 @@ enum PebbleProps {
         "cloud": [0xC3C9D0, 0xC3C9D0, 0xC3C9D0],
         "raincloud": [0xA9B2BC, 0xA9B2BC, 0xA9B2BC, 0x5FA3F0, 0x5FA3F0, 0x5FA3F0],
         "snowcloud": [0xC9CFD6, 0xC9CFD6, 0xC9CFD6, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF],
-        "umbrella": [0x2A2D31, 0x2A2D31],
+        "umbrella": [0x2A2D31, 0x8A9098],
         "tram": [0xF08A24, 0x2E3A48, 0xFFF4D6, 0xFFF4D6, 0x4A4F55, 0x4A4F55],
         "map": [0xEA4B3C, 0xEA4B3C, 0xFFFFFF],
         "shopping": [0xC9935A, 0x8B5E3C],
@@ -104,7 +104,7 @@ enum PebbleProps {
         "cloud": (CGSize(width: 4, height: -3), 10),
         "raincloud": (CGSize(width: 4, height: -3), 10),
         "snowcloud": (CGSize(width: 4, height: -3), 10),
-        "umbrella": (CGSize(width: 0, height: -3), 10),
+        "umbrella": (CGSize(width: -2, height: -3), 10),
         "tram": (CGSize(width: 2, height: 2), 10),
         "map": (CGSize(width: 2, height: 2), 10),
         "shopping": (CGSize(width: 2, height: 4), 10),

@@ -131,7 +131,7 @@ _CLOUD = [("rrect", 166, 140, 58, 24, 12), ("circle", 184, 142, 12), ("circle", 
 WORKING = {
     "thinking": ("Before the first step", [("circle", 208, 52, 24), ("circle", 184, 86, 8)],
                  [("circle", 196, 52, 4.2), ("circle", 208, 52, 4.2), ("circle", 220, 52, 4.2)], (8, -10, 9)),
-    "searching": ("The web", [("ring", 194, 150, 18, 9), ("line", [(207, 163), (226, 182)], 12)],
+    "searching": ("The web", [("line", [(210, 166), (226, 182)], 12), ("ring", 194, 150, 18, 9)],
                   [], (-2, 2, 10)),
     "reading": ("A page, a file", [("poly", [(90, 146), (126, 154), (126, 188), (90, 180)], 4),
                                    ("poly", [(130, 154), (166, 146), (166, 180), (130, 188)], 4)],
@@ -152,17 +152,19 @@ WORKING = {
     "raincloud": ("Storms", _CLOUD + [("line", [(178, 174), (174, 184)], 5), ("line", [(196, 174), (192, 184)], 5),
                                       ("line", [(214, 174), (210, 184)], 5)], [], (4, -3, 10)),
     "snowcloud": ("Snow", _CLOUD + _flake((182, 177), 8) + _flake((207, 180), 8), [], (4, -3, 10)),
-    # Open over Pebble's head, held from behind (2026-12-10: held at its side it looked stuck on, the handle
-    # down its front like a line drawn on it).
-    "umbrella": ("Rain", [("poly", _arc(170, 64, 44, 180, 360, 20), 3),
-                          ("line", [(170, 40), (170, 74)], 5.5)],
-                 [("circle", 141, 71, 15), ("circle", 170, 71, 15), ("circle", 199, 71, 15)], (0, -3, 10)),
+    # Open over Pebble's head, the stick down its side (2026-12-10: held lower it looked stuck on, the stick
+    # down the middle of its face like a line drawn on it).
+    # The canopy's scalloped edge is in its outline, not cut: a cut takes every part, and it broke the stick.
+    "umbrella": ("Rain", [("poly", _arc(194, 62, 40, 180, 360, 20)
+                           + [p for cx in (220, 194, 168) for p in _arc(cx, 69, 13.5, 344.5, 195.5, 8)], 2),
+                          ("line", [(194, 40), (194, 150), (197, 158), (204, 161), (210, 155)], 5.5)],
+                 [], (-2, -3, 10)),
     # Trams (GTT), places and directions, errands in the browser (2026-12-10).
     "tram": ("Trams", [("rrect", 172, 128, 48, 50, 11), ("rrect", 178, 136, 36, 17, 5),
                        ("circle", 182, 166, 3.6), ("circle", 210, 166, 3.6),
                        ("line", [(196, 128), (196, 116)], 3.5), ("line", [(186, 116), (206, 116)], 3.5)],
              [], (2, 2, 10)),
-    "map": ("Places and directions", [("circle", 196, 140, 17), ("poly", [(181, 147), (211, 147), (196, 180)], 3),
+    "map": ("Places and directions", [("circle", 196, 140, 17), ("poly", [(182.6, 146.4), (209.4, 146.4), (196, 178)], 2),
                                       ("circle", 196, 140, 6.5)], [], (2, 2, 10)),
     "shopping": ("An errand: shops, bookings", [("rrect", 172, 140, 48, 44, 7),
                                                  ("line", _arc(196, 142, 11, 180, 360, 10), 4.5)],
@@ -174,7 +176,7 @@ WORKING = {
 # order; the brand kit's marks stay one colour.
 PAINT = {
     "thinking": ["#F7F5F0", "#F7F5F0"],
-    "searching": ["#3A4047", "#8B5E3C"],
+    "searching": ["#8B5E3C", "#3A4047"],
     "reading": ["#5B7FB8", "#5B7FB8"],
     "writing": ["#E9C9A0", "#F2C230"],
     "calendar": ["#E46A5E", "#4A4F55", "#4A4F55"],
@@ -186,7 +188,7 @@ PAINT = {
     "cloud": ["#C3C9D0"] * 3,
     "raincloud": ["#A9B2BC"] * 3 + ["#5FA3F0"] * 3,
     "snowcloud": ["#C9CFD6"] * 3 + ["#FFFFFF"] * 6,
-    "umbrella": ["#2A2D31", "#2A2D31"],
+    "umbrella": ["#2A2D31", "#8A9098"],  # the stick metal grey: black, it vanished over the dark frame
     "tram": ["#F08A24", "#2E3A48", "#FFF4D6", "#FFF4D6", "#4A4F55", "#4A4F55"],
     "map": ["#EA4B3C", "#EA4B3C", "#FFFFFF"],
     "shopping": ["#C9935A", "#8B5E3C"],
