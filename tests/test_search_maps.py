@@ -404,3 +404,11 @@ def test_excerpt_keeps_the_closest_parts_within_the_limit():
     page = "\n".join(filler[:40] + ["The strap pairs with Apple Watch over Bluetooth, says the maker."] + filler[40:])
     out = _excerpt(page, "does the strap pair with Apple Watch", 600)
     assert "pairs with Apple Watch" in out and len(out) < 1100
+
+
+def test_opening_hours_are_in_24_hour_time():
+    from aide.tools.maps import clock24
+    assert clock24("12:00 – 2:30 pm, 7:30 – 11:00 pm") == "12:00 – 14:30, 19:30 – 23:00"
+    assert clock24("11:00 am – 1:00 am") == "11:00 – 01:00"
+    assert clock24("11:00 – 2:30 pm") == "11:00 – 14:30"
+    assert clock24("Open 24 hours") == "Open 24 hours"

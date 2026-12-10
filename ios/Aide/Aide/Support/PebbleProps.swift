@@ -18,7 +18,7 @@ enum PebbleProps {
         // Before the first step
         "thinking": ([.circle(212, 52, 20), .circle(190, 84, 7)],
                    [.circle(202, 52, 3.6), .circle(212, 52, 3.6), .circle(222, 52, 3.6)]),
-        // The web, weather, trams, maps
+        // The web, trams, maps
         "searching": ([.ring(194, 150, 18, 9), .line([CGPoint(x: 207, y: 163), CGPoint(x: 226, y: 182)], 12)],
                    []),
         // A page, a file
@@ -36,6 +36,9 @@ enum PebbleProps {
         // Sleep, training, food
         "health": ([.circle(186, 152, 13), .circle(210, 152, 13), .poly([CGPoint(x: 173.5, y: 157), CGPoint(x: 222.5, y: 157), CGPoint(x: 198, y: 182)], 3)],
                    []),
+        // The weather
+        "weather": ([.rrect(166, 154, 54, 24, 12), .circle(184, 156, 12), .circle(201, 150, 15), .circle(216, 124, 9), .line([CGPoint(x: 203.5, y: 124.0), CGPoint(x: 198.5, y: 124.0)], 5), .line([CGPoint(x: 207.2, y: 115.2), CGPoint(x: 203.6, y: 111.6)], 5), .line([CGPoint(x: 216.0, y: 111.5), CGPoint(x: 216.0, y: 106.5)], 5), .line([CGPoint(x: 224.8, y: 115.2), CGPoint(x: 228.4, y: 111.6)], 5), .line([CGPoint(x: 228.5, y: 124.0), CGPoint(x: 233.5, y: 124.0)], 5), .line([CGPoint(x: 224.8, y: 132.8), CGPoint(x: 228.4, y: 136.4)], 5)],
+                   []),
         // Clicking through a page, an errand
         "doing": ([.poly([CGPoint(x: 188.0, y: 136.0), CGPoint(x: 188.0, y: 180.0), CGPoint(x: 199.0, y: 170.0), CGPoint(x: 207.0, y: 187.0), CGPoint(x: 215.0, y: 183.0), CGPoint(x: 207.0, y: 167.0), CGPoint(x: 221.0, y: 167.0)], 3)],
                    []),
@@ -50,6 +53,7 @@ enum PebbleProps {
         "calendar": (CGSize(width: 0, height: 4), 9.5),
         "mail": (CGSize(width: 2, height: 5), 9.5),
         "health": (CGSize(width: 2, height: 4), 10),
+        "weather": (CGSize(width: 4, height: -3), 10),
         "doing": (CGSize(width: 2, height: 4), 10),
     ]
 }

@@ -82,7 +82,7 @@ struct LivePebble: View {
     /// brand/source/pebble.py's). Thinking: a thought bubble, bobbing. Searching: a magnifier, the eyes sweeping and
     /// the lens going with them. Reading: an open book, the eyes along a line, back, a line lower. Writing: a pencil
     /// scribbling, eyes down and narrowed, a small nod. The calendar and mail: the page or envelope, the eyes going
-    /// over it. Health: a heart beating. Doing (clicking through a page, an errand, a confirmed action): a cursor
+    /// over it. The weather: a cloud drifting by the sun. Health: a heart beating. Doing (clicking through a page, an errand, a confirmed action): a cursor
     /// that clicks every 1.1 s, Pebble pressing with it. `look` adds to the face's own look, `open` narrows the eyes,
     /// `turn` is degrees, `press` 0…1, `shift` moves the prop (grid units) and `beat` scales it.
     private struct Work {
@@ -112,6 +112,11 @@ struct LivePebble: View {
         case "writing":
             return Work(look: CGSize(width: sin(t * 2.2) * 4, height: 0), open: 0.7, turn: sin(t * 4.4) * 1.5,
                         shift: CGSize(width: sin(t * 9) * 3, height: cos(t * 4.5) * 2))
+        case "weather":
+            // the cloud drifting by the sun, the eyes up at it
+            let s = sin(t * 1.1)
+            return Work(look: CGSize(width: s * 3, height: -1), shift: CGSize(width: s * 4, height: cos(t * 2.2) * 1),
+                        beat: 1 + 0.03 * sin(t * 2.2))
         case "calendar", "mail":
             return Work(look: CGSize(width: sin(t * 1.8) * 4, height: 0), shift: CGSize(width: 0, height: sin(t * 1.3) * 1.5))
         case "health":
@@ -140,8 +145,9 @@ struct LivePebble: View {
         case "calendar", "reminders": return "calendar"
         case "mail": return "mail"
         case "health": return "health"
+        case "weather": return "weather"
         case "click", "errand": return "doing"
-        default: return "searching" // the web, weather, trams, maps
+        default: return "searching" // the web, trams, maps
         }
     }
 

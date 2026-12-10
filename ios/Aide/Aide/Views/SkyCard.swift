@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// The weather under a reply (docs/API.md, Chat, attachments, `weather`; 2026-12-10): the day on its own sky, the
-/// colour of what it's doing (clear blue, cloud grey, rain slate, night navy), now or the day's high and low in
-/// large type, what's worth knowing, the hours across, and, asked about now, the week with each day's range on a
-/// bar against the week's. The reply's one line (what it means for the user) is said in the card, not in a bubble
-/// over it (`note`; one object, not two: 2026-12-10).
+/// The weather under a reply (docs/API.md, Chat, attachments, `weather`; 2026-12-10): a reply bubble like the
+/// others, the size of one: a small tile of the sky as it is (stars, sun, clouds, rain, snow, moving), now or the
+/// day's high in large type and what it's doing, the reply's one line said inside it (`note`: one object, not a
+/// bubble and a card), the hours across, and, asked about now, the week folded under "Next 7 days".
 struct SkyCard: View {
     let weather: DigestWeather
     var note: String? = nil
+    @State private var showWeek = false
 
     /// A reply short enough to go in the card instead of a bubble.
     static func holds(_ text: String) -> Bool {
@@ -18,70 +18,60 @@ struct SkyCard: View {
     private var symbol: String { weather.now?.symbol ?? weather.symbol }
     private var day: Date? { weather.date.flatMap(Wire.day) }
     private var isToday: Bool { day.map(Calendar.current.isDateInToday) ?? (weather.now != nil) }
+    static let rain = Color(red: 0.3, green: 0.62, blue: 0.98)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             header
             if let note, !note.isEmpty {
-                Label { RichText(text: note, isError: false).font(.subheadline.weight(.medium)) } icon: {
-                    Image(systemName: weather.rain?.snow == true ? "snowflake"
-                          : weather.rain != nil ? "umbrella.fill" : "sparkle")
-                }
-                .font(.subheadline.weight(.medium))
-                .labelStyle(SkyLabel())
+                RichText(text: note, isError: false).font(Theme.chatText)
             } else if weather.flags?.isEmpty == false || weather.now == nil {
                 Label { Text(Self.sentence(weather.summary)) } icon: {
                     Image(systemName: weather.rain?.snow == true ? "snowflake"
                           : weather.rain != nil ? "umbrella.fill" : "info.circle.fill")
                 }
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline)
                 .labelStyle(SkyLabel())
             }
-            if let hours = weather.hours, hours.count > 1 {
-                Rectangle().fill(.white.opacity(0.22)).frame(height: 0.5)
-                hourStrip(hours)
-            }
-            if let days = weather.days, !days.isEmpty {
-                Rectangle().fill(.white.opacity(0.22)).frame(height: 0.5)
-                week(days)
-            }
+            if let hours = weather.hours, hours.count > 1 { hourStrip(hours) }
+            if let days = weather.days, !days.isEmpty { week(days) }
         }
-        .padding(16)
-        .foregroundStyle(.white)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { SkyBackdrop(symbol: symbol) }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .environment(\.colorScheme, .dark)
+        .background(Theme.replyBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    if weather.place == "where you are" { Image(systemName: "location.fill").font(.caption2) }
-                    Text(title).font(.subheadline.weight(.semibold))
-                }
-                .opacity(0.9)
-                if let now = weather.now {
-                    Text("\(now.temp)°").font(.system(size: 56, weight: .thin)).monospacedDigit()
-                } else {
-                    Text("\(weather.high)°").font(.system(size: 56, weight: .thin)).monospacedDigit()
-                }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
+        HStack(spacing: 12) {
+            ZStack {
+                SkyBackdrop(symbol: symbol)
                 Image(systemName: SkyCard.filled(symbol))
                     .symbolRenderingMode(.multicolor)
-                    .font(.system(size: 34))
-                    .padding(.bottom, 2)
-                Text(weather.now?.words ?? weather.words).font(.subheadline.weight(.medium))
-                Text("H:\(weather.high)°  L:\(weather.low)°").font(.subheadline).monospacedDigit().opacity(0.85)
-                if let now = weather.now, let feels = now.feels, abs(feels - now.temp) >= 2 {
-                    Text("Feels \(feels)°").font(.caption).opacity(0.75)
+                    .font(.system(size: 24))
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            }
+            .frame(width: 54, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .environment(\.colorScheme, .dark)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(weather.now?.temp ?? weather.high)°")
+                        .font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(weather.now?.words ?? weather.words)
+                        .font(.subheadline.weight(.medium)).lineLimit(1)
                 }
+                Text(subtitle).font(.footnote).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
+    }
+
+    /// "Here · Now · H 10°  L 0° · feels −3°"
+    private var subtitle: String {
+        var parts = [title, "H \(weather.high)°  L \(weather.low)°"]
+        if let now = weather.now, let feels = now.feels, abs(feels - now.temp) >= 2 { parts.append("feels \(feels)°") }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// "Turin · Now", "Turin · Tomorrow", "Turin · Thursday 12".
@@ -97,49 +87,68 @@ struct SkyCard: View {
     }
 
     private func hourStrip(_ hours: [DigestWeather.Hour]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 20) {
+        let wet = hours.contains { $0.rainChance >= 30 }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
                 ForEach(hours) { hour in
-                    VStack(spacing: 7) {
-                        Text(Self.hourLabel(hour.at))
-                            .font(.caption.weight(.semibold)).opacity(0.85)
+                    VStack(spacing: 5) {
+                        Text(Self.hourLabel(hour.at)).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         Image(systemName: SkyCard.filled(hour.symbol)).symbolRenderingMode(.multicolor)
-                            .font(.title3).frame(height: 24)
-                        Text("\(hour.temp)°").font(.subheadline.weight(.medium)).monospacedDigit()
-                        Text(hour.rainChance >= 30 ? "\(hour.rainChance)%" : " ")
-                            .font(.caption2.weight(.bold)).foregroundStyle(Color(red: 0.55, green: 0.85, blue: 1))
+                            .font(.callout).frame(height: 20)
+                        Text("\(hour.temp)°").font(.footnote.weight(.medium)).monospacedDigit()
+                        if wet {
+                            Text(hour.rainChance >= 30 ? "\(hour.rainChance)%" : " ")
+                                .font(.caption2.weight(.bold)).foregroundStyle(Self.rain)
+                        }
                     }
-                    .frame(minWidth: 30)
+                    .frame(minWidth: 26)
                 }
             }
+            .padding(.vertical, 8).padding(.horizontal, 10)
         }
-        .scrollClipDisabled()
+        .background(Theme.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func week(_ days: [DigestWeather.WeekDay]) -> some View {
         let lo = days.map(\.low).min() ?? 0, hi = days.map(\.high).max() ?? 1
-        return VStack(spacing: 10) {
-            ForEach(days) { d in
-                HStack(spacing: 10) {
-                    Text(Wire.day(d.date)?.formatted(.dateTime.weekday(.abbreviated)) ?? d.date)
-                        .font(.subheadline.weight(.medium))
-                        .frame(width: 42, alignment: .leading)
-                    VStack(spacing: 0) {
-                        Image(systemName: SkyCard.filled(d.symbol)).symbolRenderingMode(.multicolor)
-                        if let rain = d.rainChance, rain >= 30 {
-                            Text("\(rain)%").font(.caption2.weight(.bold))
-                                .foregroundStyle(Color(red: 0.55, green: 0.85, blue: 1))
-                        }
-                    }
-                    .frame(width: 34)
-                    Text("\(d.low)°").font(.subheadline).monospacedDigit().opacity(0.7)
-                        .frame(width: 32, alignment: .trailing)
-                    RangeBar(low: d.low, high: d.high, weekLow: lo, weekHigh: hi)
-                    Text("\(d.high)°").font(.subheadline.weight(.medium)).monospacedDigit()
-                        .frame(width: 32, alignment: .trailing)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy) { showWeek.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Next \(days.count) days")
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                        .rotationEffect(.degrees(showWeek ? 180 : 0))
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(Wire.day(d.date)?.formatted(.dateTime.weekday(.wide)) ?? d.date): \(d.words), \(d.low) to \(d.high) degrees")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showWeek {
+                VStack(spacing: 8) {
+                    ForEach(days) { d in
+                        HStack(spacing: 8) {
+                            Text(Wire.day(d.date)?.formatted(.dateTime.weekday(.abbreviated)) ?? d.date)
+                                .font(.footnote.weight(.medium))
+                                .frame(width: 36, alignment: .leading)
+                            Image(systemName: SkyCard.filled(d.symbol)).symbolRenderingMode(.multicolor)
+                                .font(.footnote).frame(width: 24)
+                            Text(d.rainChance.map { $0 >= 30 ? "\($0)%" : "" } ?? "")
+                                .font(.caption2.weight(.bold)).foregroundStyle(Self.rain)
+                                .frame(width: 30, alignment: .leading)
+                            Text("\(d.low)°").font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                                .frame(width: 28, alignment: .trailing)
+                            RangeBar(low: d.low, high: d.high, weekLow: lo, weekHigh: hi)
+                            Text("\(d.high)°").font(.footnote.weight(.medium)).monospacedDigit()
+                                .frame(width: 28, alignment: .trailing)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(Wire.day(d.date)?.formatted(.dateTime.weekday(.wide)) ?? d.date): \(d.words), \(d.low) to \(d.high) degrees")
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -185,7 +194,7 @@ private struct RangeBar: View {
         GeometryReader { geo in
             let span = max(Double(weekHigh - weekLow), 1)
             let a = Double(low - weekLow) / span, b = Double(high - weekLow) / span
-            Capsule().fill(.white.opacity(0.2))
+            Capsule().fill(Color.primary.opacity(0.1))
                 .overlay(alignment: .leading) {
                     Capsule()
                         .fill(LinearGradient(colors: [Self.tone(low), Self.tone(high)], startPoint: .leading,
@@ -253,6 +262,14 @@ struct SkyBackdrop: View {
         }
     }
 
+    /// How many stars, drops or flakes for the room: one per `per` square points, at least `least`.
+    private static func count(_ size: CGSize, per: Double, least: Int) -> Int {
+        max(least, Int(size.width * size.height / per))
+    }
+
+    /// Speeds and lengths for the room: as drawn for a card ~250 pt tall, slower in a small tile.
+    private static func scale(_ size: CGSize) -> Double { min(1, max(0.4, size.height / 250)) }
+
     /// The same "random" number for a seed each time, 0..<1.
     private static func r(_ seed: Int) -> Double {
         let x = sin(Double(seed) * 12.9898 + 78.233) * 43758.5453
@@ -260,7 +277,7 @@ struct SkyBackdrop: View {
     }
 
     private func stars(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        for i in 0..<46 {
+        for i in 0..<Self.count(size, per: 900, least: 8) {
             let x = Self.r(i) * size.width, y = Self.r(i + 100) * size.height * 0.75
             let d = 0.8 + Self.r(i + 200) * 1.6
             let twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * (0.6 + Self.r(i + 300) * 1.6) + Self.r(i + 400) * 6.3))
@@ -272,7 +289,7 @@ struct SkyBackdrop: View {
     private func glow(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
         guard !rain, !snow, !storm, symbol != "cloud", !symbol.contains("fog") else { return }
         let c = CGPoint(x: size.width * 0.86, y: size.height * 0.02)
-        let r = max(size.width, 220) * (night ? 0.42 : 0.62) * (1 + 0.04 * sin(t * 0.5))
+        let r = size.width * (night ? 0.55 : 0.8) * (1 + 0.04 * sin(t * 0.5))
         let tint: Color = night ? Color(red: 0.75, green: 0.82, blue: 1) : Color(red: 1, green: 0.92, blue: 0.6)
         ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
                  with: .radialGradient(Gradient(colors: [tint.opacity(night ? 0.28 : 0.5), tint.opacity(0)]),
@@ -283,13 +300,13 @@ struct SkyBackdrop: View {
     private func drift(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
         let dark = rain || storm
         ctx.drawLayer { layer in
-            layer.addFilter(.blur(radius: 14))
+            layer.addFilter(.blur(radius: min(14, size.width * 0.07)))
             for i in 0..<clouds {
                 let w = size.width * (0.5 + Self.r(i + 500) * 0.35), h = w * 0.32
                 let speed = 6 + Self.r(i + 600) * 8 // points a second
                 let span = size.width + w
                 let x = (Self.r(i + 700) * span + t * speed).truncatingRemainder(dividingBy: span) - w
-                let y = size.height * (0.02 + Double(i) * 0.09) + Self.r(i + 800) * 30
+                let y = size.height * (0.02 + Double(i) * 0.09 + Self.r(i + 800) * 0.12)
                 let tone = Color.white.opacity(dark ? 0.12 : night ? 0.1 : 0.22)
                 for puff in 0..<3 {
                     let pw = w * (0.45 + Double(puff == 1 ? 1 : 0) * 0.2), ph = h * (puff == 1 ? 1.3 : 1)
@@ -301,9 +318,10 @@ struct SkyBackdrop: View {
     }
 
     private func fall(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        for i in 0..<60 {
-            let speed = 260 + Self.r(i + 900) * 160
-            let len = 10 + Self.r(i + 1000) * 10
+        for i in 0..<Self.count(size, per: 1200, least: 10) {
+            let k = Self.scale(size)
+            let speed = (260 + Self.r(i + 900) * 160) * k
+            let len = (10 + Self.r(i + 1000) * 10) * k
             let span = size.height + len
             let y = (Self.r(i + 1100) * span + t * speed).truncatingRemainder(dividingBy: span) - len
             let x = Self.r(i + 1200) * (size.width + 40) - 20 + y * 0.12
@@ -315,9 +333,10 @@ struct SkyBackdrop: View {
     }
 
     private func flakes(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        for i in 0..<50 {
-            let speed = 18 + Self.r(i + 1400) * 22
-            let d = 2 + Self.r(i + 1500) * 3
+        for i in 0..<Self.count(size, per: 1500, least: 8) {
+            let k = Self.scale(size)
+            let speed = (18 + Self.r(i + 1400) * 22) * k
+            let d = (2 + Self.r(i + 1500) * 3) * max(k, 0.7)
             let span = size.height + d
             let y = (Self.r(i + 1600) * span + t * speed).truncatingRemainder(dividingBy: span) - d
             let x = Self.r(i + 1700) * size.width + sin(t * 0.8 + Double(i)) * 8

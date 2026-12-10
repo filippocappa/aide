@@ -68,7 +68,7 @@ struct ChatView: View {
         if voice.isListening { return "awake" }
         if voice.isSpeaking { return "happy" }
         if chat.isActing { return "doing" }
-        if chat.isSending { return LivePebble.working(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty) }
+        if chat.isSending { return LivePebble.working(kind: chat.liveStepKind, writing: !chat.liveReply.isEmpty && !chat.liveHolds) }
         if chat.isOpening { return "thinking" }
         if justReplied { return "happy" }
         return "awake" // at rest the eyes are open: they wander and blink (2026-12-10; calm looked asleep)
@@ -399,7 +399,7 @@ struct ChatView: View {
                     if greetsToday { greeting.padding(.top, 20).transition(.opacity) }
                     if chat.isOpening { TypingBubble(caption: "Getting your digest…") }
                     let draft = chat.liveReply.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if chat.isSending, !draft.isEmpty {
+                    if chat.isSending, !draft.isEmpty, !chat.liveHolds {
                         HStack(spacing: 0) {
                             RichText(text: draft, isError: false).replyBubble()
                             Spacer(minLength: 40)
@@ -1210,12 +1210,20 @@ private struct MessageRow: View {
                 }
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, attachment in
                     if saidInCard, case .weather = attachment {
-                        AttachmentCard(attachment: attachment, said: message.text, noteInside: true)
-                            #if os(iOS)
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            #endif
-                            .contextMenu { menu }
-                            .overlay(alignment: .bottomTrailing) { rating }
+                        HStack(spacing: 0) { // as wide as a reply bubble at its widest
+                            AttachmentCard(attachment: attachment, said: message.text, noteInside: true)
+                                #if os(iOS)
+                                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                #endif
+                                .contextMenu { menu }
+                                .overlay(alignment: .bottomTrailing) { rating }
+                            Spacer(minLength: 40)
+                        }
+                    } else if case .weather = attachment {
+                        HStack(spacing: 0) {
+                            AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
+                            Spacer(minLength: 40)
+                        }
                     } else {
                         AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
                     }

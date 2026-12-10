@@ -95,12 +95,18 @@ def _cursor(tip, k=1.0):
 
 _pencil_parts, _pencil_cuts = _pencil((146, 186), (218, 114))
 
+def _rays(c, r0, r1, angles):
+    """A sun's rays: a short line from r0 to r1 at each angle (degrees, y down)."""
+    at = lambda r, a: (round(c[0] + r * math.cos(math.radians(a)), 1), round(c[1] + r * math.sin(math.radians(a)), 1))
+    return [("line", [at(r0, a), at(r1, a)], 5) for a in angles]
+
+
 # face: (what it means, parts, cuts, eyes (dx, dy, r) from their place). Held up on the right, clear of the eyes and
 # of the app's name tag over the frame's foot.
 WORKING = {
     "thinking": ("Before the first step", [("circle", 212, 52, 20), ("circle", 190, 84, 7)],
                  [("circle", 202, 52, 3.6), ("circle", 212, 52, 3.6), ("circle", 222, 52, 3.6)], (8, -10, 9)),
-    "searching": ("The web, weather, trams, maps", [("ring", 194, 150, 18, 9), ("line", [(207, 163), (226, 182)], 12)],
+    "searching": ("The web, trams, maps", [("ring", 194, 150, 18, 9), ("line", [(207, 163), (226, 182)], 12)],
                   [], (-2, 2, 10)),
     "reading": ("A page, a file", [("poly", [(90, 146), (126, 154), (126, 188), (90, 180)], 4),
                                    ("poly", [(130, 154), (166, 146), (166, 180), (130, 188)], 4)],
@@ -114,6 +120,9 @@ WORKING = {
     "mail": ("Mail", [("rrect", 168, 140, 58, 42, 8)], [("line", [(175, 147), (197, 164), (219, 147)], 5)], (2, 5, 9.5)),
     "health": ("Sleep, training, food", [("circle", 186, 152, 13), ("circle", 210, 152, 13),
                                          ("poly", [(173.5, 157), (222.5, 157), (198, 182)], 3)], [], (2, 4, 10)),
+    "weather": ("The weather", [("rrect", 166, 154, 54, 24, 12), ("circle", 184, 156, 12), ("circle", 201, 150, 15),
+                                ("circle", 216, 124, 9)] + _rays((216, 124), 12.5, 17.5, (180, 225, 270, 315, 0, 45)),
+                [], (4, -3, 10)),
     "doing": ("Clicking through a page, an errand", [("poly", _cursor((188, 136)), 3)], [], (2, 4, 10)),
 }
 

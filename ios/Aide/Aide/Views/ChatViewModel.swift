@@ -141,7 +141,12 @@ final class ChatViewModel: ObservableObject {
     /// The team talk of the reply on its way, message by message as it streams in.
     @Published private(set) var liveTeam: [TeamMessage] = []
     /// The reply on its way, as it's written. Replaced by the finished reply.
-    @Published private(set) var liveReply = ""
+    @Published private(set) var liveReply = "" {
+        didSet { if liveReply.isEmpty { liveHolds = false } }
+    }
+    /// The reply on its way will be said in a card (a weather step ran): its words wait for the card, with the step
+    /// still showing, instead of a bubble that the card then replaces (2026-12-10).
+    @Published private(set) var liveHolds = false
     /// What the agent is doing for the reply on its way ("Searching the web for …"), while a tool runs.
     @Published private(set) var liveStep: String? {
         didSet { if liveStep == nil { liveStepKind = nil; livePage = nil } }
@@ -911,7 +916,7 @@ final class ChatViewModel: ObservableObject {
                 working[turn]?.status = "Writing…"
                 live?.agentUpdate(conversation: turn, status: "writing")
                 guard here() else { return }
-                liveStep = nil
+                if !liveHolds { liveStep = nil }
                 liveReply = restart ? delta : liveReply + delta
                 onDraft?(liveReply, restart)
             }, onTeam: { [weak self] message in
@@ -926,7 +931,11 @@ final class ChatViewModel: ObservableObject {
                 guard let self else { return }
                 let said = label // whoever inside Aide took the step, it's Aide's
                 working[turn]?.status = said
-                if here() { liveStep = said; liveStepKind = kind }
+                if here() {
+                    liveStep = said
+                    liveStepKind = kind
+                    if kind == "weather" { liveHolds = true }
+                }
             }, onPage: { [weak self] jpeg in
                 guard let self, here(), liveStep != nil else { return }
                 livePage = jpeg

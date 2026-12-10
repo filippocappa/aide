@@ -158,6 +158,37 @@ def _metres(a: tuple[float, float], b: tuple[float, float]) -> int:
     return round(2 * 6_371_000 * math.asin(math.sqrt(h)))
 
 
+_RANGE = re.compile(r"(\d{1,2}):(\d{2})\s*([ap])?\.?m?\.?\s*[\u2013-]\s*(\d{1,2}):(\d{2})\s*([ap])?\.?m?\.?", re.I)
+_AT = re.compile(r"\b(\d{1,2}):(\d{2})\s*([ap])\.?m\.?", re.I)
+
+
+def _minutes(h: str, m: str, half: str | None) -> int:
+    hour = int(h) % 12 + (12 if half and half.lower() == "p" else 0) if half else int(h)
+    return hour * 60 + int(m)
+
+
+def clock24(text: str) -> str:
+    """Google's hours in 24-hour time, as the user reads them: "12:00 – 2:30 pm" is "12:00 – 14:30" (en-GB still
+    gives am and pm, the first time of a range taking the second's half when it has none)."""
+    text = text.replace("\u202f", " ").replace("\u2009", " ").replace("\xa0", " ")
+
+    def hhmm(t: int) -> str:
+        return f"{t // 60 % 24:02d}:{t % 60:02d}"
+
+    def span(m: re.Match) -> str:
+        h1, m1, a1, h2, m2, a2 = m.groups()
+        if not (a1 or a2):
+            return m.group(0)
+        end = _minutes(h2, m2, a2 or a1)
+        start = _minutes(h1, m1, a1 or a2)
+        if not a1 and start > end:
+            start = _minutes(h1, m1, "a")
+        return f"{hhmm(start)} \u2013 {hhmm(end)}"
+
+    text = _RANGE.sub(span, text)
+    return _AT.sub(lambda m: hhmm(_minutes(*m.groups())), text)
+
+
 def place_card(p: dict, weekday: int, origin: tuple[float, float] | None) -> dict:
     """A place as the app's card draws it (docs/API.md, Chat, attachments, `places`)."""
     hours = p.get("currentOpeningHours") or {}
@@ -173,7 +204,7 @@ def place_card(p: dict, weekday: int, origin: tuple[float, float] | None) -> dic
         "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
         "price": PRICES.get(p.get("priceLevel")),
         "open_now": hours.get("openNow"),
-        "today": days[weekday].split(": ", 1)[-1] if len(days) == 7 else None,
+        "today": clock24(days[weekday].split(": ", 1)[-1]) if len(days) == 7 else None,
         "distance": _metres(origin, spot) if origin and spot else None,
         "photo": next((ph["name"] for ph in p.get("photos") or [] if ph.get("name")), None),
         "url": url.split("&g_mp=")[0] if url else None,
@@ -253,7 +284,7 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
                 line += " · open now" if hours["openNow"] else " · closed now"
             line += f"\n   {p.get('formattedAddress', '')}"
             if (days := hours.get("weekdayDescriptions")) and len(days) == 7:
-                line += f"\n   Today: {days[weekday].split(': ', 1)[-1]}"
+                line += f"\n   Today: {clock24(days[weekday].split(': ', 1)[-1])}"
             if url := p.get("googleMapsUri"):
                 line += f"\n   {url.split('&g_mp=')[0]}"  # g_mp is Google's tracking blob; the cid is the link
             out.append(line)
@@ -348,8 +379,10 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
         Tool("find_places", "Find places with Google Maps: restaurants, bars, shops, pharmacies, stations. Returns "
              f"up to {MAX_PLACES} with name, kind, rating, price, distance, open or closed now, address, today's hours "
              "and a Google Maps link. The app shows them as cards (photo, rating, price, distance, hours, and buttons "
-             "for Maps, calling, and Book, which asks you to book a table), so answer in a line or two (which you'd "
-             "pick and why) and don't list them or paste links. Searches near the user's home unless near is given "
+             "for Maps, calling, and Book, which asks you to book a table), so answer in one short sentence: the one "
+             "you'd pick, by name, and why in a few words. Never the rating, reviews, hours, distance or address (the "
+             "cards show them), never a list or links, never a place the results don't have. Mind the day asked "
+             "about: the hours are today's. Searches near the user's home unless near is given "
              "(\"here\": near the user's phone).",
              _obj({"query": {"type": "string", "description": "What to look for, e.g. 'pharmacy', 'sushi'"},
                    "open_now": {"type": "boolean", "description": "Only places open right now"},
