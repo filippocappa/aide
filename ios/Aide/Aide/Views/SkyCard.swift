@@ -3,9 +3,17 @@ import SwiftUI
 /// The weather under a reply (docs/API.md, Chat, attachments, `weather`; 2026-12-10): the day on its own sky, the
 /// colour of what it's doing (clear blue, cloud grey, rain slate, night navy), now or the day's high and low in
 /// large type, what's worth knowing, the hours across, and, asked about now, the week with each day's range on a
-/// bar against the week's.
+/// bar against the week's. The reply's one line (what it means for the user) is said in the card, not in a bubble
+/// over it (`note`; one object, not two: 2026-12-10).
 struct SkyCard: View {
     let weather: DigestWeather
+    var note: String? = nil
+
+    /// A reply short enough to go in the card instead of a bubble.
+    static func holds(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !t.isEmpty && t.count <= 160
+    }
 
     private var symbol: String { weather.now?.symbol ?? weather.symbol }
     private var day: Date? { weather.date.flatMap(Wire.day) }
@@ -14,7 +22,14 @@ struct SkyCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if weather.flags?.isEmpty == false || weather.now == nil {
+            if let note, !note.isEmpty {
+                Label { RichText(text: note, isError: false).font(.subheadline.weight(.medium)) } icon: {
+                    Image(systemName: weather.rain?.snow == true ? "snowflake"
+                          : weather.rain != nil ? "umbrella.fill" : "sparkle")
+                }
+                .font(.subheadline.weight(.medium))
+                .labelStyle(SkyLabel())
+            } else if weather.flags?.isEmpty == false || weather.now == nil {
                 Label { Text(Self.sentence(weather.summary)) } icon: {
                     Image(systemName: weather.rain?.snow == true ? "snowflake"
                           : weather.rain != nil ? "umbrella.fill" : "info.circle.fill")
@@ -83,10 +98,9 @@ struct SkyCard: View {
     private func hourStrip(_ hours: [DigestWeather.Hour]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 20) {
-                ForEach(Array(hours.enumerated()), id: \.element.id) { i, hour in
+                ForEach(hours) { hour in
                     VStack(spacing: 7) {
-                        Text(i == 0 && weather.now != nil ? "Now"
-                             : Wire.parse(hour.at)?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))) ?? "")
+                        Text(Self.hourLabel(hour.at))
                             .font(.caption.weight(.semibold)).opacity(0.85)
                         Image(systemName: SkyCard.filled(hour.symbol)).symbolRenderingMode(.multicolor)
                             .font(.title3).frame(height: 24)
@@ -127,6 +141,14 @@ struct SkyCard: View {
                 .accessibilityLabel("\(Wire.day(d.date)?.formatted(.dateTime.weekday(.wide)) ?? d.date): \(d.words), \(d.low) to \(d.high) degrees")
             }
         }
+    }
+
+    /// "Now" for the hour we're in (at night today's hours start at 07:00), else "14".
+    private static func hourLabel(_ at: String) -> String {
+        guard let date = Wire.parse(at) else { return "" }
+        let now = Date()
+        return date <= now && now < date.addingTimeInterval(3600) ? "Now"
+            : date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)))
     }
 
     /// "8–14°, rain from 17:00 (70%)" with a capital and a full stop.

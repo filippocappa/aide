@@ -1166,6 +1166,12 @@ private struct MessageRow: View {
     @State private var askingNote = false
     @State private var note = ""
 
+    /// A weather reply's one line goes in its card, not in a bubble over it (2026-12-10).
+    private var saidInCard: Bool {
+        !message.isError && SkyCard.holds(message.text)
+            && message.attachments.contains { if case .weather = $0 { true } else { false } }
+    }
+
     var body: some View {
         if message.role == .user {
             HStack {
@@ -1190,7 +1196,7 @@ private struct MessageRow: View {
             AskEntryCard(thread: thread) // the thread written out is for Professor; folded here (#64)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                if !message.text.isEmpty {
+                if !message.text.isEmpty && !saidInCard {
                     HStack(spacing: 0) {
                         RichText(text: message.text, isError: message.isError)
                             .replyBubble()
@@ -1203,7 +1209,16 @@ private struct MessageRow: View {
                     }
                 }
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, attachment in
-                    AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
+                    if saidInCard, case .weather = attachment {
+                        AttachmentCard(attachment: attachment, said: message.text, noteInside: true)
+                            #if os(iOS)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            #endif
+                            .contextMenu { menu }
+                            .overlay(alignment: .bottomTrailing) { rating }
+                    } else {
+                        AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
+                    }
                 }
             }
             .sensoryFeedback(.success, trigger: copied) { _, now in now }
@@ -1451,6 +1466,8 @@ struct AttachmentCard: View {
     var foldedErrands: Set<Int> = []
     /// The message's text above the card (an errand's question is said there, not again in its card).
     var said: String = ""
+    /// The weather card says `said` itself (`MessageRow.saidInCard`), on its first day.
+    var noteInside = false
     @EnvironmentObject private var chat: ChatViewModel
     @State private var expanded = false
     private static let fold = 5
@@ -1506,7 +1523,11 @@ struct AttachmentCard: View {
         case .charts(let charts):
             VStack(spacing: 10) { ForEach(charts) { ChartCard(chart: $0) } }
         case .weather(let days):
-            VStack(spacing: 10) { ForEach(days, id: \.self) { SkyCard(weather: $0) } }
+            VStack(spacing: 10) {
+                ForEach(Array(days.enumerated()), id: \.element) { i, day in
+                    SkyCard(weather: day, note: noteInside && i == 0 ? said : nil)
+                }
+            }
         case .unknown:
             EmptyView()
         }

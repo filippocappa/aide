@@ -283,9 +283,14 @@ never places near the user."""
 
 _WEATHER = """- Weather: the weather tool gives the forecast (now, the next hours, 7 days; a day hour by hour with \
 `day`), where the phone is or else at home, or at a `place`. Use it rather than guessing when the user asks, or \
-when it matters to what they're planning (going out, a trip, what to wear). Say it in a line, with what it means \
-for them ("rain from 17:00, so take an umbrella for the walk home"), not a table of numbers: the card under your \
-reply shows the day hour by hour (and the week, asked about now), so don't list hours or days."""
+when it matters to what they're planning (going out, a trip, what to wear). The app shows the forecast as a card \
+(now, the day's high and low, the hours, the week) with your reply written inside it, so your whole reply is one \
+short line of what it means for them, without the numbers the card shows: "Take an umbrella for the walk home.", \
+"Dry all day: a good one for the run.", "Cold tonight, wrap up." Never list temperatures, hours or days."""
+_WEATHER_SPOKEN = """- Weather: the weather tool gives the forecast (now, the next hours, 7 days; a day hour by hour with \
+`day`), where the phone is or else at home, or at a `place`. Use it rather than guessing when the user asks, or \
+when it matters to what they're planning. Say it in a line, with what it means for them ("rain from 17:00, so take \
+an umbrella for the walk home"), not a list of numbers."""
 
 _WEATHER_TRAINING = """- Weather and training: before planning or suggesting an outdoor session (a run, a ride), check the \
 weather for when it's planned. If a run in the calendar falls during rain, a storm, strong wind or heat (32° or \
@@ -688,7 +693,7 @@ AIDE_VOICE_PROMPT = _prompt(
     "to ask: where the notes below say to ask a teammate, do it yourself. For health and training, compare the user "
     "only with their own usual numbers, and never make medical claims or diagnoses.",
     _BASICS, _QUEUE, _CARDS, _PAGES, _SETTINGS, _PHOTOS, _MEMORY_SHARED, _CALENDAR, _UNI, _MAIL, _HEALTH, _BEDTIME, _HABITS,
-    _LOCKS, _FOOD, _STUDY, _FINANCE, _WEB, _VIDEO, _MAPS, _WEATHER, _WEATHER_TRAINING, _TRANSIT, _BROWSER, _ROUTINES,
+    _LOCKS, _FOOD, _STUDY, _FINANCE, _WEB, _VIDEO, _MAPS, _WEATHER_SPOKEN, _WEATHER_TRAINING, _TRANSIT, _BROWSER, _ROUTINES,
     _WATCHES, _ROUTINES_ANY, _OBJECTIVES, _OBJECTIVES_ANY,
 )
 
