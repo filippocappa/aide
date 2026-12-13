@@ -1326,7 +1326,7 @@ passed before it's recorded (`passed` on the course, or Professor's `course_pass
 `[{"course": 4, "name": "business law", "grade": "21" or null, "on": "2026-12-03", "from": "user" or "esse3"}]`.
 Study now, study plans and tomorrow's plan follow, since they read the plan's targets; marking one passed archives
 its study plan. `GET /v1/study` gives a passed course `"passed": {"grade", "on", "from"}` and `next_exam: null`; the
-app leaves it out of practice rounds, Review and the plans, and lists it last with "Passed · 21".
+app leaves it out of practice rounds, Review and the plans, and lists it last with "Passed · 28".
 
 **The work,** per written notebook topic (only the topics a mid-term covers, when the user picked them):
 - learn: its words at 60 a minute, less the larger of its lesson's progress and the share of its questions and cards

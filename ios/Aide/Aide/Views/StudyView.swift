@@ -756,7 +756,7 @@ extension StudyFile {
     var title: String { name.lowercased().hasSuffix(".pdf") ? String(name.dropLast(4)) : name }
 }
 
-/// A passed course's capsule: "Passed · 21"; on its page, whether it's recorded yet.
+/// A passed course's capsule: "Passed · 28"; on its page, whether it's recorded yet.
 struct PassedTag: View {
     let passed: CoursePassed
     var long = false
