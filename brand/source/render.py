@@ -233,8 +233,8 @@ def logo_pngs():
 
 
 def promo():
-    # GitHub's social preview (Settings → General → Social preview): 1280 × 640, under 1 MB.
-    yield "promo/social-preview.png", 1280, 640, 1, f"""
+    # GitHub's social preview (Settings → General → Social preview): 1280 × 640 at 2x, kept under 1 MB.
+    yield "promo/social-preview.png", 1280, 640, 2, f"""
 <div style="position:absolute;inset:0;{SAND_BG}"></div>
 <div style="position:absolute;left:96px;top:0;bottom:0;width:560px;display:flex;flex-direction:column;justify-content:center">
   <div style="display:flex;align-items:center;gap:6px;margin-left:-14px">{mark(pebble_d(), INK, 150)}{wordmark(112, INK)}</div>
@@ -247,17 +247,20 @@ def promo():
 <div style="position:absolute;left:676px;top:52px">{phone("chat", 262, -4)}</div>
 """
 
-    yield "promo/iphone.png", 1600, 900, 2, f"""
+    yield "promo/iphone.png", 1600, 940, 2, f"""
 <div style="position:absolute;inset:0;{SAND_BG}"></div>
-<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:28px;padding-top:10px">
+<div style="position:absolute;top:50px;width:100%;display:flex;flex-direction:column;align-items:center">
+  <div style="display:flex;align-items:center;gap:2px;margin-left:-10px">{mark(pebble_d(), INK, 76)}{wordmark(54, INK)}</div>
+  <p style="margin-top:12px;font:400 20px/1.4 {FONT};color:rgba(52,65,63,.62)">
+    A personal assistant for one person, through chat.</p>
+</div>
+<div style="position:absolute;left:0;right:0;top:206px;display:flex;align-items:flex-start;justify-content:center;gap:28px">
   {phone("health", 236, 0, "margin-top:120px")}
   {phone("errands", 262, 0, "margin-top:40px")}
   {phone("chat", 290)}
   {phone("booking", 262, 0, "margin-top:40px")}
   {phone("food", 236, 0, "margin-top:120px")}
 </div>
-<div style="position:absolute;left:48px;bottom:40px;display:flex;align-items:center;gap:14px">
-  {mark(pebble_d(), INK, 64)}{wordmark(44, INK)}</div>
 """
 
     yield "promo/mac.png", 1400, 860, 2, f"""

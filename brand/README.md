@@ -10,7 +10,7 @@ by the two scripts in [`source/`](source); nothing is hand-edited.
 | [`logo/`](logo) | SVG masters: Pebble in black, Slate and white, the small cut, the faces, the props at work, the breathing animation |
 | [`png/`](png) | PNG exports: the same marks at 1024 px, the lockups, the avatar, the 3D Pebble, the faces and poses in 3D, the app icon (light and dark) |
 | [`promo/`](promo) | Ready-made images: GitHub's social preview, iPhone and Mac shots, the faces, the palette |
-| [`screenshots/`](screenshots) | The app as it is: [iPhone](screenshots/iphone) (600 × 1300) and [Mac](screenshots/mac) (1600 × 930) |
+| [`screenshots/`](screenshots) | The app as it is: [iPhone](screenshots/iphone) (900 × 1950) and [Mac](screenshots/mac) (2400 × 1394) |
 | [`source/`](source) | `pebble.py` (the geometry, writes `logo/` and the app icon's layer) and `render.py` (writes `png/` and `promo/`) |
 
 ## Pebble
@@ -84,8 +84,9 @@ The pages' own hues (Study's purple, Health's green) are the app's, not the bran
 <p align="center"><img src="promo/iphone.png" width="100%" alt="Five iPhone screens: Health, an errand's results, the chat with a Glovo order waiting for Confirm, a booked train, Food"></p>
 <p align="center"><img src="promo/mac.png" width="100%" alt="The Mac app: Study, Health and the chat"></p>
 
-- `promo/social-preview.png` (1280 × 640) is sized for GitHub: the repo's Settings → General → Social preview.
-- `promo/iphone.png` (3200 × 1800) and `promo/mac.png` (2800 × 1720) are for slides and posts.
+- `promo/social-preview.png` (2560 × 1280, GitHub's 1280 × 640 at 2×, under 1 MB) is for the repo's Settings → General →
+  Social preview.
+- `promo/iphone.png` (3200 × 1880) and `promo/mac.png` (2800 × 1720) are for slides and posts.
 - The raw screens are in `screenshots/`. Chat, booking, errands, places, checkout, Health and Food show a made-up
   day (13 December 2026) on a copy of the server with the private parts taken out: the errands (a Glovo order at
   its Confirm, a Frecciarossa booked, dumbbells, a fish restaurant) never ran for real. Study and Screen are real.

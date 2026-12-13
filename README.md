@@ -8,98 +8,199 @@
 <h1 align="center">Aide</h1>
 
 <p align="center">
-  A personal assistant for one person, backed by Claude.<br>
-  Calendar, reminders, mail, health, habits, study notes, trams and errands on the web, through chat on the phone and the Mac.
+  A personal assistant for one person, backed by Claude, on your own server.<br>
+  It runs errands on the web, keeps your calendar, reminders and mail, plans your study and looks after your health,
+  through one chat on the iPhone and the Mac.
 </p>
+
+<p align="center">
+  <a href="#run-your-own">Run your own</a> ·
+  <a href="#set-it-up-with-an-ai-agent">Set it up with an AI agent</a> ·
+  <a href="#change-it">Change it</a> ·
+  <a href="docs/API.md">API</a> ·
+  <a href="brand">Brand</a>
+</p>
+
+<p align="center"><img src="brand/promo/iphone.png" width="100%" alt="Five iPhone screens: Health, an errand's results, the chat with a Glovo order waiting for Confirm, a booked train, Food"></p>
 
 ---
 
-Aide is a Python server that runs on a home machine and an app for iPhone and Mac that talks to it over Tailscale. You chat with
-**Aide**, which hands the work to a small team of specialists, each with its own chats, tools and memory:
+## What it is
 
-| Agent | Looks after |
-|---|---|
-| **Aide** | the orchestrator: web, maps, memory, routines, errands in its own browser; asks the others |
-| **Secretary** | calendar (iCloud), reminders (Apple Reminders), mail (Gmail), trams and buses (GTT, Turin) |
-| **Professor** | courses, lectures, study files, course notebooks, quizzes and practice exams, focus sessions |
-| **Coach** | Apple Health, sleep and recovery, habits, food, Screen Time locks |
-| **Finance** | money: linked bank accounts, Apple Pay taps, budget, subscriptions. **Off since 2026-11-29** (see [Banks](#banks)) |
+Aide is two things: a Python server that runs on a machine at home, and an app for iPhone and Mac that talks to it
+over [Tailscale](https://tailscale.com). You chat with **Aide**. You see only Aide, but inside the server its work is
+split into areas (calendar and mail, study, health), each with its own prompt, tools and memory. A quick router picks
+the right one for each message, so a turn loads only the rules it needs.
 
-Anything destructive or outward-facing (sending mail, deleting an event, moving a reminder, placing an order) is
-queued in code and runs only after you tap **Confirm** in the app. The model never runs it directly.
+**Nothing outward-facing happens without you.** Anything that sends, pays, books or deletes (a mail, an order, a
+moved event) is queued in code and runs only after you tap **Confirm** in the app. The model can't run it itself.
 
-On the phone the app has five tabs:
+What it does, day to day:
 
-- **Team:** the chats with Aide and the specialists, the briefing, what's waiting for you, and Today (habits and
-  objectives).
-- **Study:** Professor's courses, with Study now, practice rounds, notebooks, lessons and quizzes, and focus
-  sessions that lock the phone and the Mac while you study (see [Studying](#studying) and
-  [Focus sessions](#focus-sessions)).
-- **Health:** Coach's Body and Food. Body has the Strain, Recovery and Sleep scores, last night's numbers against
-  your usual (see [Health scores](#health-scores)) and weight against its goal; Coach works out tonight's bedtime
-  back from a steady wake time and nudges you in the evening. Food has meals from a photo, a description or a
-  barcode.
-- **Screen:** Usage (screen time by day, week or month) and Rules: the locks, on a schedule or for now, and the
-  daily limits (see [Screen Time](#screen-time)).
-- **Settings.**
+- **Errands on the web.** Aide has its own Chrome on the server. Ask it to find the cheapest dumbbells, book the
+  07:00 train to Milan or order your usual lunch on Glovo: it searches, fills the cart, and stops at the checkout
+  with the total for your Confirm. After a purchase it shows the site's own confirmation (the order number, the
+  PNR), or says plainly that the site didn't confirm it. It also keeps price watches and timed drops.
+- **Calendar, reminders and mail.** iCloud Calendar, Apple Reminders (synced on the phone, with Apple's own alarms),
+  Gmail (read; replies drafted, sent after Confirm), tickets and parcels found in the mail, Turin's trams and buses,
+  and when to leave for the next event.
+- **Briefings.** A wake-up briefing, and evening, weekly and monthly digests: the day's calendar, reminders, mail,
+  sleep and weather. At 21:00 it asks what tomorrow holds and proposes the day as one card.
+- **Study.** Course files from Moodle, lecture notes from recordings, a notebook per course in Obsidian, practice
+  rounds built from the exam, spaced repetition, an exam plan with the hours still needed, and focus sessions that lock
+  the phone and the Mac while you study.
+- **Health and food.** Strain, Recovery and Sleep scores from Apple Health, against your own past; tonight's bedtime
+  worked back from a steady wake time; habits; meals from a photo, a description or a barcode.
+- **Screen Time.** Locks and daily limits held on both devices: Apple's Screen Time on the phone, and on the Mac a
+  helper that closes apps and websites itself, with a browser extension.
+- **Voice.** Dictation, and live calls on a voice that runs on your own GPU.
 
-The briefings (the wake-up one, evening, week, month) bring the day's calendar, reminders, mail, sleep and the
-weather where you are; Secretary drafts replies to mail that asks something of you, sent only from the app.
-
-Around them are routines and watches (an agent's scheduled job, or a check that posts only when something needs
-you), widgets, and Live Activities on the Lock Screen and in the Dynamic Island (the next tram, the next event, an
-agent at work, a focus session's round, the time to bedtime).
-
-Study is planned for you. From each course's next exam, the free days before it and what you already know, the **exam
-plan** works out the hours still needed and the study week (no model call; the hours are a ceiling, not a target). At
-21:00 Aide asks what else tomorrow holds, in its Tomorrow chat and its own notification beside the evening digest's,
-and proposes the day as one card: what you said first, then the study blocks in whole quarter hours around it,
-lunch and dinner left free. Nothing is in the calendar until you tap Add; with no answer in 90 minutes it proposes the
-study around the calendar alone. A study session you move earlier is announced at its new time.
-
-**Nudges** come while you're still at a device: firmer ones toward bedtime, and a nudge (then a short lock) if you
-drift off the Work list during a study or `#focus` event. The phone and the Mac decide when, since they know whether
-you're there; the server keeps what was shown and the answers, and Coach mentions them kindly in the evening digest.
-Bedtime's own lock is never touched by them.
-
-The **Mac app** is the same app in a window. It has the sections in a sidebar, and Pebble in the menu bar for a quick
-look (the day at a glance, the week, what's waiting). Hold **fn ⌥** anywhere for [Peek](#peek-on-the-mac), Aide's board over
-whatever is on screen. It also has its own screen time: the Mac counts its apps and websites and enforces the phone's
-locks itself, websites included, through Aide's browser extension (see [Screen Time](#screen-time)). That part runs in a small helper, **Aide Guard**, which launchd starts at login and restarts if it stops,
-so a quit Aide doesn't leave Bedtime unenforced.
-
-Chats are kept on the device, so you can read them, and write in them, offline: what you write waits and is sent when
-the server is back, each message once. Old chats are grouped (Pinned, Today, This week, Earlier) and archived after
-14 days untouched; a new message brings one back.
-
-The API is in [docs/API.md](docs/API.md), the contract between the server and the app. The original plan is in
-[docs/archive/SPEC.md](docs/archive/SPEC.md), [CLAUDE.md](CLAUDE.md) is how it's built now and
-[docs/HISTORY.md](docs/HISTORY.md) how it got there.
+On the phone the app has five tabs: **Chat** (Aide's home chat, one endless conversation), **Today**, **Goals**,
+**Study** and **You** (Health, Screen and Settings). The **Mac app** is the same app in a window, with Pebble in the
+menu bar and [Peek](#peek-on-the-mac): hold **fn ⌥** anywhere for Aide's board over whatever is on screen. Chats are
+kept on the device, so you can read and write them offline; what you write is sent when the server is back.
 
 ## Screenshots
 
-**iPhone:** Study, a course, Health (Body, Food) and Screen.
+The chat, errands, Health and Food show a made-up day on a copy of the server; Study and Screen are real.
 
 <p align="center">
-  <img src="brand/screenshots/iphone/study.webp" width="32%" alt="Study: Professor's line, what's up next, the courses">
-  <img src="brand/screenshots/iphone/course.webp" width="32%" alt="A course: Learn, Quiz me, Practice exam, the dates, how well you know it">
-  <img src="brand/screenshots/iphone/health.webp" width="32%" alt="Health, Body: Strain, Recovery and Sleep, Coach's line, last night">
+  <img src="brand/screenshots/iphone/chat.webp" width="24%" alt="An order from Glovo waiting at the checkout for Confirm">
+  <img src="brand/screenshots/iphone/checkout.webp" width="24%" alt="Review and confirm: the items, the delivery time and the total">
+  <img src="brand/screenshots/iphone/booking.webp" width="24%" alt="A Frecciarossa booked, with the PNR the site gave">
+  <img src="brand/screenshots/iphone/errands.webp" width="24%" alt="The cheapest dumbbells, with the products">
 </p>
 <p align="center">
-  <img src="brand/screenshots/iphone/food.webp" width="32%" alt="Health, Food: the week, the day's score, macros, Log a meal">
-  <img src="brand/screenshots/iphone/screen.webp" width="32%" alt="Health, Screen: time a day, focus, the apps">
+  <img src="brand/screenshots/iphone/health.webp" width="24%" alt="Health: Strain, Recovery and Sleep, last night">
+  <img src="brand/screenshots/iphone/food.webp" width="24%" alt="Food: the day's calories, macros, Log a meal">
+  <img src="brand/screenshots/iphone/study.webp" width="24%" alt="Study: practice rounds, the plan, the courses">
+  <img src="brand/screenshots/iphone/screen.webp" width="24%" alt="Screen: time a day, the apps">
 </p>
 
-**Mac:** Study, Health, Food and Screen, with the sidebar.
+<p align="center"><img src="brand/promo/mac.png" width="100%" alt="The Mac app: Study, Health and the chat"></p>
 
-<p align="center">
-  <img src="brand/screenshots/mac/study.webp" width="49%" alt="Mac, Study">
-  <img src="brand/screenshots/mac/health.webp" width="49%" alt="Mac, Health">
-</p>
-<p align="center">
-  <img src="brand/screenshots/mac/food.webp" width="49%" alt="Mac, Food">
-  <img src="brand/screenshots/mac/screen.webp" width="49%" alt="Mac, Screen: this Mac's apps and websites">
-</p>
+The API is in [docs/API.md](docs/API.md), the contract between the server and the app. [CLAUDE.md](CLAUDE.md) is the
+map of the code and how it's built now, [docs/HISTORY.md](docs/HISTORY.md) how it got there, and
+[docs/archive/SPEC.md](docs/archive/SPEC.md) the original plan.
+
+## Run your own
+
+Aide is built for one person on their own machine, with nothing shared: your server, your tailnet, your keys.
+Everything personal lives in `.env` (git-ignored) and in `data/` (git-ignored), never in the code.
+
+**You need:**
+- A Linux machine that stays on (a mini PC is plenty; an NVIDIA GPU only for lecture transcription), with
+  Python 3.12, [uv](https://docs.astral.sh/uv/) and `poppler-utils` (for the study PDFs).
+- [Tailscale](https://tailscale.com) on that machine and on your iPhone (the free plan is fine). The server
+  listens on localhost only; `tailscale serve` publishes it to your tailnet with a real HTTPS certificate. Nothing
+  is open to the internet.
+- An [OpenRouter](https://openrouter.ai) or Anthropic API key.
+- A Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) for the app,
+  and an Apple ID. A free one signs a build for your own phone for 7 days. Push notifications, and installs that last a
+  year, need the paid Developer Program.
+
+**Server:**
+
+```bash
+git clone https://github.com/filippocappa/aide ~/Developer/aide   # the systemd units expect this path
+cd ~/Developer/aide
+cp .env.example .env              # see the steps below
+uv sync && uv run pytest
+# run it as a service: see "Running as a service" below, then
+sudo tailscale serve --bg http://127.0.0.1:8787    # https://<machine>.<tailnet>.ts.net
+```
+
+**App:**
+
+```bash
+cd ios/Aide
+cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig
+#   DEVELOPMENT_TEAM: your team ID. AIDE_BUNDLE_ID: a bundle ID of your own (and APNS_BUNDLE_ID in .env to match).
+#   A free Apple ID: leave AIDE_ENTITLEMENTS out (no push).
+xcodegen generate
+open Aide.xcodeproj               # run the Aide scheme on your phone, AideMac on the Mac
+```
+
+In the app, Settings: the server URL (`https://<machine>.<tailnet>.ts.net`) and your `AIDE_API_TOKEN`. Both are
+kept on the device (the token in the Keychain). The Mac app asks for them once, the same way.
+
+**Tuned for its first user, so check these:** the time zone (`AIDE_TIMEZONE`); the calendars the study side
+reads (`AIDE_STUDY_CALENDAR`, `AIDE_EXAM_CALENDAR`: a course is an event title that repeats there); practice exams
+score +1 / −0.25 / 0, as in one university's exams (`src/aide/quiz.py`); the Gmail consent screen's home page and
+privacy policy (make your own, see [Gmail](#gmail)); the agents' prompts, in `src/aide/agents.py`.
+
+### Set it up with an AI agent
+
+The quickest way in is to let a coding agent ([Claude Code](https://claude.com/claude-code), or any other that can
+run commands) do the setup with you. Open it in an empty folder on the machine that will be the server and paste:
+
+```text
+I want to run Aide (https://github.com/filippocappa/aide), a personal assistant, on my own machine.
+
+1. Clone it to ~/Developer/aide (its systemd units expect that path). Read README.md, the "Run your own" part and
+   the sections it links to, and CLAUDE.md, the map of the code and the rules it keeps.
+2. Look at what this machine has (Linux or macOS, Python 3.12, uv, poppler, Tailscale, an NVIDIA GPU) and tell me
+   what's missing before you install anything.
+3. Make .env from .env.example. Ask me for each value one at a time and tell me where to get it. Secrets go in
+   .env only: never in the code, in a commit or in your replies.
+4. Get the basics working first: uv sync, the tests, the server on localhost, then tailscale serve so my phone
+   can reach it. Show me that it answers.
+5. Then the app, on my Mac: Signing.local.xcconfig with my team ID and a bundle ID of my own, xcodegen, and a
+   build for my iPhone. Tell me what to type in the app's Settings.
+6. Aide was made for one student in Turin. Go through "Tuned for its first user" in the README with me and
+   change what doesn't fit (time zone, language, the study calendars; Moodle, Esse3, UniTo and GTT are that
+   university's and that city's, so leave them off unless they're mine).
+7. Only then ask which optional parts I want (iCloud Calendar, Gmail, push, web search and Maps, transcription,
+   errands) and set them up one at a time, following their sections in the README.
+
+Ask before anything that uses sudo, installs system-wide or costs money, and tell me what you did at each step.
+```
+
+### Setup, step by step
+
+1. **Env file.** `cp .env.example .env` and fill in your OpenRouter (or Anthropic) key, `AIDE_TIMEZONE` and
+   `AIDE_API_TOKEN` (the app's token).
+2. **iCloud Calendar (optional).** Create an app-specific password at account.apple.com → Sign-In and Security, and set `ICLOUD_EMAIL` and `ICLOUD_APP_PASSWORD`. Without them the calendar tools are off.
+3. **Gmail (optional).** See [Gmail](#gmail) below. Without it the mail tools are off.
+   **Web search and Maps (optional)** are in [Web search and Maps](#web-search-and-maps); without their keys those tools are off.
+4. **Push (optional).** See [Push notifications](#push-notifications). Without it nothing reaches the phone
+   unless the app is open.
+5. **Lecture transcription (optional).** On a box with an NVIDIA GPU and `ffmpeg`, `uv sync --extra whisper` adds
+   faster-whisper, NVIDIA's NeMo and the CUDA libraries (about 8 GB). English goes to Parakeet (about 2.4 GB), the
+   rest to Whisper (about 1.6 GB); both download on first use.
+   Without it, lectures from photos and text still work.
+6. **Run.** `uv sync && uv run aide` (`uv sync --extra whisper` on the server). The API listens on localhost;
+   `tailscale serve` publishes it to the phone.
+
+Aide can list, search and create events on your iCloud calendars right away. Moving or deleting an event is queued: the app shows exactly what will change, and nothing happens until you confirm. Queued actions expire after 30 minutes. Recurring events are listed but can't be changed yet.
+
+## Change it
+
+Aide is made to be changed with an AI agent. [CLAUDE.md](CLAUDE.md) is written for one: where each part lives,
+how to build and test it, and the rules the code keeps (Claude Code reads it by itself). To change something, open
+the agent in the repo and paste, with your idea at the end:
+
+```text
+Read CLAUDE.md first: it's the map of this repo and the rules it keeps. Then help me change Aide.
+Server code is in src/aide (Python, uv), the app in ios/Aide (SwiftUI, iPhone and Mac).
+Show me a short plan before writing code. Keep `uv run pytest` green; for the app, build both the Aide and the
+AideMac schemes. If the change touches what the server and the app send each other, update docs/API.md in the same
+commit and keep the old fields working. Anything that sends, pays, books or deletes goes through the confirmation
+queue, never straight from the model.
+
+What I want: <your idea>
+```
+
+Good places to start:
+
+- **How Aide talks:** its personality is a text you can edit in the app (the agent sheet → Identity), or `DEFAULT` in
+  `src/aide/persona.py`.
+- **What each area knows and can do:** the prompts and tool sets in `src/aide/agents.py`; a new tool goes in
+  `src/aide/tools/`.
+- **When things happen:** the digests and their times in `src/aide/digest.py`, background jobs in
+  `src/aide/scheduler.py`.
+- **The look:** Pebble and the brand in [`brand/`](brand) (change `brand/source/pebble.py`, don't redraw the files),
+  the app's colours in `ios/Aide/Aide/Support/Theme.swift`.
 
 ## How it fits together
 
@@ -154,7 +255,7 @@ flowchart TB
 The Health page opens on three rings, Bevel-style: **Strain**, **Recovery** and **Sleep**, each 0–100 and each
 opening a page with what it's made of and the last 30 days. They're worked out on the server (`scores.py`, contract
 in [docs/API.md](docs/API.md), "Scores") from the days the app uploads from Apple Health, against your own past
-rather than population norms, so Coach, the wake-up briefing and the app all quote the same numbers. None of it is
+rather than population norms, so Aide, the wake-up briefing and the app all quote the same numbers. None of it is
 medical advice.
 
 | Score | From | How |
@@ -170,7 +271,7 @@ constants are at the top of `scores.py`.
 
 ## How study notes are made
 
-Professor turns everything a course produces (lecture recordings, slides, Moodle PDFs) into notes you can study
+Aide turns everything a course produces (lecture recordings, slides, Moodle PDFs) into notes you can study
 from, in Obsidian on the phone and the Mac. Two kinds of notes come out of it:
 
 - **Lecture notes**: one page per lecture, written as soon as the lecture is in. A lecture can also be your own
@@ -180,7 +281,7 @@ from, in Obsidian on the phone and the Mac. Two kinds of notes come out of it:
 - **Writing in Aide's pages**: add a line to a topic, its exercises or a lecture's notes, as rough as you like, or a
   question ("why does IS slope down??"). Ten minutes after you stop, Aide rewrites only what you added in the page's
   style (the rest is left exactly as it was) and answers a question in a folded box under it, also kept in the
-  course chat for follow-ups. Professor says so in the course chat, without a push; "undo" puts your version back.
+  course chat for follow-ups. Aide says so in the course chat, without a push; "undo" puts your version back.
 - **A course notebook**: an Introduction on the exam, then one page per topic in the order it's taught, with an
   explanation, key terms, formulas, worked examples, figures from the slides, exam-style questions with checked
   answer keys, and flashcards. It grows as new material comes in, but nothing is written until you say yes.
@@ -205,7 +306,7 @@ flowchart TD
 
     Lecture --> LNotes["✍️ Lecture notes<br/>one model call"]
     LNotes --> Sources["Vault: Sources/"]
-    LNotes -->|"posted"| Chat["Course chat with Professor"]
+    LNotes -->|"posted"| Chat["Course chat"]
 
     LNotes -->|"new material"| Triage
     Files -->|"new material"| Triage["🔎 Triage against the outline<br/>Haiku"]
@@ -228,7 +329,7 @@ flowchart TD
 
 The model calls run in background workers, one job at a time, outside the chat turn that asked for them. They go
 through OpenRouter or through your Claude plan (Claude Code on the server, `claude -p`), as set in the app under
-Settings → *Claude plan*. When the plan hits its limit, the job pauses and Professor asks whether to wait
+Settings → *Claude plan*. When the plan hits its limit, the job pauses and Aide asks whether to wait
 for the reset or finish on OpenRouter.
 
 ### Starting a notebook
@@ -236,7 +337,7 @@ for the reset or finish on OpenRouter.
 ```mermaid
 sequenceDiagram
     actor You
-    participant P as Professor<br/>(course chat)
+    participant P as Aide<br/>(course chat)
     participant W as Notebook worker
     participant M as Model
     participant V as Obsidian vault
@@ -322,7 +423,7 @@ these are guesses. Check `/usage` in Claude Code on the server for the real pict
 
 | Plan | 100 slides | A whole course's notebook |
 |---|---|---|
-| **Pro** | a good share of one 5-hour window | likely 2–3 windows: Aide pauses at the limit, and Professor asks whether to wait or finish on OpenRouter |
+| **Pro** | a good share of one 5-hour window | likely 2–3 windows: Aide pauses at the limit and asks whether to wait or finish on OpenRouter |
 | **Max 5x** (5× Pro) | a small part of a window | about one window |
 | **Max 20x** | hardly noticed | a fraction of a window |
 
@@ -334,7 +435,7 @@ same window.
 The Study tab opens on what to do now, built from each course's next exam and the exam plan (no model call):
 
 - **Study now** is one ~25-minute round for the nearest exam: what's due for review, then the next item of that
-  course's **study plan** (a topic to learn, practice, a mock, a review, one a day up to the exam; Professor lays it
+  course's **study plan** (a topic to learn, practice, a mock, a review, one a day up to the exam; Aide lays it
   out or changes it when you ask). Late items stay in order, and what you finish ticks itself.
 - **Practice rounds** are the main way in: a few chapters at a time, then a mix of those so far. Most questions are
   a short case, the rest a precise rule (a threshold, a deadline), each with four options and a folded hint (the
@@ -349,7 +450,7 @@ The Study tab opens on what to do now, built from each course's next exam and th
   asks the checks out loud and marks the spoken answer. Without an ElevenLabs key the device's voice reads.
 - **Spaced repetition** (FSRS) over every question and flashcard picks what's due; in the three weeks before an exam
   items come due sooner.
-- **Ask Professor** about a passage, a lesson's step or text selected in a PDF, with the course file open beside him.
+- **Ask** about a passage, a lesson's step or text selected in a PDF, with the course file open beside the answer.
 
 ElevenLabs, optional: `ELEVENLABS_API_KEY` in `.env` (`ELEVENLABS_MODEL`, default Flash v2.5; `ELEVENLABS_VOICE_EN`
 and `ELEVENLABS_VOICE_IT` to change the voices). Each step is made once per language and voice and kept in
@@ -358,7 +459,7 @@ and `ELEVENLABS_VOICE_IT` to change the voices). Each step is made once per lang
 ## Focus sessions
 
 A focus session is study in rounds with breaks between them: 25/5 × 4, 50/10 × 2, or your own (rounds of 15–120 min,
-up to 8). Start one with **Focus** on a course or topic page, from a review session, or by asking Professor
+up to 8). Start one with **Focus** on a course or topic page, from a review session, or by asking Aide
 ("focus on chapter 3 for an hour").
 
 - **Rounds lock.** Each round is a strict Screen Time lock over everything except what you study with. On the phone
@@ -368,11 +469,11 @@ up to 8). Start one with **Focus** on a course or topic page, from a review sess
 - **A round holds to its end**: it's strict, so the app has no way to end it early. A break ends freely.
 - **On the Lock Screen and in the Dynamic Island**, a Live Activity shows the round or break, the time left and the
   topic, with a sound at each switch.
-- **At the end**, Professor posts the session in the course chat (rounds, minutes, why it ended early if it did), and
-  the app offers five quick multiple-choice questions on what you studied (no model call). Professor adds how they
+- **At the end**, Aide posts the session in the course chat (rounds, minutes, why it ended early if it did), and
+  the app offers five quick multiple-choice questions on what you studied (no model call). Aide adds how they
   went.
-- **It counts.** Minutes per course go into Professor's study progress and plans, the `focus` objectives measure, and
-  what Coach sees of your day.
+- **It counts.** Minutes per course go into the study progress and plans, the `focus` objectives measure, and
+  the evening digest's look at your day.
 
 ## Screen Time
 
@@ -399,12 +500,10 @@ and it's gone. A quick tap keeps it open until Esc, a click outside the tiles, o
 is left to that shortcut. It needs Aide in System Settings → Privacy & Security → Accessibility (asked once; Settings →
 This Mac has the button, and switches Peek off).
 
-- **Ask.** Typing goes to the ask box, and the reply is written under it on the board: the step it's on, the team's
-  talk, the words and the chat's cards, with Confirm for anything that needs your OK. Continue in Aide opens the chat.
-- **Hand off.** Right-click a tile to open its section in Aide or ask its agent about it (Secretary for the week,
-  Coach for the body and food, Professor for study).
+- **Ask.** Typing goes to the ask box, and the reply is written under it on the board: the step it's on, the words and the chat's cards, with Confirm for anything that needs your OK. Continue in Aide opens the chat.
+- **Hand off.** Right-click a tile to open its section in Aide or ask Aide about it.
 - **Make it yours.** Arrange (in the corner) lets you drag tiles to move them, drag their ↔ to span up to four
-  columns, and remove or add them: the week, the glance, the team, what's waiting, Body's three rings, habits (ticked
+  columns, and remove or add them: the week, the glance, the chat, what's waiting, Body's three rings, habits (ticked
   there), food today, today's study plan, weather, bedtime, trams near you, and web pages (and money, while Finance
   is on).
 - **Web pages** stay live in their tile (log in once, follow links) and are read again every 5 min, 15 min, an hour,
@@ -478,73 +577,9 @@ src/aide/
   lang.py                Italian or English
   backup.py              nightly backup of data/ (run by deploy/aide-backup.timer)
 ios/Aide/                the app (SwiftUI): iPhone (iOS 17+) and Mac (target AideMac, macOS 14+)
-brand/                   the brand kit: Pebble and its family, colours, screenshots, promo images
+brand/                   the brand kit: Pebble, colours, screenshots, promo images
 deploy/                  systemd units, host-claim, aide-status.py (what's going on on the machine, for the app's status line)
 ```
-
-## Run your own
-
-Aide is built for one person on their own machine, with nothing shared: your server, your tailnet, your keys.
-Everything personal lives in `.env` (git-ignored) and in `data/` (git-ignored), never in the code.
-
-**You need:**
-- A Linux machine that stays on (a mini PC is plenty; an NVIDIA GPU only for lecture transcription), with
-  Python 3.12, [uv](https://docs.astral.sh/uv/) and `poppler-utils` (for the study PDFs).
-- [Tailscale](https://tailscale.com) on that machine and on your iPhone (the free plan is fine). The server
-  listens on localhost only; `tailscale serve` publishes it to your tailnet with a real HTTPS certificate. Nothing
-  is open to the internet.
-- An [OpenRouter](https://openrouter.ai) or Anthropic API key.
-- A Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) for the app,
-  and an Apple ID. A free one signs a build for your own phone for 7 days. Push notifications, and installs that last a
-  year, need the paid Developer Program.
-
-**Server:**
-
-```bash
-git clone https://github.com/filippocappa/aide ~/Developer/aide   # the systemd units expect this path
-cd ~/Developer/aide
-cp .env.example .env              # see the steps below
-uv sync && uv run pytest
-# run it as a service: see "Running as a service" below, then
-sudo tailscale serve --bg http://127.0.0.1:8787    # https://<machine>.<tailnet>.ts.net
-```
-
-**App:**
-
-```bash
-cd ios/Aide
-cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig
-#   DEVELOPMENT_TEAM: your team ID. AIDE_BUNDLE_ID: a bundle ID of your own (and APNS_BUNDLE_ID in .env to match).
-#   A free Apple ID: leave AIDE_ENTITLEMENTS out (no push).
-xcodegen generate
-open Aide.xcodeproj               # run the Aide scheme on your phone, AideMac on the Mac
-```
-
-In the app, Settings: the server URL (`https://<machine>.<tailnet>.ts.net`) and your `AIDE_API_TOKEN`. Both are
-kept on the device (the token in the Keychain). The Mac app asks for them once, the same way.
-
-**Tuned for its first user, so check these:** the time zone (`AIDE_TIMEZONE`); the calendars the study side
-reads (`AIDE_STUDY_CALENDAR`, `AIDE_EXAM_CALENDAR`: a course is an event title that repeats there); practice exams
-score +1 / −0.25 / 0, as in one university's exams (`src/aide/quiz.py`); the Gmail consent screen's home page and
-privacy policy (make your own, see [Gmail](#gmail)); the agents' prompts, in `src/aide/agents.py`.
-
-### Setup, step by step
-
-1. **Env file.** `cp .env.example .env` and fill in your OpenRouter (or Anthropic) key, `AIDE_TIMEZONE` and
-   `AIDE_API_TOKEN` (the app's token).
-2. **iCloud Calendar (optional).** Create an app-specific password at account.apple.com → Sign-In and Security, and set `ICLOUD_EMAIL` and `ICLOUD_APP_PASSWORD`. Without them the calendar tools are off.
-3. **Gmail (optional).** See [Gmail](#gmail) below. Without it the mail tools are off.
-   **Web search and Maps (optional)** are in [Web search and Maps](#web-search-and-maps); without their keys those tools are off.
-4. **Push (optional).** See [Push notifications](#push-notifications). Without it nothing reaches the phone
-   unless the app is open.
-5. **Lecture transcription (optional).** On a box with an NVIDIA GPU and `ffmpeg`, `uv sync --extra whisper` adds
-   faster-whisper, NVIDIA's NeMo and the CUDA libraries (about 8 GB). English goes to Parakeet (about 2.4 GB), the
-   rest to Whisper (about 1.6 GB); both download on first use.
-   Without it, lectures from photos and text still work.
-6. **Run.** `uv sync && uv run aide` (`uv sync --extra whisper` on the server). The API listens on localhost;
-   `tailscale serve` publishes it to the phone.
-
-Aide can list, search and create events on your iCloud calendars right away. Moving or deleting an event is queued: the app shows exactly what will change, and nothing happens until you confirm. Queued actions expire after 30 minutes. Recurring events are listed but can't be changed yet.
 
 ## Gmail
 
@@ -708,7 +743,7 @@ tries again the next day. Exam sign-ups and cancellations are an errand that run
 
 Set `AIDE_UNITO_TIMETABLE` in `.env` to the link id of your degree year's calendar in UniTo's University Planner (the
 `linkCalendarioId=…` at the end of the schedule link on the degree's site; a new one each academic year). No login is
-needed. Secretary and Professor can then read a week of lectures and, when you say so, add the missing ones to the study
+needed. Aide can then read a week of lectures and, when you say so, add the missing ones to the study
 calendar under the course's name, with the room and teachers in the notes.
 
 ## Errands on the web
@@ -789,7 +824,7 @@ Setup, once:
 
 ## Trams and buses (Turin)
 
-Secretary knows GTT: the timetable (rebuilt nightly from GTT's GTFS) and the live feed. Tram alerts push "Tram 4 in
+Aide knows GTT: the timetable (rebuilt nightly from GTT's GTFS) and the live feed. Tram alerts push "Tram 4 in
 7 min: leave now" from where the phone is, for a weekday commute or a one-off, and follow the ride in a Live Activity.
 For a calendar event with a place, Aide works out the ride (Google Maps) and sets a one-off alert before it's time
 to leave. It needs the app's location permission (Settings → Location and trams). It's Turin's network only.
@@ -896,7 +931,7 @@ back with it.
 - Live calls can be turned off for every device in Settings → Voice; the voice models are then let go and nothing loads
   at the next start (`AIDE_LIVE=off` does it from `.env`). While another project claims the machine with `host-claim`,
   Aide takes no new calls and holds Whisper.
-- Professor's typed chat turns run on the Claude plan with Sonnet whenever the notes do (Settings → Claude plan);
+- Typed study turns run on the Claude plan with Sonnet whenever the notes do (Settings → Claude plan);
   voice turns and the other agents stay on OpenRouter.
 - Each turn is saved to SQLite only after it completes. A crash mid-turn loses that turn but never corrupts history.
 - Every tool call is written to `audit_log`.
