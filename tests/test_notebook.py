@@ -13,7 +13,7 @@ from aide.db import Database
 from aide.icloud import CalEvent
 from aide.material import visual_pages
 from aide.notebook import (DATES_PROMPT, PREREQUISITES_PROMPT, SCAN_PROMPT, NotebookStore, NotebookWorker,
-                           _name_parts, _row_with, date_line, parse_page, sections)
+                           _name_parts, _row_with, _what, date_line, parse_page, sections)
 from aide.photos import PhotoStore
 from aide.plans import PlanStore
 from aide.reminders import ReminderStore
@@ -1117,3 +1117,14 @@ async def test_what_your_own_note_adds_is_proposed_without_a_push(nb):
     nb.notebook.new_material(nb.macro["id"], [{"lecture": lec["public_id"], "rev": "2026-11-26T10:00:00+00:00"}])
     await drain(nb)
     assert len(nb.notebook.proposals(nb.macro["id"], "pending")) == 2 and len(nb.push.messages) == pushed
+
+
+def test_a_date_name_is_cut_where_it_reads_whole():
+    # 2026-12-13: the model's long name was cut mid-word, with a bracket left open.
+    assert _what("Final exam, December 2026 session (MACROECONOMICS, or SECOND MID-TERM MACROECONO") \
+        == "Final exam, December 2026 session"
+    assert _what("Final exam, December 2026 session (MACROECONOMICS, or SECOND MID-TERM MACROECONOMICS for groups A-L)") \
+        == "Final exam, December 2026 session"
+    assert _what("Mid-term (written)") == "Mid-term (written)"
+    assert _what("  Oral   exam ") == "Oral exam"
+    assert _what("word " * 30).endswith("word") and len(_what("word " * 30)) <= 80

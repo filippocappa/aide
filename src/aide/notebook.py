@@ -765,7 +765,9 @@ class NotebookStore:
     def professor_dates(self, course_id: int) -> list[dict]:
         """The dates as Professor last read them, without the user's edits."""
         row = self.conn.execute("SELECT items FROM course_dates WHERE course_id = ?", (course_id,)).fetchone()
-        return [{"room": None, "you": None, **d, "id": d.get("id") or _date_id(d["kind"], d["what"])}
+        # The name tidied as it's read (dates kept before _what), the id as it was, so the user's edits still match.
+        return [{"room": None, "you": None, **d, "id": d.get("id") or _date_id(d["kind"], d["what"]),
+                 "what": _what(d["what"])}
                 for d in (json.loads(row["items"]) if row else [])]
 
     def set_dates(self, course_id: int, items: list, input_hash: str | None = None) -> list[dict]:
@@ -1600,13 +1602,25 @@ def _line(text: str | None, limit: int) -> str:
     return " ".join((text or "").split())[:limit]
 
 
+def _what(text: str | None, limit: int = 80) -> str:
+    """A date's name, at most `limit` long, cut where it reads whole: before a bracket that doesn't close, else at a
+    word (2026-12-13: "Final exam, December 2026 session (MACROECONOMICS, or SECOND MID-TERM MACROECONO")."""
+    text = " ".join((text or "").split())
+    if len(text) > limit:
+        cut = text[:limit + 1]
+        text = cut[:cut.rfind(" ")] if " " in cut else text[:limit]
+    while text.count("(") > text.count(")") and " (" in text:
+        text = text[:text.rfind(" (")]
+    return text.rstrip(" ,;:-–(")
+
+
 def _date_item(it) -> dict:
     """A date as stored, from the model's or the app's fields; ValueError when it has no `what` or no real date."""
-    if not isinstance(it, dict) or not _line(it.get("what"), 80):
+    if not isinstance(it, dict) or not _what(it.get("what")):
         raise ValueError("a date needs what it is")
     day = date.fromisoformat(str(it.get("date")))
     time_ = it["time"] if _TIME.match(str(it.get("time"))) else None
-    return {"what": _line(it["what"], 80),
+    return {"what": _what(it["what"]),
             "kind": it.get("kind") if it.get("kind") in DATE_KINDS else "other",
             "date": day.isoformat(), "time": time_,
             "end": it["end"] if time_ and _TIME.match(str(it.get("end"))) else None,
@@ -1805,6 +1819,8 @@ Reply with a JSON list only, nothing before or after, by date, past ones too:
 "time": "11:00" or null, "end": "14:00" or null, "room": "Aula 5" or null, "you": "one line on what applies to the \
 student alone" or null, "details": "one short line: what it covers, the format, how to sign up", "source": "file \
 name, p. 1" or "Moodle"}]
+"what" is a short name the student would say, a few words ("Final exam, December session"), never over 60 \
+characters: which papers or groups it's for goes in details.
 "room" is where it is, when that's written; with rooms split by surname, group or student number it's the student's. \
 "you" is only for what the page sets per student: their room or seat, group, turn, time slot, or their line on a \
 list (signed up, a result), found by the student's name or student ID given below or in their row from a list (also \
