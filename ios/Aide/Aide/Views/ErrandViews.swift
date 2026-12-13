@@ -877,13 +877,16 @@ struct PurchaseItems: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .top, spacing: 10) {
-                    AsyncImage(url: item.image.flatMap(URL.init(string:))) { image in
-                        image.resizable().aspectRatio(contentMode: .fit)
-                    } placeholder: {
-                        Image(systemName: "shippingbox").foregroundStyle(.tertiary)
+                    // A fee or a ticket has no picture: no empty white square for it.
+                    if let url = item.image.flatMap(URL.init(string:)) {
+                        AsyncImage(url: url) { image in
+                            image.resizable().aspectRatio(contentMode: .fit)
+                        } placeholder: {
+                            Image(systemName: "shippingbox").foregroundStyle(.tertiary)
+                        }
+                        .frame(width: 44, height: 44)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
-                    .frame(width: 44, height: 44)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.subheadline).lineLimit(3)
                         if let q = item.quantity, q != 1 {
