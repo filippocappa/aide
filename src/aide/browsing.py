@@ -170,6 +170,11 @@ class PageGuard:
     async def after(self, what: str) -> None:
         """After a click, a choice or Back that wasn't confirmed: errands check the page didn't place an order."""
 
+    async def committed(self, text: str) -> str:
+        """After a confirmed click that commits (an order, a send): what to add to the click's result. Errands keep
+        what the page says then, for the proof it went through."""
+        return ""
+
 
 def page_tools(browser: Browser, owner: str, guard: PageGuard) -> list[Tool]:
     """The page tools for `owner`'s page in `browser`, each action passed by `guard` first."""
@@ -211,8 +216,9 @@ def page_tools(browser: Browser, owner: str, guard: PageGuard) -> list[Tool]:
         else:
             guard.step(f"Clicked [{ref}] \"{text[:80]}\"", doing=doing)
         out = await b.click(owner, ref)
-        if not why:
-            await guard.after(text)
+        if why:
+            return out + await guard.committed(text)
+        await guard.after(text)
         return out
 
     async def type_text(ref: str, text: str, press_enter: bool | None = None, doing: str | None = None) -> str:

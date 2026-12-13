@@ -711,21 +711,147 @@ async def test_a_restart_interrupts_running_errands(env):
     assert e["status"] == "done"
 
 
-async def test_out_of_actions_stops(env, monkeypatch):
+async def test_the_limit_asks_whether_to_go_on(env, monkeypatch):
     import aide.errands as errands
     monkeypatch.setattr(errands, "MAX_ACTIONS", 2)
     make, _, _ = env
     runner, _, _ = make([
         calls(("open_page", {"url": CART})),
         calls(("click", {"ref": "3"})),
-        calls(("click", {"ref": "6"})),
-        calls(("finish", {"result": "Got to the checkout.", "ok": False})),
+        calls(("click", {"ref": "6"})),  # the third action: paused, not refused
+        # After "Go on":
+        calls(("read_page", {})),
+        calls(("finish", {"result": "Got to the checkout.", "ok": True})),
     ])
     runner.start("A cable", "Cable", None, CONVERSATION)
     e = await next_phase(runner)
-    last = runner.client.requests[3]["messages"][-1]["content"][0]
-    assert last["is_error"] and "Out of browser actions" in last["content"][0]["text"]
-    assert e["actions"] == 2
+    assert e["status"] == "needs_you" and e["why"] == "question" and e["options"] == ["Go on", "Stop here"]
+    assert "Go on?" in e["reason"] and e["actions"] == 2 and e["progress"]["paused"] == "limit"
+    assert runner.store.as_json(e)["options"] == ["Go on", "Stop here"]  # the app draws them as buttons
+    e = runner.reply(e["id"], "Go on")
+    assert e["status"] == "queued" and e["actions"] == 0
+    e = await next_phase(runner)
+    assert "fresh allowance" in prompt_of(runner.client.requests[3])
+    assert e["status"] == "done" and e["result"] == "Got to the checkout."
+
+
+async def test_stop_here_ends_it_with_what_was_done(env, monkeypatch):
+    import aide.errands as errands
+    monkeypatch.setattr(errands, "MAX_ACTIONS", 1)
+    make, _, _ = env
+    runner, _, _ = make([calls(("open_page", {"url": CART})), calls(("click", {"ref": "3"}))])
+    runner.start("A cable", "Cable", None, CONVERSATION)
+    e = await next_phase(runner)
+    assert e["status"] == "needs_you"
+    e = runner.reply(e["id"], "Stop here")
+    assert e["status"] == "cancelled" and "nothing was sent" in e["result"]
+
+
+async def test_an_esse3_errand_still_stops_at_its_limit(env, monkeypatch):
+    import aide.errands as errands
+    monkeypatch.setattr(errands, "MAX_ACTIONS", 1)
+    make, _, _ = env
+    runner, _, _ = make([calls(("open_page", {"url": CART})), calls(("click", {"ref": "3"}))])
+    e = runner.start("A cable", "Cable", None, CONVERSATION)
+    runner.store.update(e["id"], esse3={"action": "book", "course": "X", "day_it": "1 gen"})
+    phase = Phase(runner, runner.store.get(e["id"]))
+    runner.store.conn.execute("UPDATE errands SET actions = 1 WHERE id = ?", (e["id"],))
+    with pytest.raises(ValueError, match="Out of browser actions"):
+        phase._step("Clicked")
+
+
+async def test_a_send_the_site_doesnt_confirm_is_said_so(env):
+    make, db, browser = env
+    failed = "https://www.amazon.it/checkout/failed"
+    browser.pages[CHECKOUT][2]["4"]["goes"] = failed
+    browser.pages[failed] = ("Pagamento", "Si è verificato un problema con il pagamento. Riprova.", {})
+    runner, agent, _ = make([
+        calls(("open_page", {"url": CHECKOUT})),
+        calls(("ask_confirm", {"summary": "Order the cable", "ref": "4", "total": "12,98 €", "items": [ITEM],
+                               "delivery": None, "address": None, "guessed": []})),
+        calls(("click", {"ref": "4"})),
+        calls(("confirm_done", {"evidence": "Ordine effettuato", "order_number": None})),  # not on the page
+        calls(("finish", {"result": "Ordered the cable.", "ok": True})),
+    ])
+    runner.start("A cable", "Cable", "amazon.it", CONVERSATION)
+    await next_phase(runner)
+    await agent.confirm(CONVERSATION)
+    e = await next_phase(runner)
+    results = tool_results(runner.client.requests[-1])
+    assert "The page now says: Si è verificato un problema" in results[-2]
+    assert "aren't on the page" in results[-1]
+    assert "I didn't see amazon.it confirm it" in e["result"]
+    out = runner.store.as_json(e)
+    assert out["verified"] is False and out["sent"][0]["summary"] == "Order the cable"
+    assert out["sent"][0]["proof"] is None and out["sent"][0]["total"] == "12,98 €"
+    assert runner.store.sent(e, kept=True)[0]["screenshot"].startswith("p_")
+
+
+async def test_a_send_with_the_sites_words_is_proven(env):
+    make, db, browser = env
+    form = "https://forms.example.it/1"
+    browser.pages[form] = ("Questionario", "Domande", {"1": {"text": "Invia", "goes": f"{form}/sent"}})
+    browser.pages[f"{form}/sent"] = ("Fatto", "La tua risposta è stata registrata. Codice ricevuta AB-77.", {})
+    runner, agent, _ = make([
+        calls(("open_page", {"url": form})),
+        calls(("ask_confirm", {"summary": "Send the questionnaire", "ref": "1", "total": "", "items": [],
+                               "guessed": []})),
+        calls(("click", {"ref": "1"})),
+        calls(("confirm_done", {"evidence": "La tua risposta  è stata registrata.", "order_number": "AB77"})),
+        calls(("finish", {"result": "Sent.", "ok": True})),
+    ])
+    runner.start("Fill in the questionnaire", "Questionnaire", "forms.example.it", CONVERSATION)
+    await next_phase(runner)
+    await agent.confirm(CONVERSATION)
+    e = await next_phase(runner)
+    assert e["result"] == "Sent." and runner.store.as_json(e)["verified"] is True
+    [sent] = runner.store.as_json(e)["sent"]
+    assert sent["proof"] == "La tua risposta è stata registrata" and sent["order_ref"] == "AB77"
+
+
+async def test_a_broken_phase_is_tried_again_once(env):
+    make, _, browser = env
+    runner, _, model = make([calls(("open_page", {"url": CART}))])
+    e = runner.start("A cable", "Cable", None, CONVERSATION)
+    runner.queue.get_nowait()
+    runner.store.update(e["id"], status="running")
+    assert await runner._again(e["id"])
+    e = runner.store.get(e["id"])
+    assert e["status"] == "queued" and e["progress"]["hiccups"] == 1 and "restarted" in e["answer"]
+    runner.store.update(e["id"], status="running")
+    assert not await runner._again(e["id"])  # the second time in a row it stops
+
+
+async def test_site_accounts(env):
+    from aide.siteaccounts import SiteAccounts, guess
+    from test_agents import done
+    make, db, browser = env
+    browser.pages["https://amazon.it/"] = ("Amazon", "Ciao, Filippo. Account e liste. I miei ordini", {})
+    model = FakeClient([done('{"state": "in", "who": "Filippo"}'), done('{"state": "out", "who": null}')])
+    accounts = SiteAccounts(db.conn, ROME, browser, model, "m")
+    runner, agent, _ = make()
+    accounts.agent, runner.accounts = agent, accounts
+    a = await accounts.check("amazon.it")
+    assert a["state"] == "in" and a["who"] == "Filippo" and "check:amazon.it" not in browser.at
+    assert "was logged in on amazon.it" in accounts.line("amazon.it")
+    assert await accounts.sweep() == []  # looked at today already
+    accounts.later("amazon.it")
+    assert await accounts.sweep() == ["amazon.it"]
+    assert accounts.get("amazon.it")["state"] == "out"
+    assert "NOT logged in" in accounts.line("amazon.it") and "need_user" in accounts.line("amazon.it")
+    home = db.history(db.home_conversation("aide")["id"])
+    assert "isn't logged in on amazon.it any more" in json.dumps(home, ensure_ascii=False)
+    assert guess("Accedi o registrati") == "out" and guess("Esci · Il mio account") == "in"
+    client = TestClient(create_app(agent, ReminderStore(db.conn), None, ROME, "t", errands=runner))
+    [site] = client.get("/v1/browser/sites", headers=AUTH).json()["sites"]
+    assert site["account"]["state"] == "out"
+    client.delete("/v1/browser/sites/amazon.it", headers=AUTH)
+    assert accounts.get("amazon.it") is None
+
+
+def tool_results(request) -> list[str]:
+    return [b["content"][0]["text"] for m in request["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+            for b in m["content"] if b.get("type") == "tool_result"]
 
 
 async def test_a_confirmed_send_starts_a_fresh_allowance(env, monkeypatch):
@@ -801,7 +927,7 @@ async def test_errands_api(env):
     assert got["enabled"] and got["errands"][0]["id"] == e["id"]
     assert set(got["errands"][0]) == {"id", "title", "task", "site", "url", "status", "why", "reason", "options",
                                       "choices", "step", "steps", "result", "action_id", "conversation_id", "purchase_id", "products",
-                                      "drop", "release_id", "created_at", "updated_at"}
+                                      "drop", "release_id", "sent", "verified", "created_at", "updated_at"}
     assert client.post(f"/v1/errands/{e['id']}/done", headers=AUTH).status_code == 409  # not waiting for you
     assert client.get(f"/v1/errands/{e['id']}/frame", headers=AUTH).status_code == 404  # no page yet
     await browser.open(f"errand:{e['id']}", CART)

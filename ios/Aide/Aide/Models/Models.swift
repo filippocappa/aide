@@ -4543,8 +4543,26 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
     let site: String
     var usedAt: String?
     var open: Bool?
+    var account: SiteAccount?
     var id: String { site }
 }
+
+/// Whether Aide's browser is logged in on a site, at its last look (docs/API.md, "Browser sites").
+struct SiteAccount: Decodable, Hashable {
+    let state: String  // in, out, unknown
+    var who: String?
+    var checkedAt: String?
+
+    var line: String? {
+        switch state {
+        case "in": return who.map { "Logged in as \($0)" } ?? "Logged in"
+        case "out": return "Logged out · tap to log in"
+        default: return nil
+        }
+    }
+}
+
+struct CheckedSite: Decodable { let site: String; var account: SiteAccount? }
 
 struct BrowserSites: Decodable {
     let sites: [BrowserSite]

@@ -26,6 +26,7 @@ from .digest import DigestService, digest_schedule, evening_at
 from .drafts import Drafts
 from .engine import Engine
 from .errands import ErrandRunner, ErrandStore, errand_tools, purchase_tools
+from .siteaccounts import SiteAccounts
 from .pricewatch import PriceWatches, price_watch_tools
 from .releases import Releases, release_tools
 from .gmail import Gmail
@@ -330,6 +331,9 @@ def main() -> None:
                             CONVERSATION)
         releases.errands, releases.watches, errands.releases = errands, watches, releases
         esse3.errands, errands.esse3 = errands, esse3  # Esse3 sign-ups and cancels run in the browser
+        # Whether the browser is still logged in on each site: once a day, and after a login.
+        errands.accounts = SiteAccounts(db.conn, settings.timezone, browser, client, settings.model, engine)
+        errands.accounts.busy = errands.on_site
         tools += release_tools(releases, errand_chat)
     else:
         log.warning("Playwright's Chromium not installed (uv run playwright install chromium): no browser errands")
@@ -440,12 +444,21 @@ def main() -> None:
     # Coach sees today's food against the day's targets on every message: a run uploaded after the last meal was
     # logged raises them, and an old tool result in the chat would still say the lower ones.
     day_food = Nutrition(food, health)
+
+    def asking_errands() -> str | None:
+        """Errands in this chat waiting for the user's answer: a reply here is most likely theirs (reply_errand)."""
+        asking = [e for e in errands.waiting() if e["conversation"] == agent._conversation
+                  and e["status"] == "needs_you" and e["why"] == "question"] if errands else []
+        return "; ".join(f"errand {e['id']} ({e['title']}) waits for the answer to: {e['reason'][:200]} "
+                         "(an answer here goes to it with reply_errand)" for e in asking[:3]) or None
+
     agent.context = lambda a: (food_context(food, day_food, datetime.now(settings.timezone)) if a == "coach"
-                               else None)
+                               else asking_errands() if a == "aide" else None)
     if settings.openrouter_api_key:
         agent.reader = PhotoReader(settings.openrouter_api_key, settings.photo_read_model)  # Coach's photos
     if errands:
         errands.agent = agent
+        errands.accounts.agent = agent
         watches.agent = agent
         releases.agent = agent
     videos.agent = agent
@@ -543,7 +556,7 @@ def main() -> None:
             focus_watch.run(),
             bedtime.run(),
             HabitNudges(habits, agent, push, lambda: evening_at(digest) is not None).run(),
-            *([errands.run(), watches.run(), releases.run()] if errands else []),
+            *([errands.run(), watches.run(), releases.run(), errands.accounts.run()] if errands else []),
             *([browsing.run()] if browsing else []),
             videos.run(),
             lessons.run(),

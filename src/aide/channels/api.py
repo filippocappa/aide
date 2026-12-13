@@ -4024,7 +4024,22 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.get("/v1/browser/sites", dependencies=[Depends(auth)])
     async def browser_sites():
-        return {"sites": runner().browser.sites() if errands else [], "enabled": errands is not None}
+        if errands is None:
+            return {"sites": [], "enabled": False}
+        accounts = errands.accounts
+        return {"sites": [{**s, "account": accounts.get(s["site"]) if accounts else None}
+                          for s in errands.browser.sites()], "enabled": True}
+
+    @app.post("/v1/browser/sites/{site}/check", dependencies=[Depends(auth)])
+    async def check_site_account(site: str):
+        """Look now whether Aide's browser is logged in on the site (its home page read by the fast model)."""
+        try:
+            check_site(site)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        if runner().accounts is None:
+            raise HTTPException(503, "the browser isn't installed on the server")
+        return {"site": site, "account": await errands.accounts.check(site)}
 
     @app.post("/v1/browser/sites", dependencies=[Depends(auth)])
     async def open_site(body: SiteIn):
@@ -4045,6 +4060,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(400, str(e)) from None
         if not await runner().browser.forget(site):
             raise HTTPException(404, f"no profile for {site}")
+        if errands.accounts is not None:
+            errands.accounts.forget(site)
         return {"ok": True}
 
     @app.get("/v1/purchases", dependencies=[Depends(auth)])
@@ -4461,6 +4478,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         finally:
             sender.cancel()
             await watching["stop"]()
+            if errand is None and errands.accounts is not None:
+                errands.accounts.later(site)  # the user may have logged in: the Browser page shows it soon
             try:
                 await ws.close()
             except RuntimeError:

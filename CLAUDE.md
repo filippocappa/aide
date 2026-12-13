@@ -167,6 +167,11 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   closed after each read; Tavily when it fails; long pages in parts of 30k). `errands.py`: browser errands (the store,
   the runner and its phases, the commit guard, the purchases log; one on a unito.it page logs in with the saved UniTo
   login, `unito_login`, its profile deleted at the end); `tools/browser.py`: Aide's and the errand's tools.
+  Trust (2026-12-13): each confirmed send is kept in the errand's `progress` and needs the site's own words
+  (`confirm_done`, checked on the page), else the result says the site didn't confirm it (`verified`); later phases
+  are told what was sent; at the limit it asks "Go on?"; a broken phase is tried again once; what only the user knows
+  is asked once, first. `siteaccounts.py`: whether the browser is still logged in on each site (once a day and after a
+  login, the fast model on its home page), on the Browser page and in an errand's first prompt.
   `browsing.py`: the page tools and their read-only guard, shared by errands and chat; in chat (#77) Aide's
   `look_at_page` (screenshots the model sees, the latest two in a turn, a line in the history) and `browse_page`
   (clicks through, refusing anything that buys, sends, signs up or logs in: that's `start_errand`), a page per
@@ -461,8 +466,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   bookings, transcript; sign-up as an errand, #75). Practice rounds offline (2026-12-02, `Support/OfflineRounds.swift`,
   `GET`/`POST /v1/quizzes/offline`): each course's rounds come down with their keys when the Study page loads; with
   Aide unreachable a round is taken, checked and scored on the device (or one already started goes on there), and
-  sent when Aide answers again. Multiple choice only, so no model is needed. Recording on the phone and an Esse3
-  sign-up aren't tried for real yet.
+  sent when Aide answers again. Multiple choice only, so no model is needed. Recording on the phone isn't tried for real yet.
 - **Errands:** Aide's Chrome on cappa for shops and bookings (#22), the live view, price watches and timed drops
   (#57), release trackers, the bot-check fixes (#76).
 - **Getting around:** GTT trams (alerts, Live Activities, following the ride), leave-now for events, Maps, web search.
@@ -492,8 +496,8 @@ Worth remembering:
 0. Live with #84's nudges for a few evenings: on the phone, check its notifications come while it's in use (and only
    then), and that Coach's evening digest mentions them kindly.
 1. Record a real lecture with the app. Notebooks for the other courses.
-2. A real Esse3 sign-up from the app (#74 and #75 are closed and reading works; the two tries on 2026-11-07 stopped
-   at need_user, before the #76 fixes).
+2. A real small purchase by an errand with the user watching (none yet): Confirm, the proof, the purchases log.
+   Esse3 sign-ups from the app have worked since the #76 fixes.
 
 Later, for health: a bedtime nudge in the evening digest,
 weekly health recap, the getting-sick hint (resting HR, HRV and wrist temperature off baseline together).

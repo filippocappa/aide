@@ -3149,9 +3149,17 @@ the page still shows the confirmed total: a different total means a new Confirm.
 address and never types card numbers or passwords: logins, codes, CAPTCHAs, card forms and 3-D Secure are yours, in
 the **live view** (below). The model never sees what you type there.
 
-One errand runs at a time (others are `queued`). Each has at most 80 browser actions and 20 minutes of model time.
-It runs on the Claude plan when the notes run there, else on OpenRouter; at the plan's limit it asks (`why`
-`plan_limit`): "Wait for the reset" or "Finish on OpenRouter", as a reply.
+One errand runs at a time (others are `queued`). Each has at most 80 browser actions and 20 minutes of model time,
+fresh after each confirmed send. Since 2026-12-13, at that limit it asks instead of failing: `why` `question`, `options`
+`["Go on", "Stop here"]`; "Go on" gives it a fresh allowance where it was, "Stop here" ends it (`done` with what was
+already sent, else `cancelled`). An Esse3 errand still stops. A browser that breaks mid-errand is opened again where
+it was, once. It runs on the Claude plan when the notes run there, else on OpenRouter; at the plan's limit it asks
+(`why` `plan_limit`): "Wait for the reset" or "Finish on OpenRouter", as a reply.
+
+**Proof (since 2026-12-13):** after each confirmed send the errand keeps what the page said and must quote the site's
+own words that it went through ("Ordine effettuato", "Prenotazione confermata"), with the order number when there is
+one; the server checks them on the page. A send nobody saw confirmed is said in the `result` ("I didn't see amazon.it
+confirm it. Check on amazon.it (or in your mail) before counting on it.") and `verified` is false.
 
 Statuses: `queued`, `running`, `needs_you`, `waiting_confirm`, `scheduled` (since 2026-11-04: a timed drop
 confirmed, waiting for its sale), `done`, `failed`, `cancelled`, `interrupted` (the server restarted while it ran: the
@@ -3186,6 +3194,10 @@ Errand:
 - `drop` (since 2026-11-04): null, or a timed drop's plan (see Timed drops).
 - `release_id` (since 2026-11-04): null, or the release tracker the errand belongs to (its research, or a drop or
   buy it set up; see Release trackers).
+- `sent` (since 2026-12-13): what it clicked after a Confirm, oldest first: `[{"summary": "Order the cable",
+  "total": "12,98 €" or null, "at": "…", "proof": "Ordine 402-1234 effettuato" or null, "order_ref": "402-1234" or
+  null}]`; `proof` is the site's own words that it went through, null when it never said so. `verified`: null when
+  nothing was sent, true when the site confirmed every send, false when it didn't confirm one.
 
 Product:
 ```json
@@ -3235,9 +3247,16 @@ page. Finance reads these (`list_purchases`).
 | `POST /v1/errands/{id}/reply` | `{"answer": "the 2 m one"}` | the Errand (`queued`). While it's `running` or `queued` (since 2026-11-09) the answer is kept and the Errand comes back as it is: the errand gets it with its next step, or it answers its next question at once. `409` otherwise (`done`, `failed`, …), or with an empty answer. A question's `options` never include an "Other" one (since 2026-11-09): anything else is typed in the chat |
 | `POST /v1/errands/{id}/cancel` | | the Errand (`cancelled`); also drops its queued Confirm. Nothing is ordered |
 | `GET /v1/errands/{id}/frame` | | the page now, `image/jpeg`; `404` when it has no page open |
-| `GET /v1/browser/sites` | | `{"sites": [{"site": "amazon.it", "used_at": "…", "open": false}], "enabled": true}`: the sites with a profile |
+| `GET /v1/browser/sites` | | `{"sites": [{"site": "amazon.it", "used_at": "…", "open": false, "account": {…} or null}], "enabled": true}`: the sites with a profile |
+| `POST /v1/browser/sites/{site}/check` | | `{"site": "amazon.it", "account": {…}}`: looks now whether the browser is logged in there (up to ~20 s) |
 | `POST /v1/browser/sites` | `{"url": "amazon.it"}` | `{"site": "amazon.it", "url": "https://www.amazon.it/"}`: opens it to log in, then the live view with `?site=` |
 | `DELETE /v1/browser/sites/{site}` | | `{"ok": true}`: its cookies and profile are deleted (logged out); `404` without one, `400` for a bad name |
+
+`account` (since 2026-12-13): whether Aide's browser is logged in on the site at its last look, `{"state": "in" |
+"out" | "unknown", "who": "Filippo" or null, "checked_at": "…", "changed_at": "…"}`, or null before the first look.
+Each site is looked at once a day (its home page read by the fast model) and soon after a login in the live view. An
+errand on a site that's `out` logs in first, before the rest; a site that goes from `in` to `out` gets one line in
+Aide's home chat, no push.
 | `GET /v1/purchases?days=30&site=amazon.it` | | `{"purchases": [Purchase], "totals": {"EUR": 12.98}}`, newest first |
 
 Without the browser (Playwright's Chromium not installed) the errand endpoints answer `503`, the lists are empty with

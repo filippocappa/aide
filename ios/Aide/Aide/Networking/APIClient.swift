@@ -552,6 +552,11 @@ final class APIClient {
         try await send("POST", "/v1/browser/sites", body: SiteToOpen(url: url), timeout: 45)
     }
 
+    /// Looks now whether Aide's browser is logged in on the site.
+    func checkSite(_ site: String) async throws -> CheckedSite {
+        try await send("POST", "/v1/browser/sites/\(site)/check", body: EmptyBody(), timeout: 60)
+    }
+
     func forgetSite(_ site: String) async throws {
         let _: OKResponse = try await send("DELETE", "/v1/browser/sites/\(site)", body: EmptyBody())
     }

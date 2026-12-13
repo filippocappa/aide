@@ -1196,6 +1196,7 @@ struct BrowserSettingsView: View {
     @State private var address = ""
     @State private var opening = false
     @State private var browser: BrowserTarget?
+    @State private var checking: String?
     @State private var error: String?
 
     var body: some View {
@@ -1211,17 +1212,32 @@ struct BrowserSettingsView: View {
                     Text(loaded ? "None yet" : "Loading…").foregroundStyle(.secondary)
                 }
                 ForEach(sites) { site in
-                    LabeledContent(site.site) {
-                        if let used = site.usedAt.flatMap(Wire.parse) {
+                    LabeledContent {
+                        if checking == site.site {
+                            ProgressView()
+                        } else if let used = site.usedAt.flatMap(Wire.parse) {
                             Text(used.formatted(.relative(presentation: .named))).foregroundStyle(.secondary)
                         }
+                    } label: {
+                        Text(site.site)
+                        if let line = site.account?.line {
+                            Text(line).foregroundStyle(site.account?.state == "out" ? Color.orange : .secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if site.account?.state == "out" { Task { await logIn(site.site) } }
+                    }
+                    .contextMenu {
+                        Button("Check now", systemImage: "arrow.clockwise") { Task { await check(site.site) } }
+                        Button("Log in", systemImage: "person.crop.circle") { Task { await logIn(site.site) } }
                     }
                 }
                 .onDelete { offsets in Task { await forget(offsets.map { sites[$0] }) } }
             } header: {
                 Text("Sites")
             } footer: {
-                Text("Aide's browser keeps you logged in on these. Swipe one to forget it: its cookies go and you're logged out there.")
+                Text("Aide's browser keeps you logged in on these, and looks once a day whether it still is. Touch and hold one to check it now; swipe to forget it: its cookies go and you're logged out there.")
             }
             Section {
                 TextField("amazon.it", text: $address)
@@ -1282,6 +1298,22 @@ struct BrowserSettingsView: View {
             let opened = try await env.api.openSite(url)
             address = ""
             browser = .site(opened.site)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func logIn(_ site: String) async {
+        do {
+            let opened = try await env.api.openSite(site)
+            browser = .site(opened.site)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func check(_ site: String) async {
+        checking = site
+        defer { checking = nil }
+        do {
+            let checked = try await env.api.checkSite(site)
+            if let i = sites.firstIndex(where: { $0.site == site }) { sites[i].account = checked.account }
         } catch { self.error = error.localizedDescription }
     }
 

@@ -60,7 +60,7 @@ async def test_a_drop_gets_ready_then_buys_inside_the_limits(env):  # noqa: F811
         calls(("click", {"ref": "22"})),  # allowed: inside the limits
         calls(("record_order", {"total": "469,99 €", "items": [{"title": "Nintendo Switch 2", "quantity": 1,
                                                                  "price": "469,99 €", "image": None}],
-                                "order_number": "402-9", "delivery": None})),
+                                "order_number": "402-1234", "delivery": None})),
         calls(("finish", {"result": "Bought the Switch 2 at the drop, 469,99 €.", "ok": True, "products": None})),
     ])
     e, action = await armed(runner, agent, db, browser)
@@ -96,7 +96,7 @@ async def test_a_drop_gets_ready_then_buys_inside_the_limits(env):  # noqa: F811
     assert e["status"] == "done", e["result"]
     assert browser.clicked == ["Aggiungi al carrello", "Procedi all'ordine", "Acquista ora"]
     [p] = runner.store.purchases()
-    assert p["amount"] == 469.99 and p["order_ref"] == "402-9"
+    assert p["amount"] == 469.99 and p["order_ref"] == "402-1234"
 
 
 async def test_a_drop_over_its_limit_isnt_placed(env):  # noqa: F811

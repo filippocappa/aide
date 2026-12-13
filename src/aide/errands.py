@@ -13,6 +13,12 @@ the confirmed button, and only while the page still shows the confirmed total. `
 book, send, sign up or delete otherwise. The model never sees what the user types in the live view, and never types
 in password or card fields.
 
+Trust (2026-12-13): every confirmed click that commits is kept in the errand's `progress` with what the page said
+right after, and needs proof: the site's own words (`confirm_done`, `record_order`'s order number), checked on the
+page by the server, or a page that plainly says so (`placed`). A finished errand with a send nobody saw confirmed says
+so in its result (`verified` false). Later phases are told what was already sent, so nothing is done twice. At the
+errand's limit it asks "Go on?" instead of failing, and a browser that breaks is restarted once where it was.
+
 An Esse3 errand (esse3.py, `start_esse3`) signs the user up for an exam session or cancels it, on their tap in the
 app: no chat, the server's own UniTo login handed over as cookies, only the browser's reading and clicking tools, and
 the tap as the Confirm for at most two clicks that commit (Prenota, then a Conferma), each only on a page showing that
@@ -33,8 +39,8 @@ from zoneinfo import ZoneInfo
 
 from . import activity
 from .browser import Browser, BrowserError, sharp_image, site_of
-from .browsing import (COMMIT_HINT, PageGuard, _norm, at_checkout, commit_reason, commits, page_tools,  # noqa: F401
-                       placed)
+from .browsing import (COMMIT_HINT, PLACED, PageGuard, _norm, at_checkout, commit_reason, commits,  # noqa: F401
+                       page_tools, placed)
 from .db import utcnow
 from .engine import PlanLimit
 from .tools import Tool, ToolOutput
@@ -47,6 +53,7 @@ if TYPE_CHECKING:
     from .push import Push
     from .esse3 import Esse3Reader
     from .releases import Releases
+    from .siteaccounts import SiteAccounts
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +118,9 @@ TOTAL_LINE = re.compile(r"\b(?:totale(?: dell'?ordine| ordine| da pagare| comple
                         r"order total|grand total|total(?: to pay| due)?)\b[^\n\d]{0,24}?(\d[\d.,]*\d|\d)", re.I)
 
 OPTION_PRICE = re.compile(r"\d[\d.,]*\s?€|€\s?\d[\d.,]*")  # "10,43 €" in an answer
+GO_ON, STOP_HERE = "Go on", "Stop here"  # the answers at the errand's limit
+STOP = re.compile(r"^\s*(stop|no\b|basta|fermati|ferma|annulla|cancel|lascia)", re.I)
+BROKEN = 3  # browser errors in a row after which the page is opened again
 
 # Esse3: what commits on a booking or a bookings page. Its buttons' words and what its code calls them (the forms post
 # to EffettuaPrenotazioneAppello, a cancel goes through CancellaPrenotazione…).
@@ -186,8 +196,17 @@ total and the button that commits (Amazon: "Acquista ora" or "Ordina" on the che
 that button's ref, the total exactly as the page shows it, and the items. Never click such a button otherwise: \
 the click is refused.
 - After the user confirms, you'll be told. Check the page still shows that total, click the confirmed button, \
-then read the confirmation page: call record_order with what it says (the order number, the total, the items, \
-when it arrives), then finish.
+then read the page it leads to. Only the site's own words prove it went through: call confirm_done with them, \
+copied exactly from the page ("Ordine effettuato", "Prenotazione confermata", "Valutato", "Grazie per il tuo \
+ordine") and the order or booking number when it shows one; the server checks they're on the page. For an order, \
+then record_order with what the page says (the number, the total, the items, when it arrives). If the page shows \
+an error, a declined card or the same form again, it didn't go through: say so, never that it's done. A result \
+that says something was ordered, booked or sent without confirm_done tells the user the site didn't confirm it.
+- Before you start: when the task leaves out something only the user can tell and you'll surely need it to finish \
+(a size, a date or a time, how many tickets or travellers, the most they'd pay, an address that isn't their home), \
+ask_user once, first, with all of it in one question, so they answer once and you then work through without \
+stopping. Don't ask what the site will offer as choices later (a restaurant, a dish, a product, a train: those are \
+choices when you get there), what about_user or the task says, or small things you can decide.
 - Forms and questionnaires (a university's, like Edumeter; a booking's details): read each field's value before \
 saying anything about it: an empty box isn't prefilled, and "prefilled, unchanged" is only for fields you read. Fill \
 what you know: the task first, then about_user (Aide's notes and, for the university, the transcript: credits so far, \
@@ -262,6 +281,7 @@ class ErrandStore:
         products     TEXT,              -- JSON: what finish showed [{title, url, price, rating, reviews, image, note}]
         timed_drop   TEXT,              -- JSON: a timed drop {opens_at, closes_at, max_total, limits, armed}
         esse3        TEXT,              -- JSON: an Esse3 sign-up or cancel {action, key, course, code, day, ...}
+        progress     TEXT,              -- JSON: see `progress()`: what was sent, a pause at the limit, hiccups
         created_at   TEXT NOT NULL,
         updated_at   TEXT NOT NULL
     );
@@ -295,6 +315,8 @@ class ErrandStore:
             conn.execute("ALTER TABLE errands ADD COLUMN choices TEXT")
         if "esse3" not in columns:  # an Esse3 sign-up or cancel (esse3.py)
             conn.execute("ALTER TABLE errands ADD COLUMN esse3 TEXT")
+        if "progress" not in columns:  # databases created before the proofs (2026-12-13)
+            conn.execute("ALTER TABLE errands ADD COLUMN progress TEXT")
 
     # -- errands ---------------------------------------------------------------
 
@@ -325,7 +347,7 @@ class ErrandStore:
         return [self._row(r) for r in rows]
 
     def update(self, errand_id: int, **changes) -> dict:
-        for key in ("options", "choices", "confirm", "products", "timed_drop", "esse3"):
+        for key in ("options", "choices", "confirm", "products", "timed_drop", "esse3", "progress"):
             if key in changes and changes[key] is not None:
                 changes[key] = json.dumps(changes[key])
         changes["updated_at"] = utcnow().isoformat()
@@ -361,7 +383,17 @@ class ErrandStore:
         e["products"] = json.loads(e["products"]) if e.get("products") else []
         e["timed_drop"] = json.loads(e["timed_drop"]) if e.get("timed_drop") else None
         e["esse3"] = json.loads(e["esse3"]) if e.get("esse3") else None
+        e["progress"] = {"sends": [], **json.loads(e["progress"])} if e.get("progress") else {"sends": []}
         return e
+
+    def sent(self, e: dict, kept: bool = False) -> list[dict]:
+        """What the errand clicked after a Confirm, oldest first: `{summary, total, at, proof, order_ref}`, `proof` the
+        site's own words that it went through (None: not seen). `kept`: as stored, with the page and the screenshot."""
+        sends = e["progress"]["sends"]
+        if kept:
+            return sends
+        return [{"summary": s["summary"], "total": s.get("total") or None, "at": self._local(s["at"]),
+                 "proof": s.get("proof"), "order_ref": s.get("order_ref")} for s in sends]
 
     def as_json(self, e: dict) -> dict:
         confirm = e["confirm"] or {}
@@ -375,6 +407,7 @@ class ErrandStore:
                 "action_id": confirm.get("action_id") if e["status"] == "waiting_confirm" else None,
                 "conversation_id": e["conversation"], "purchase_id": confirm.get("purchase_id"),
                 "products": e["products"], "drop": self._drop(e["timed_drop"]), "release_id": e.get("release"),
+                "sent": self.sent(e), "verified": verified(e),
                 "created_at": self._local(e["created_at"]), "updated_at": self._local(e["updated_at"])}
 
     def _drop(self, d: dict | None) -> dict | None:
@@ -421,6 +454,23 @@ class ErrandStore:
                 "items": json.loads(p["items"]), "total": p["total"], "amount": p["amount"],
                 "currency": p["currency"], "order_ref": p["order_ref"], "delivery": p["delivery"],
                 "receipt": p["receipt"], "placed_at": self._local(p["placed_at"])}
+
+
+def verified(e: dict) -> bool | None:
+    """Whether the site confirmed everything the errand clicked after a Confirm: None when it clicked nothing."""
+    sends = e["progress"]["sends"]
+    return all(s.get("proof") for s in sends) if sends else None
+
+
+def unproven(e: dict) -> str | None:
+    """The line a finished errand's result gets when the site didn't confirm what it clicked, else None."""
+    missing = [s["summary"].rstrip(" .") for s in e["progress"]["sends"] if not s.get("proof")]
+    if not missing:
+        return None
+    site = e["site"] or "the site"
+    return (f"I didn't see {site} confirm " + ("it" if len(missing) == 1 and len(e["progress"]["sends"]) == 1
+                                                  else "; ".join(missing))
+            + f". Check on {site} (or in your mail) before counting on it.")
 
 
 def parse_money(text: str) -> tuple[float | None, str | None]:
@@ -484,6 +534,7 @@ class ErrandRunner:
         self._heard: dict[int, list[str]] = {}  # what the user said while the errand ran: told at its next step
         self._dropping: dict[int, asyncio.Task] = {}  # armed drops' phases, run beside the queue's errand
         self._unito: set[int] = set()  # errands given the server's UniTo login (`unito_login`)
+        self.accounts: "SiteAccounts | None" = None  # whether Aide's browser is logged in on each site
 
     # -- what the user and Aide do --------------------------------------------
 
@@ -597,6 +648,8 @@ class ErrandRunner:
         e = self._get(errand_id)
         if e["status"] not in ("needs_you", "interrupted"):
             raise ValueError(f"the errand is {e['status'].replace('_', ' ')}, not waiting for you")
+        if e["why"] == "login" and e["site"] and self.accounts is not None:
+            self.accounts.later(e["site"])  # the user logged in: the Browser page and the next errand know
         return self._resume(e, "The user did their part in the live view and says they're done "
                                f"({e['reason'] or e['why']}). Check the page: if the site still asks for something (a code it sent "
                                "by SMS or email, a link to tap, a second step), call need_user again for that. "
@@ -623,10 +676,33 @@ class ErrandRunner:
             return self.store.get(errand_id)
         if not answer:
             raise ValueError("an answer is needed")
+        if e["progress"].get("paused") == "limit" and e["status"] == "needs_you":
+            progress = {**e["progress"], "paused": None}
+            if STOP.match(answer):
+                return self._stop_here(e, progress)
+            self.store.update(errand_id, progress=progress, actions=0, seconds=0)
+            return self._resume(e, f"The user said: {answer}. Go on from where you were, with a fresh allowance "
+                                   f"({MAX_ACTIONS} browser actions, {MAX_SECONDS // 60} minutes).")
         if e["status"] == "interrupted":
             return self._resume(e, f"The server restarted in the middle of the errand; the user says: {answer}. "
                                    "The pages were closed: open the last one again and go on from where you were.")
         return self._resume(e, f"You asked: {e['reason']}\nThe user answered: {answer}")
+
+    def _stop_here(self, e: dict, progress: dict) -> dict:
+        """The user said stop at the errand's limit: it ends where it is, with what it already did."""
+        sent = [s["summary"].rstrip(" .") for s in progress["sends"]]
+        result = ("Stopped where you said. Done before that: " + "; ".join(sent) + "." if sent
+                  else "Stopped where you said: nothing was sent or ordered.")
+        if line := unproven({**e, "progress": progress}):
+            result += f" {line}"
+        e = self.store.update(e["id"], status="done" if sent else "cancelled", result=result, step="Stopped",
+                              progress=progress, why=None, reason=None, options=None)
+        self._close(e["id"], failed=False, text=result)
+        loop = asyncio.get_running_loop()
+        loop.create_task(self.browser.close(_owner(e["id"])))
+        loop.create_task(self._forget_unito(e["id"]))
+        activity.record(self.store.conn, "aide", "errand", e["title"], result, e["conversation"])
+        return e
 
     def cancel(self, errand_id: int) -> dict:
         e = self._get(errand_id)
@@ -794,9 +870,27 @@ class ErrandRunner:
                 await self._phase(e)
             except Exception:
                 log.exception("errand %s failed", errand_id)
-                self._fail(errand_id, "Something went wrong in the browser: I stopped.")
+                if not await self._again(errand_id):
+                    self._fail(errand_id, "Something went wrong in the browser: I stopped.")
             finally:
                 self.current = None
+
+    async def _again(self, errand_id: int) -> bool:
+        """A phase broke (the browser, the model): once, the page is opened again where it was and the errand goes
+        on; the second time in a row it stops. Not an Esse3 errand: esse3.py reads the bookings instead."""
+        e = self.store.get(errand_id)
+        if e is None or e.get("esse3") or e["status"] != "running" or errand_id in self._cancelled \
+                or e["progress"].get("hiccups"):
+            return False
+        try:
+            await self.browser.close(_owner(errand_id))
+        except Exception:
+            log.warning("errand %s: couldn't close its page", errand_id, exc_info=True)
+        self.store.update(errand_id, progress={**e["progress"], "hiccups": 1})
+        self.store.log(errand_id, "The browser had a problem: opened the page again", counts=False)
+        self._resume(e, "Something went wrong in the browser, so it was restarted and the page opened again where "
+                        "you were. Read it, and go on from where you were.")
+        return True
 
     async def _check(self) -> None:
         """Errands waiting on a Confirm that was cancelled or expired, and those waiting for the plan's reset."""
@@ -854,9 +948,10 @@ class ErrandRunner:
             phase.outcome = ("plan_limit", {"resets_at": limit.resets_at}) if not e.get("esse3") else (
                 "finish", {"ok": False, "result": "The Claude plan reached its limit half-way through."})
         except (TimeoutError, asyncio.TimeoutError):
-            phase.outcome = ("finish", {"ok": False, "result": "I ran out of time for this errand "
-                                        f"({MAX_ACTIONS} steps or {MAX_SECONDS // 60} minutes) and stopped. "
-                                        f"I'd got this far: {e['step'] or 'nowhere yet'}."})
+            phase.outcome = ("limit", {}) if not e.get("esse3") else (
+                "finish", {"ok": False, "result": "I ran out of time for this errand "
+                           f"({MAX_ACTIONS} steps or {MAX_SECONDS // 60} minutes) and stopped. "
+                           f"I'd got this far: {e['step'] or 'nowhere yet'}."})
         finally:
             spent = max(0.0, time.monotonic() - (phase.fresh_at or started) - phase.waited)
             self.store.conn.execute("UPDATE errands SET seconds = seconds + ? WHERE id = ?", (spent, errand_id))
@@ -881,9 +976,15 @@ class ErrandRunner:
             try:
                 out = await phase.registry[name].handler(**args)
                 err = False
+                phase.broken = 0
             except Stop:
                 return "Done: end your turn now with one short line.", False
-            except (BrowserError, ValueError, LookupError) as ex:
+            except BrowserError as ex:
+                out, err = f"Error: {ex}", True
+                phase.broken += 1
+                if phase.broken >= BROKEN and not phase.reopened:
+                    out += await phase.reopen()
+            except (ValueError, LookupError) as ex:
                 out, err = f"Error: {ex}", True
             except Exception as ex:
                 log.exception("errand %s: %s failed", phase.errand_id, name)
@@ -945,9 +1046,13 @@ class ErrandRunner:
 
     async def _end_phase(self, e: dict, kind: str, args: dict) -> None:
         errand_id, run = e["id"], self._runs.get(e["id"])
+        if e["progress"].get("hiccups"):  # a phase that ended normally: the next break may be tried again
+            e = self.store.update(errand_id, progress={**e["progress"], "hiccups": 0})
         if kind == "finish":
             ok = args.get("ok", True)
             result = args["result"].strip() or ("Done." if ok else "I couldn't do it.")
+            if not e.get("esse3") and (line := unproven(e)):
+                result = f"{result}\n\n{line}"
             e = self.store.update(errand_id, status="done" if ok else "failed", result=result,
                                   step="Done" if ok else "Stopped")
             self._close(errand_id, failed=not ok, text=result)
@@ -1028,6 +1133,17 @@ class ErrandRunner:
                              f"Ready: {what}. Confirm and I'll do it.", card=True,
                              push=None if covered else f"Aide · confirm on {e['site'] or 'the site'}",
                              body=what, level="time-sensitive")
+        elif kind == "limit":
+            sent = len(e["progress"]["sends"])
+            question = (f"I've reached this errand's limit ({MAX_ACTIONS} browser steps or {MAX_SECONDS // 60} "
+                        "minutes)" + (f", with {sent} sent so far" if sent else "")
+                        + f". I was at: {(e['step'] or 'the start').rstrip('. ')}. Go on?")
+            e = self.store.update(errand_id, status="needs_you", why="question", reason=question,
+                                  options=[GO_ON, STOP_HERE], choices=None, step="Paused at the errand's limit",
+                                  progress={**e["progress"], "paused": "limit"})
+            covered = await run.needs_you("Paused at the errand's limit") if run else False
+            await self._post(e, "An errand paused at its limit of steps; it goes on if the user says so", question,
+                             card=True, push=None if covered else f"Aide · {e['title']}")
         elif kind == "plan_limit":
             resets = args.get("resets_at")
             when = f" (it resets at {resets.astimezone(self.store.tz):%H:%M})" if resets else ""
@@ -1081,6 +1197,11 @@ class ErrandRunner:
                 log.exception("errand %s: couldn't push", e["id"])
 
     # -- for the API --------------------------------------------------------------
+
+    def on_site(self, site: str) -> bool:
+        """An errand is working on this site now (the queue's or an armed drop's): its login isn't looked at."""
+        ids = {self.current, *self._dropping}
+        return any((e := self.store.get(i)) is not None and e["site"] == site for i in ids if i is not None)
 
     def waiting(self) -> list[dict]:
         """Errands that need the user (a login, an answer, the plan's limit), newest first."""
@@ -1178,6 +1299,7 @@ class _ErrandGuard(PageGuard):
             raise ValueError(f"[{ref}] \"{text[:80]}\" could change something (buy, book, send, sign up, "
                              f"delete): {why}. Use ask_confirm with this ref; the user confirms first.")
         c = p._confirm()
+        p.free_step = True  # the confirmed click itself is never stopped by the limit
         if c.get("kind") == "esse3":
             left = c.get("left", 1) - 1
             p.store.update(p.errand_id, confirm={**c, "left": left, "used": left <= 0})
@@ -1187,6 +1309,9 @@ class _ErrandGuard(PageGuard):
             return (f"Clicked the confirmed \"{text[:80]}\". That send starts a fresh allowance: {MAX_ACTIONS} "
                     f"browser actions and {MAX_SECONDS // 60} minutes from here.")
         return f"Clicked the confirmed \"{text[:80]}\""
+
+    async def committed(self, text: str) -> str:
+        return await self.phase._committed(text)
 
     def sensitive(self) -> str:
         return "That's a password or card field: the user fills it. Use need_user."
@@ -1216,6 +1341,9 @@ class Phase:
         self.fresh_at: float | None = None  # when a confirmed send last started a fresh allowance
         self.registry: dict[str, Tool] = {}
         self._login_checked = False  # told once that the saved UniTo login already passed
+        self.broken = 0  # browser errors in a row
+        self.reopened = False  # the page was opened again once, after BROKEN of them
+        self.free_step = False  # the next step is the confirmed click: not stopped by the limit
 
     async def prompt(self) -> str:
         e = self.errand
@@ -1226,6 +1354,14 @@ class Phase:
         steps = [s["text"] for s in e["steps"] if s["text"] not in ("Starting", "Waiting to start", "Going on")]
         if steps:
             parts.append("What you've done so far, oldest first:\n" + "\n".join(f"- {s}" for s in steps[-40:]))
+        if sends := e["progress"]["sends"]:
+            parts.append("Already sent or ordered in this errand, after the user's Confirm (never do these again):\n"
+                         + "\n".join(f"- {s['summary']}" + (f" ({s['total']})" if s.get("total") else "")
+                                      + (f": the site said \"{s['proof']}\"" if s.get("proof") else
+                                         ": not confirmed by the site yet") for s in sends))
+        if not steps and e["site"] and self.runner.accounts is not None and \
+                (line := self.runner.accounts.line(e["site"])):
+            parts.append(line)
         if e["answer"]:
             parts.append(e["answer"])
         page = self.browser.where(self.owner)
@@ -1317,7 +1453,10 @@ class Phase:
             self.timer.reschedule(asyncio.get_running_loop().time() + MAX_SECONDS)
 
     def _step(self, text: str, counts: bool = True, doing: str | None = None) -> None:
-        if counts and self.store.get(self.errand_id)["actions"] >= MAX_ACTIONS:
+        free, self.free_step = self.free_step, False
+        if counts and not free and self.store.get(self.errand_id)["actions"] >= MAX_ACTIONS:
+            if not self.errand.get("esse3"):
+                self._end("limit", {})  # the user is asked whether to go on
             raise ValueError(f"Out of browser actions ({MAX_ACTIONS}): finish now with what you have.")
         doing = " ".join(doing.split())[:90] if doing and doing.strip() else None
         self.store.log(self.errand_id, text, counts, doing)
@@ -1345,6 +1484,65 @@ class Phase:
         self._end("finish", {"result": f"Stopped: after clicking \"{clicked[:80]}\" the page says an order or booking "
                              "went through, without your Confirm. Check the site and your mail, and cancel it there "
                              "if it isn't what you wanted.", "ok": False, "products": []})
+
+    async def _committed(self, clicked: str) -> str:
+        """Right after a confirmed click that commits: the send is kept in the errand's `progress` (what, the total,
+        the page then, a screenshot), with the site's own words as its proof when the page says it went through
+        (`placed`); else the model is asked for them (`confirm_done`), checked on the page."""
+        e = self.store.get(self.errand_id)
+        if e.get("esse3"):
+            return ""  # esse3.py reads the bookings instead
+        c, limits = e["confirm"] or {}, ((e["timed_drop"] or {}).get("limits") or {})
+        where = self.browser.where(self.owner) or {}
+        try:
+            page = await self.browser.text(self.owner)
+        except Exception:
+            page = ""
+        shot = None
+        if self.runner.photos is not None:
+            try:
+                shot = self.runner.photos.save(await self.browser.screenshot(self.owner, sharp=True), "image/jpeg")
+            except Exception:
+                log.warning("errand %s: no screenshot after the send", self.errand_id, exc_info=True)
+        found = PLACED.search(page)
+        send = {"summary": c.get("summary") or limits.get("summary") or e["title"],
+                "total": c.get("total") or limits.get("max_total") or "", "button": clicked[:80],
+                "at": utcnow().isoformat(), "url": where.get("url"), "screenshot": shot,
+                "proof": " ".join(found.group(0).split()) if found else None, "order_ref": None}
+        self.store.update(self.errand_id, progress={**e["progress"], "sends": [*e["progress"]["sends"], send]})
+        shown = " ".join(page.split())[:1500] or "(nothing readable)"
+        return (f"\n\nThat was the confirmed send. The page now says: {shown}\n\nIf it went through, call confirm_done "
+                "with the site's own words that say so, copied exactly, and the order or booking number when the "
+                "page shows one" + ("; then record_order" if str(send["total"]).strip() else "")
+                + ". If the page shows an error, or the same form again, it didn't go through: don't call "
+                "confirm_done; say so (ask_user, or finish with ok false).")
+
+    async def _proof(self, evidence: str | None, order_number: str | None) -> dict:
+        """The last send's proof, checked on the page: the words (and the number) must be there."""
+        e = self.store.get(self.errand_id)
+        sends = e["progress"]["sends"]
+        if not sends:
+            raise ValueError("That's only for after a confirmed send went through.")
+        page = _norm(await self.browser.text(self.owner))
+        flat = re.sub(r"[\W_]+", "", page)
+        if evidence is not None:
+            evidence = " ".join(evidence.split()).strip(" .\"'")
+            if len(evidence) < 6 or _norm(evidence) not in page:
+                raise ValueError("Those words aren't on the page: copy them exactly as the page writes them. If the "
+                                 "page doesn't say it went through, don't confirm it.")
+        number = re.sub(r"[\W_]+", "", order_number or "").lower()
+        if order_number and (len(number) < 3 or number not in flat):
+            raise ValueError(f"The order number {order_number!r} isn't on the page: give it as the page writes it, "
+                             "or null.")
+        last = {**sends[-1]}
+        if evidence:
+            last["proof"] = evidence[:200]
+        elif order_number and not last.get("proof"):
+            last["proof"] = f"number {order_number.strip()} on the page"
+        if order_number:
+            last["order_ref"] = order_number.strip()[:60]
+        self.store.update(self.errand_id, progress={**e["progress"], "sends": [*sends[:-1], last]})
+        return last
 
     def _confirm(self) -> dict | None:
         c = self.store.get(self.errand_id)["confirm"]
@@ -1379,6 +1577,20 @@ class Phase:
 
     def _browser_tools(self) -> list[Tool]:
         return page_tools(self.browser, self.owner, _ErrandGuard(self))
+
+    async def reopen(self) -> str:
+        """After BROKEN browser errors in a row: the page closed and opened again at its address, once a phase."""
+        self.reopened = True
+        url = (self.browser.where(self.owner) or {}).get("url") or self.store.get(self.errand_id)["url"]
+        try:
+            await self.browser.close(self.owner)
+            if url:
+                await self.browser.open(self.owner, url)
+        except BrowserError as ex:
+            return f" Opening the page again didn't work either ({ex})."
+        self.store.log(self.errand_id, "The page kept failing: opened it again", counts=False)
+        return (" The page kept failing, so it was closed and opened again at the same address: read_page before "
+                "going on.")
 
     # -- stopping --------------------------------------------------------------
 
@@ -1439,6 +1651,8 @@ class Phase:
                 raise ValueError("record_order is for an order placed after the user's Confirm.")
             if c.get("purchase_id"):
                 return "Already recorded."
+            if e["progress"]["sends"]:
+                await self._proof(None, order_number)  # the number must be on the page
             receipt = None
             if self.runner.photos is not None:
                 try:
@@ -1455,6 +1669,14 @@ class Phase:
             self.store.log(self.errand_id, f"Order placed: {total}" + (f", #{order_number}" if order_number else ""),
                            counts=False)
             return f"Recorded as purchase {purchase['id']}. Now finish."
+
+        async def confirm_done(evidence: str, order_number: str | None = None) -> str:
+            last = await self._proof(evidence, order_number)
+            self._step(f"The site confirmed: \"{last['proof'][:100]}\"", counts=False)
+            c = self.store.get(self.errand_id)["confirm"] or {}
+            more = (" Now record_order with what the page says." if str(c.get("total") or "").strip()
+                    and not c.get("purchase_id") else "")
+            return "Noted: it went through." + more
 
         async def finish(result: str, ok: bool | None = None, products: list[dict] | None = None) -> str:
             shown = await self._products(products or [])
@@ -1528,6 +1750,11 @@ class Phase:
                  _obj({"total": {"type": "string"}, "items": {"type": "array", "items": item},
                        "order_number": {"type": ["string", "null"]}, "delivery": {"type": ["string", "null"]}},
                       ["total", "items", "order_number", "delivery"]), record_order),
+            Tool("confirm_done", "Right after a confirmed send, once the page says it went through: the site's own words "
+                 "that say so, copied exactly (\"Grazie, il tuo ordine è stato ricevuto\", \"Booking confirmed\"), and the "
+                 "order or booking number when it shows one. Checked on the page. Never for a page with an error.",
+                 _obj({"evidence": {"type": "string"}, "order_number": {"type": ["string", "null"]}},
+                      ["evidence", "order_number"]), confirm_done),
             Tool("finish", "The errand is over: the message for the user (what you did or found, or why not), ok "
                  "false when it didn't work out, and the products (or trains, places) to show as cards, best first.",
                  _obj({"result": {"type": "string"}, "ok": {"type": ["boolean", "null"]},
