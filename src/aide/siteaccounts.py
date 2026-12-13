@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS site_accounts (
 
 PROMPT = """You look at a website's page, as text, opened in a browser that may be logged in to the user's account.
 Say whether it is: "in" when the page shows the account (a greeting with a name, "Il mio account", "Esci", "Logout", \
-"Account e liste" with a name, orders), "out" when it offers to log in or sign up instead ("Accedi", "Sign in", \
+"Account e liste" with a name, orders; a menu's link with the user's name), "out" when it offers to log in or sign up instead ("Accedi", "Sign in", \
 "Log in", "Registrati", "Ciao, accedi"), "unknown" when the page doesn't say (an error, a bot check, a page with \
 neither).
 Reply with JSON only: {"state": "in" | "out" | "unknown", "who": the name the page greets the user with, or null}"""
@@ -138,14 +138,22 @@ class SiteAccounts:
 
     async def check(self, site: str) -> dict:
         """Open the site's home page in its own page, read whether it's logged in, close it, keep the answer."""
-        owner = f"check:{site}"
+        owner, text = f"check:{site}", ""
         try:
-            await self.browser.open(owner, f"https://{site}/")
-            await asyncio.sleep(3)  # a greeting drawn after the load
-            text = await self.browser.text(owner)
+            for url in (f"https://www.{site}/", f"https://{site}/"):  # edumeter.it answers only on www
+                try:
+                    await self.browser.open(owner, url)
+                    break
+                except BrowserError as ex:
+                    log.info("site accounts: %s didn't open (%s)", url, ex)
+            else:
+                url = None
+            if url:
+                await asyncio.sleep(3)  # a greeting drawn after the load
+                # The listing too: on a phone-sized page the account link sits in a closed menu, out of the text.
+                text = await self.browser.text(owner) + "\n\n" + await self.browser.read(owner)
         except BrowserError as ex:
-            log.info("site accounts: %s didn't open (%s)", site, ex)
-            text = ""
+            log.info("site accounts: %s couldn't be read (%s)", site, ex)
         finally:
             try:
                 await self.browser.close(owner)
@@ -155,9 +163,9 @@ class SiteAccounts:
         return await self._keep(site, state, who)
 
     async def _read(self, site: str, text: str) -> tuple[str, str | None]:
-        page = " ".join(text.split())[:6000]
+        page = " ".join(text.split())[:12000]
         try:
-            out = await ask_text(self.engine, self.client, self.model, PROMPT, f"Site: {site}\n\n{page}", 200,
+            out = await ask_text(self.engine, self.client, self.model, PROMPT, f"Site: {site}\n\n{page}", 800,
                                  small=True)
             found = json.loads(out[out.index("{"):out.rindex("}") + 1])
             state = found.get("state") if found.get("state") in STATES else "unknown"

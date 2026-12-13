@@ -826,7 +826,7 @@ async def test_site_accounts(env):
     from aide.siteaccounts import SiteAccounts, guess
     from test_agents import done
     make, db, browser = env
-    browser.pages["https://amazon.it/"] = ("Amazon", "Ciao, Filippo. Account e liste. I miei ordini", {})
+    browser.pages["https://www.amazon.it/"] = ("Amazon", "Ciao, Filippo. Account e liste. I miei ordini", {})
     model = FakeClient([done('{"state": "in", "who": "Filippo"}'), done('{"state": "out", "who": null}')])
     accounts = SiteAccounts(db.conn, ROME, browser, model, "m")
     runner, agent, _ = make()
