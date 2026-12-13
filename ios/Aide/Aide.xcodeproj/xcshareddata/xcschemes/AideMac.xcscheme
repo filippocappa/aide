@@ -5,8 +5,7 @@
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic"
-      runPostActionsOnFailure = "NO">
+      buildArchitectures = "Automatic">
       <PostActions>
          <ExecutionAction
             ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
@@ -17,7 +16,7 @@
                   <BuildableReference
                      BuildableIdentifier = "primary"
                      BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
-                     BuildableName = "AideMac.app"
+                     BuildableName = "Aide.app"
                      BlueprintName = "AideMac"
                      ReferencedContainer = "container:Aide.xcodeproj">
                   </BuildableReference>
@@ -35,7 +34,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
-               BuildableName = "AideMac.app"
+               BuildableName = "Aide.app"
                BlueprintName = "AideMac"
                ReferencedContainer = "container:Aide.xcodeproj">
             </BuildableReference>
@@ -46,13 +45,12 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      shouldUseLaunchSchemeArgsEnv = "YES">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
-            BuildableName = "AideMac.app"
+            BuildableName = "Aide.app"
             BlueprintName = "AideMac"
             ReferencedContainer = "container:Aide.xcodeproj">
          </BuildableReference>
@@ -75,13 +73,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
-            BuildableName = "AideMac.app"
+            BuildableName = "Aide.app"
             BlueprintName = "AideMac"
             ReferencedContainer = "container:Aide.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -94,7 +90,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CC6A3F4BBF4EF12F1E0634CE"
-            BuildableName = "AideMac.app"
+            BuildableName = "Aide.app"
             BlueprintName = "AideMac"
             ReferencedContainer = "container:Aide.xcodeproj">
          </BuildableReference>
