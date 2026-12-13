@@ -318,8 +318,11 @@ def render(rel: str, w: int, h: int, scale: int, body: str, tmp: Path) -> None:
     out = BRAND / rel
     out.parent.mkdir(parents=True, exist_ok=True)
     page = tmp / (rel.replace("/", "_") + ".html")
+    # Promo images get rounded corners (they sit in READMEs and slides); the social preview stays square, since the
+    # sites that show it round it themselves and a transparent corner turns black on some.
+    rounded = f"border-radius:{w * 0.018:.0f}px;overflow:hidden;" if rel.startswith("promo/") and "social" not in rel else ""
     page.write_text(f"<!doctype html><meta charset=utf-8><style>{BASE_CSS}</style>"
-                    f'<body><div style="position:relative;width:{w}px;height:{h}px">{body}</div></body>')
+                    f'<body><div style="position:relative;width:{w}px;height:{h}px;{rounded}">{body}</div></body>')
     subprocess.run(
         [CHROME, "--headless", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
          "--default-background-color=00000000", f"--force-device-scale-factor={scale}",
