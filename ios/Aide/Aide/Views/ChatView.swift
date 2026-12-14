@@ -383,9 +383,22 @@ struct ChatView: View {
                 headerButton("chevron.left", label: "Chats") { dismiss() }
             }
             Spacer()
-            // No new chat here, as Muse's main chat: a side chat starts from the sidebar's ✎.
-            headerButton("ellipsis", label: "About \(chat.agent.name)") { showInfo = true }
-                .disabled(!settings.isConfigured)
+            // No new chat here, as Muse's main chat: a side chat starts from the sidebar's ✎. The menu: Settings (in
+            // the sidebar too, behind its gear, but that was hidden) and Aide's profile.
+            Menu {
+                Button("Settings", systemImage: "gearshape") { env.showSettings = true }
+                Button("About \(chat.agent.name)", systemImage: "info.circle") { showInfo = true }
+                    .disabled(!settings.isConfigured)
+            } label: {
+                headerIcon("ellipsis")
+            }
+            #if os(macOS)
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            #endif
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)

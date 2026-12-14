@@ -448,7 +448,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   Health, Screen and Settings under chips, went on 2026-12-14). Settings is a page opened from the sidebar's gear. The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
-  the microphone until there's something to send; the home chat's header is ☰ and … (no ✎: side chats start in the sidebar).
+  the microphone until there's something to send; the home chat's header is ☰ and … (a menu: Settings, About Aide; no ✎: side chats start in the sidebar).
   Type at Muse's sizes (2026-12-09): chat text and the message box 16 pt (`Theme.chatText`), page titles 22 pt bold
   (`TopBlock`, and the navigation bar's large title through `UINavigationBar.appearance()`), and the app never below
   iOS's default Text Size (`.dynamicTypeSize(.large...)`: the phone is on the smallest, which put the chat at 14 pt).
