@@ -67,7 +67,13 @@ final class ChatViewModel: ObservableObject {
     let carriedOn: Bool
 
     @Published private(set) var messages: [Message] = []
-    @Published private(set) var pending: [PendingAction] = []
+    @Published private(set) var pending: [PendingAction] = [] {
+        didSet { if pending != oldValue { watchLapse() } }
+    }
+    /// When each action on the card lapses: the queue's own time when loaded from it, else half an hour from when it
+    /// came (the server's `PENDING_TTL`). The card stayed with 38 changes the server had already let go (2026-12-14).
+    private var lapses: [Int: Date] = [:]
+    private var lapseWatch: Task<Void, Never>?
     @Published private(set) var conversations: [Conversation] = []
     /// nil is a blank new chat: the server conversation is created when the first message is sent.
     @Published private(set) var conversationID: String? {
@@ -1054,9 +1060,26 @@ final class ChatViewModel: ObservableObject {
     /// errand's order or a timed drop: those are confirmed on their own cards.
     private func loadPending(_ id: String) async {
         guard let queue = try? await api.approvals(), id == conversationID, !isActing else { return }
+        let now = Date()
         let mine = queue.actions.filter { $0.conversationId == id && $0.detail == nil }
-            .map { PendingAction(id: $0.id, summary: $0.summary) }
-        if mine != pending { pending = mine }
+            .filter { a in a.expiresAt.flatMap(Wire.parse).map { $0 > now } ?? true }
+        for a in mine { if let at = a.expiresAt.flatMap(Wire.parse) { lapses[a.id] = at } }
+        let shown = mine.map { PendingAction(id: $0.id, summary: $0.summary) }
+        if shown != pending { pending = shown } else { watchLapse() }
+    }
+
+    /// Looks at the queue again just after the first action on the card lapses, so the card goes with it.
+    private func watchLapse() {
+        lapseWatch?.cancel()
+        let now = Date()
+        lapses = lapses.filter { id, _ in pending.contains { $0.id == id } }
+        for a in pending where lapses[a.id] == nil { lapses[a.id] = now.addingTimeInterval(30 * 60) }
+        guard let first = lapses.values.min(), let id = conversationID else { return }
+        lapseWatch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(first.timeIntervalSinceNow, 0) + 5))
+            guard !Task.isCancelled, let self, id == self.conversationID else { return }
+            await self.loadPending(id)
+        }
     }
 
     private func resolve(_ call: () async throws -> ActionResult) async {

@@ -58,8 +58,6 @@ struct ChatView: View {
     /// Bumped on every send: the message box starts a new text field (`MessageBox.reset`).
     @State private var sent = 0
     @FocusState private var composerFocused: Bool
-    /// The message box's height: on the Mac the scroll view doesn't make room for the bar by itself.
-    @State private var barHeight: CGFloat = 0
 
     /// Pebble's expression follows what's happening (brand/README.md).
     private var mood: String {
@@ -144,7 +142,6 @@ struct ChatView: View {
                                 composer
                             }
                             .padding(.bottom, tabRoom)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                         }
                         .transition(Self.swap)
                 }
@@ -481,8 +478,6 @@ struct ChatView: View {
             .scrollDismissesKeyboard(.immediately)
             .contentMargins(.top, Self.headerHeight, for: .scrollContent) // starts below Pebble, scrolls under it
             #if os(macOS)
-            // The last message ended under the box, a card's buttons out of reach (2026-12-13).
-            .contentMargins(.bottom, barHeight, for: .scrollContent)
             // The Mac's hard edge blurred a block of the chat well above a tall bar (the Confirm card, 2026-12-14).
             .modifier(SoftBottomEdge())
             #endif
