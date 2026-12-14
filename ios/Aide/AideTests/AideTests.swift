@@ -518,6 +518,13 @@ final class RichTextTests: XCTestCase {
         XCTAssertEqual(events, [.init(start: "09:00", end: "10:00", title: "Dentist"),
                                 .init(start: "All day", end: nil, title: "Trip")])
     }
+
+    func testAnArrowBetweenTwoTimesIsARange() {
+        let blocks = RichText.parse("TUE 29 DEC\n09:10→12:08 Frecciarossa 9304, €46.90\n07:10 -> 10:08 Frecciarossa 9300")
+        guard case .agenda(_, let events) = blocks.first else { return XCTFail("\(blocks)") }
+        XCTAssertEqual(events, [.init(start: "09:10", end: "12:08", title: "Frecciarossa 9304, €46.90"),
+                                .init(start: "07:10", end: "10:08", title: "Frecciarossa 9300")])
+    }
 }
 
 final class NoteTextTests: XCTestCase {

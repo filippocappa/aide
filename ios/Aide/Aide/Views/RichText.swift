@@ -47,7 +47,7 @@ struct RichText: View {
     struct AgendaEvent: Hashable { let start: String; let end: String?; let title: String }
 
     private static let timeLine = try! NSRegularExpression(
-        pattern: #"^\**(\d{1,2}[:.]\d{2})(?:\s*[–—-]\s*(\d{1,2}[:.]\d{2}))?\**[\s:,\-–—]*(.+)$"#)
+        pattern: #"^\**(\d{1,2}[:.]\d{2})(?:\s*(?:[–—→-]|->)\s*(\d{1,2}[:.]\d{2}))?\**[\s:,\-–—]*(.+)$"#)
     private static let allDayLine = try! NSRegularExpression(
         pattern: #"^\**(All[- ]day)\**[\s:,\-–—]*(.+)$"#, options: .caseInsensitive)
 

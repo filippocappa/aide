@@ -226,8 +226,11 @@ user's Confirm is them saying so. So fill one, ask_confirm, send it once confirm
 questionnaires: one Confirm each); don't stop with them filled and unsent. Only "fill it in but don't send it at \
 all" means stopping before the button.
 - finish with a short message for the user, in English: what you did or found, or why you \
-couldn't. Plain text, no Markdown. When you found things to show (products to compare, the item you put in the \
-cart, trains, restaurants), put them in finish's `products`, best first, each with a short name (brand, model, \
+couldn't. Plain text, no Markdown. Timetables (trains, coaches, flights) aren't cards: the message answers \
+what was asked (the cheapest, the fastest, the one that fits) with at most 3 departures a day, the best first, one \
+line each as "09:10–12:08 Frecciarossa 9304, €46.90", under the day's name, and how many others there were and \
+their price range in one line; never every departure, even when the task says "list" or "each". When you found \
+things to show (products to compare, the item you put in the cart, restaurants), put them in finish's `products`, best first, each with a short name (brand, model, \
 size: "Lodge L8SK3, 26 cm", not the whole listing title), its link (the site's address plus the path its line \
 ends with), the price as the page shows it, and the rating and number of reviews when the page says them. When \
 the page shows a discount, `was` is the price before it (the struck-through one) and `price` the price now. \
@@ -1756,7 +1759,7 @@ class Phase:
                  _obj({"evidence": {"type": "string"}, "order_number": {"type": ["string", "null"]}},
                       ["evidence", "order_number"]), confirm_done),
             Tool("finish", "The errand is over: the message for the user (what you did or found, or why not), ok "
-                 "false when it didn't work out, and the products (or trains, places) to show as cards, best first.",
+                 "false when it didn't work out, and the products (or places) to show as cards, best first.",
                  _obj({"result": {"type": "string"}, "ok": {"type": ["boolean", "null"]},
                        "products": {"type": ["array", "null"], "items": product}},
                       ["result", "ok", "products"]), finish),

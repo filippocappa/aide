@@ -937,15 +937,19 @@ _SCENE_JS = r"""
   const total = !/cart|basket|carrello|checkout|order-summary|riepilogo|\/buy|spc|cassa|aw\/c\b/.test(path) ? null : (body.match(new RegExp('(?:subtotale|totale ordine|totale|subtotal|order total|total)[^€$£\\d]{0,40}(' + PRICE.source + ')', 'i')) || [])[1];
   if (!isNaN(count) || total) out.cart = {count: isNaN(count) ? null : count, total: total || null};
 
+  // A form to fill in on the page itself (from and to, dates), not the site's search box or a login.
+  const bookingForm = inputs.filter(f => f.kind === 'text' &&
+    !f.el.closest('header,nav,footer,[role=banner],[role=navigation]')).length >= 2;
   if (out.kind === 'page') {
     if (/ordine (effettuato|confermato|ricevuto)|grazie per (il tuo |l')?ordine|order (placed|confirmed)|thank(s| you) for your order/.test(lower)) out.kind = 'confirmation';
     else if (/checkout|order-summary|riepilogo|\/buy\/|\/spc\b|gp\/buy|\/cassa|\/pagamento|\/payment/.test(path)) out.kind = 'checkout';
     else if (/\/cart\b|\/basket\b|\/carrello|\/bag\b|gp\/aw\/c\b|gp\/cart/.test(path)) out.kind = 'cart';
     else if (out.product && (ld.length || productPath || meta('og:type') === 'product')) out.kind = 'product';
     else if (rows.length >= 3 && tiles.filter(t => t.image).length < 3) out.kind = 'rows';
-    // A list of things: search results, a shop's or a restaurant's menu, a list of restaurants.
+    // A list of things: search results, a shop's or a restaurant's menu, a list of restaurants. Not a home page
+    // with a booking form to fill in (Trenitalia's from, to and date): its promo banners with a price aren't results.
     else if (tiles.length >= 3 && (query || /search|\/s\b|cerca|ricerca/.test(path) ||
-             (!out.product && tiles.filter(t => t.image || t.price).length >= 3))) out.kind = 'results';
+             (!out.product && !bookingForm && tiles.filter(t => t.image || t.price).length >= 3))) out.kind = 'results';
     else if (out.product) out.kind = 'product';
   }
   // The way to the login, on a page that isn't one ("Accedi ›" on a shop's home).
