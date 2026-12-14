@@ -470,8 +470,7 @@ private struct AgentRow: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
-                LivePebble(mood: mood, size: 44, figure: agent.figure)
-                    .foregroundStyle(agent.tint)
+                LivePebble(mood: mood, size: 44, figure: agent.figure, tint: agent.tint)
                     .allowsHitTesting(false)
                 AgentText(agent: agent, latest: latest, working: working, loading: loading)
             }

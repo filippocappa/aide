@@ -214,8 +214,7 @@ struct DropOverlay: View {
 
     @ViewBuilder private var icon: some View {
         if takes, let agent = spec.agent {
-            LivePebble(mood: "awake", size: 72, figure: agent.figure)
-                .foregroundStyle(agent.tint)
+            LivePebble(mood: "awake", size: 72, figure: agent.figure, tint: agent.tint)
         } else {
             Image(systemName: takes ? spec.symbol : "nosign")
                 .font(.system(size: 34, weight: .medium))

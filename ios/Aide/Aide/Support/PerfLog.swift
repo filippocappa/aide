@@ -72,7 +72,8 @@ final class PerfLog {
         }
         write(["kind": "launch", "device": Self.deviceName, "os": ProcessInfo.processInfo.operatingSystemVersionString,
                "build": Self.buildKind, "since_start_ms": Self.msSinceProcessStart(),
-               "thermal": Self.thermal, "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled])
+               "thermal": Self.thermal, "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
+               "reduce_motion": Self.reduceMotion])
         ticker = DisplayTicker { [weak self] link in self?.frame(link) }
         #if os(iOS)
         MetricKitSink.shared.start(self)
@@ -96,6 +97,14 @@ final class PerfLog {
         lastCPU = Self.cpuTimes()
         lastWall = CACurrentMediaTime()
         write(["kind": on ? "foreground" : "background"])
+    }
+
+    private static var reduceMotion: Bool {
+        #if os(iOS)
+        UIAccessibility.isReduceMotionEnabled
+        #else
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
     }
 
     // MARK: What the app tells it

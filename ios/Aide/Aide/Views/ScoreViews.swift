@@ -638,8 +638,7 @@ struct ScoreDetailView: View {
                 .tint(Theme.accent)
             } else if asking {
                 HStack(spacing: 12) {
-                    LivePebble(mood: "thinking", size: 28, figure: coach.figure)
-                        .foregroundStyle(coach.tint)
+                    LivePebble(mood: "thinking", size: 28, figure: coach.figure, tint: coach.tint)
                         .allowsHitTesting(false)
                     Text("\(coach.name) is looking at your numbers…").font(.subheadline).foregroundStyle(.secondary)
                     Spacer(minLength: 0)

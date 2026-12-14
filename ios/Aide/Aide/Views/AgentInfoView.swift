@@ -95,8 +95,7 @@ struct AgentInfoSheet: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            LivePebble(mood: "awake", size: 92, figure: agent.figure)
-                .foregroundStyle(agent.tint)
+            LivePebble(mood: "awake", size: 92, figure: agent.figure, tint: agent.tint)
                 .padding(.bottom, 6)
             Text(agent.name).font(.title.bold())
             Text(agent.role).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)

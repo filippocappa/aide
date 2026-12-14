@@ -499,7 +499,9 @@ Worth remembering:
   Profiles: `xcrun xctrace record --template 'Time Profiler' …` (the phone unlocked), `xctrace triage --style hangs`.
   Anything that moves by itself (a `TimelineView(.animation)`, a forever animation) costs a pass over the whole
   window's graph each frame: hold it still while `offscreen` (a hidden tab, the closed sidebar, the Mac behind another
-  app) and, in a scroll view, while scrolled away (`.trackSeen($seen)`).
+  app) and, in a scroll view, while scrolled away (`.trackSeen($seen)`). On the phone Pebble (`LivePebble`) moves in
+  a SwiftUI graph of its own (`OwnGraph`, so pass `tint:`, not `.foregroundStyle`) and ticks at 15 a second but for
+  its quick moves (`PebbleSchedule`).
 - Checking on the iPhone (Wi-Fi, paired): Xcode's device-interaction tools take only simulators, so build with
   `-configuration Release -destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
   `device process launch --terminate-existing … com.filippocappa.aide -- <launch args>` and `device capture screenshot`.

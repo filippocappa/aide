@@ -746,8 +746,7 @@ struct LoggingMealRow: View {
                 .shimmering()
             }
             Spacer(minLength: 0)
-            LivePebble(mood: "thinking", size: 26, figure: coach.figure)
-                .foregroundStyle(coach.tint)
+            LivePebble(mood: "thinking", size: 26, figure: coach.figure, tint: coach.tint)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .ignore)

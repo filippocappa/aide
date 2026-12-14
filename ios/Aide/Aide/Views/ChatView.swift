@@ -574,8 +574,7 @@ struct ChatView: View {
     /// Pebble big in the middle, what to say, and a few ways to start.
     private var emptyState: some View {
         VStack(spacing: 20) {
-            LivePebble(mood: mood, size: 120, figure: chat.agent.figure)
-                .foregroundStyle(chat.agent.tint)
+            LivePebble(mood: mood, size: 120, figure: chat.agent.figure, tint: chat.agent.tint)
                 .allowsHitTesting(false)
             if settings.isConfigured {
                 // The digest lives behind the sun button, so a new chat starts clean.

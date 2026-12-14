@@ -17,6 +17,11 @@ struct LivePebble: View {
     /// Changes make it squash and bounce.
     var bounceTrigger: Int = 0
     var figure: Figure = .pebble
+    /// Its colour. On the phone Pebble moves in a SwiftUI graph of its own (`OwnGraph`), which a `foregroundStyle`
+    /// around it doesn't reach.
+    var tint: Color?
+    /// Already inside its own graph.
+    fileprivate var inner = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// In a tab or sidebar out of sight: no frames drawn for it (`offscreen`).
@@ -33,17 +38,48 @@ struct LivePebble: View {
     @State private var poked = false
 
     /// Each frame makes SwiftUI go over the whole window's view graph, and the app's is big: on the Mac a Pebble at
-    /// 60 a second kept half the main thread busy (2026-12-14), so it moves at 30 there.
+    /// 60 a second kept half the main thread busy (2026-12-14), so it moves at 30 at most there.
     #if os(macOS)
-    private static let frameInterval = 1.0 / 30
+    private static let topRate = 30.0
     #else
-    private static let frameInterval = 1.0 / 60
+    private static let topRate = 60.0
     #endif
 
+    /// Each frame of Pebble's made SwiftUI go over the window's whole graph (every animatable modifier of every view
+    /// marked out of date as the clock moved): in a graph of its own, only Pebble's. On the phone the idle main thread
+    /// went from 25% to 12% (1% with Pebble still), 2026-12-14. On the Mac AppKit lays the window out again for a
+    /// nested hosting view's frame anyway, so it stays inline there.
     var body: some View {
+        #if os(iOS)
+        if inner {
+            live.modifier(Tint(tint: tint))
+        } else {
+            OwnGraph(content: innerCopy.environment(\.offscreen, offscreen))
+                .frame(width: size, height: size)
+        }
+        #else
+        live.modifier(Tint(tint: tint))
+        #endif
+    }
+
+    private var innerCopy: LivePebble {
+        var copy = self
+        copy.inner = true
+        return copy
+    }
+
+    private struct Tint: ViewModifier {
+        var tint: Color?
+        func body(content: Content) -> some View {
+            if let tint { content.foregroundStyle(tint) } else { content }
+        }
+    }
+
+    @ViewBuilder private var live: some View {
         let face = poked ? "happy" : shown ?? mood
         let motion = figure.motion
-        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: reduceMotion || offscreen)) { context in
+        TimelineView(PebbleSchedule(tempo: motion.tempo, phase: motion.phase, face: face, topRate: Self.topRate,
+                                    paused: reduceMotion || offscreen)) { context in
             let t = context.date.timeIntervalSinceReferenceDate * motion.tempo + motion.phase
             let still = reduceMotion
             let thinking = face == "thinking"
@@ -320,6 +356,52 @@ struct LivePebble: View {
     }
 }
 
+/// When Pebble needs a frame (2026-12-14). Its breath, bob and sway are so slow that 15 a second look the same as
+/// 60, so it ticks at 15 and goes fast only for what's quick: a blink or a glance (60), the trick every 6 s and a face
+/// at work (30). Each frame makes SwiftUI go over the window's whole graph: at 60 throughout, the phone's main thread
+/// was 38% busy with nothing happening, 1% with Pebble still. The times here are `LivePebble`'s.
+private struct PebbleSchedule: TimelineSchedule {
+    var tempo: Double
+    var phase: Double
+    var face: String
+    var topRate: Double
+    var paused: Bool
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> Entries {
+        Entries(date: start, schedule: self, low: mode == .lowFrequency)
+    }
+
+    struct Entries: Sequence, IteratorProtocol {
+        var date: Date?
+        let schedule: PebbleSchedule
+        let low: Bool
+
+        mutating func next() -> Date? {
+            guard let now = date else { return nil }
+            date = schedule.paused ? nil : now.addingTimeInterval(low ? 1 : schedule.gap(after: now))
+            return now
+        }
+    }
+
+    func gap(after date: Date) -> TimeInterval {
+        func rate(_ fps: Double) -> TimeInterval { 1 / min(fps, topRate) }
+        let calm = ["awake", "calm", "sleeping"].contains(face)
+        guard calm else { return rate(30) } // at work, thinking, hopping with joy
+        let t = date.timeIntervalSinceReferenceDate * tempo + phase
+        let open = FigureShape.openEyes(for: face) != nil
+        // A blink (a double one too), 0.52 s of every 4.3; a glance, the first 7% of every 3.1 s.
+        if open && t.truncatingRemainder(dividingBy: 4.3) < 0.55 { return rate(60) }
+        if face == "awake" && (t / 3.1 - floor(t / 3.1)) < 0.08 { return rate(60) }
+        if face != "sleeping" && t.truncatingRemainder(dividingBy: 6) < 1.7 { return rate(30) }
+        // Slow: but never past the start of the next quick part.
+        var starts = [face != "sleeping" ? ceil(t / 6) * 6 : .infinity]
+        if open { starts.append(ceil(t / 4.3) * 4.3) }
+        if face == "awake" { starts.append(ceil(t / 3.1) * 3.1) }
+        let untilQuick = ((starts.min() ?? .infinity) - t) / tempo
+        return max(min(1 / 15, untilQuick), 0.002)
+    }
+}
+
 /// Pebble in a round frame (2026-12-09), as Muse's avatar sits in its sphere: a dark ball lit from the top left in
 /// the agent's colour, shadowed underneath, a glint and a rim that catches the light, a soft glow behind, and Pebble
 /// moving inside with its foot cut by the edge. `framed` false lets the frame go (a voice chat's big Pebble); the
@@ -334,8 +416,7 @@ struct PebbleFrame: View {
 
     var body: some View {
         LivePebble(mood: mood, size: size * (framed ? 0.78 : 1), energy: energy, bounceTrigger: bounceTrigger,
-                   figure: agent.figure)
-            .foregroundStyle(agent.tint)
+                   figure: agent.figure, tint: agent.tint)
             .offset(y: framed ? size * 0.09 : 0)
             .frame(width: size, height: size)
             .background { sphere.opacity(framed ? 1 : 0) }
@@ -414,3 +495,28 @@ private struct SeenTracker: ViewModifier {
         }
     }
 }
+
+
+#if os(iOS)
+/// A view in a SwiftUI graph of its own (its own hosting controller): what it animates frame by frame advances only
+/// its own small graph's clock, not the window's.
+struct OwnGraph<Content: View>: UIViewRepresentable {
+    var content: Content
+
+    final class Coordinator { var host: UIHostingController<Content>?; init() {} }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let host = UIHostingController(rootView: content)
+        host.view.backgroundColor = .clear
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        context.coordinator.host = host
+        return host.view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.host?.rootView = content
+    }
+}
+#endif

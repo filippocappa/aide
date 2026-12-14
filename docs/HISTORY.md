@@ -608,4 +608,12 @@ Mac the one Pebble at 60 fps cost half the main thread (8% with it still), so it
 holds still while another app is in front (from 54–72% to 3%). A Pebble in a hosting view of its own didn't help:
 macOS ties a nested one back to the app's graph, so each frame still went over all of it. The third log: the launch
 freeze was the home chat drawing all 76 messages at once (0.5 s), so the chat builds the latest 30 and "Earlier
-messages" adds 30 more, keeping the place.
+messages" adds 30 more, keeping the place. What still kept the phone's main thread 38% busy doing nothing was Pebble in the
+header (Reduce Motion is off on the phone, though the code took it as on): with it still, 1%. A tick of its timeline
+advances SwiftUI's clock for the whole window, and every animatable modifier of every view (all 30 messages, the
+sidebar) is marked out of date and looked at again (the Mac's profile: `beginNextUpdate`, `propagate_dirty`); drawing
+Pebble was not the cost (caching its paths and `drawingGroup` changed nothing). So Pebble ticks at 15 a second but for
+its blinks and glances (60), its tricks and its faces at work (30): 25%; and on the phone it moves in a hosting
+controller of its own, its clock its own: 12% (on the Mac AppKit lays the window out again for a nested hosting view,
+tried before). The probes were 10-second turns in one build (still, inline, hosted) read from the log, since
+Instruments over Wi-Fi lost the phone after a second.
