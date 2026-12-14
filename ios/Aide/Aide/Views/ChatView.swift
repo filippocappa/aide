@@ -1774,7 +1774,17 @@ struct PendingCard: View {
             Text(chat.pending.count == 1 ? "Waiting for your OK" : "\(chat.pending.count) changes waiting for your OK")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
-            ForEach(chat.pending) { Text($0.summary).font(.callout) }
+            // A long queue (38 calendar moves, 2026-12-14) scrolls in a few lines' room, or it pushed Confirm, Cancel
+            // and the message box out of the window.
+            if chat.pending.count > 5 {
+                ScrollView {
+                    summaries.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 150)
+                .scrollIndicators(.visible)
+            } else {
+                summaries
+            }
             HStack(spacing: 10) {
                 Button { Task { await chat.confirm() } } label: { Text("Confirm").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
@@ -1793,6 +1803,12 @@ struct PendingCard: View {
         .background(Theme.chip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 6)
+    }
+
+    private var summaries: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(chat.pending) { Text($0.summary).font(.callout) }
+        }
     }
 }
 
