@@ -40,15 +40,15 @@ struct HomeView: View {
             .onChanged { value in
                 guard value.startLocation.x < 30,
                       abs(value.translation.width) > abs(value.translation.height) else { return }
-                drawerPull?(max(0, value.translation.width))
+                drawerPull?.value = max(0, value.translation.width)
             }
             .onEnded { value in
                 guard value.startLocation.x < 30 else { return }
                 if value.translation.width > 40, value.predictedEndTranslation.width > 120 {
                     openMenu()
-                    drawerPull?(0)
+                    drawerPull?.value = 0
                 } else {
-                    withAnimation(.spring(duration: 0.3, bounce: 0.08)) { drawerPull?(0) }
+                    withAnimation(.spring(duration: 0.3, bounce: 0.08)) { drawerPull?.value = 0 }
                 }
             }
     }
@@ -88,7 +88,14 @@ private struct OpenDrawerKey: EnvironmentKey {
 
 /// Moves the app aside by a drag from the left edge, before the sidebar opens; nil where there's none.
 private struct DrawerPullKey: EnvironmentKey {
-    static let defaultValue: ((CGFloat) -> Void)? = nil
+    static let defaultValue: DrawerPull? = nil
+}
+
+/// How far a drag from the chat's left edge has pulled the app aside. One object for the whole drag: the sidebar
+/// reads it, the chat only writes it, so a finger moving redraws the sidebar alone. (A closure in the environment was
+/// new each frame, and every frame of the drag rebuilt the chat: 2026-12-14.)
+@Observable final class DrawerPull {
+    var value: CGFloat = 0
 }
 
 extension EnvironmentValues {
@@ -97,7 +104,7 @@ extension EnvironmentValues {
         set { self[OpenDrawerKey.self] = newValue }
     }
 
-    var drawerPull: ((CGFloat) -> Void)? {
+    var drawerPull: DrawerPull? {
         get { self[DrawerPullKey.self] }
         set { self[DrawerPullKey.self] = newValue }
     }

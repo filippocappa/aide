@@ -300,7 +300,8 @@ struct ContentView: View {
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
                         .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
                         .environment(\.tabActive, tab == t)
-                        .environment(\.offscreen, tab != t)
+                        // Behind the open sidebar too: Pebble in the header holds still meanwhile.
+                        .environment(\.offscreen, tab != t || drawer)
                         .opacity(tab == t ? 1 : 0)
                         .allowsHitTesting(tab == t)
                         .accessibilityHidden(tab != t)
@@ -398,12 +399,12 @@ private struct SideDrawer<Side: View, Main: View>: View {
     @ViewBuilder let main: Main
     @GestureState private var drag: CGFloat = 0
     /// A drag from the chat's left edge while closed (`HomeView`): the app follows the finger before it opens.
-    @State private var pull: CGFloat = 0
+    @State private var pull = DrawerPull()
 
     var body: some View {
         GeometryReader { geo in
             let width = min(geo.size.width * 0.84, 360)
-            let shift = open ? max(0, width + drag) : min(width, pull)
+            let shift = open ? max(0, width + drag) : min(width, pull.value)
             let shown = Double(shift / width)
             ZStack(alignment: .leading) {
                 Theme.background.ignoresSafeArea()
@@ -422,7 +423,7 @@ private struct SideDrawer<Side: View, Main: View>: View {
                             .allowsHitTesting(false)
                     }
                     .offset(x: shift)
-                    .environment(\.drawerPull) { pull = $0 }
+                    .environment(\.drawerPull, pull)
                 // Over the app while it's aside: taps and drags close it. Not moved with it, so the drag is steady.
                 if open {
                     // Laid out at the right edge, not offset: an offset view is hit where it was laid out.
@@ -441,7 +442,7 @@ private struct SideDrawer<Side: View, Main: View>: View {
                 }
             }
             .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
-            .onChange(of: open) { _, isOpen in if isOpen { pull = 0 } }
+            .onChange(of: open) { _, isOpen in if isOpen { pull.value = 0 } }
         }
     }
 }
