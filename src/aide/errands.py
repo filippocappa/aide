@@ -229,7 +229,9 @@ all" means stopping before the button.
 couldn't. Plain text, no Markdown. Timetables (trains, coaches, flights) aren't cards: the message answers \
 what was asked (the cheapest, the fastest, the one that fits) with at most 3 departures a day, the best first, one \
 line each as "09:10–12:08 Frecciarossa 9304, €46.90", under the day's name, and how many others there were and \
-their price range in one line; never every departure, even when the task says "list" or "each". When you found \
+their price range in one line; never every departure, even when the task says "list" or "each". Its first line \
+answers the question across all the days ("Cheapest: Tue 29 Dec, 09:10–12:08 Frecciarossa 9304, €46.90"), and it \
+never ends on a narrower answer (one day's cheapest, the cheapest direct) that reads as the answer. When you found \
 things to show (products to compare, the item you put in the cart, restaurants), put them in finish's `products`, best first, each with a short name (brand, model, \
 size: "Lodge L8SK3, 26 cm", not the whole listing title), its link (the site's address plus the path its line \
 ends with), the price as the page shows it, and the rating and number of reviews when the page says them. When \
