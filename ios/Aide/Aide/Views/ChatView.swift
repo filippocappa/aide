@@ -139,7 +139,8 @@ struct ChatView: View {
                     transcript
                         .bottomBar {
                             VStack(spacing: 0) {
-                                if !chat.pending.isEmpty { PendingCard() }
+                                // In the messages' column on the Mac, not the window's whole width.
+                                if !chat.pending.isEmpty { PendingCard().pageColumn(MessageBoxGlass.column + 24) }
                                 composer
                             }
                             .padding(.bottom, tabRoom)
@@ -482,6 +483,8 @@ struct ChatView: View {
             #if os(macOS)
             // The last message ended under the box, a card's buttons out of reach (2026-12-13).
             .contentMargins(.bottom, barHeight, for: .scrollContent)
+            // The Mac's hard edge blurred a block of the chat well above a tall bar (the Confirm card, 2026-12-14).
+            .modifier(SoftBottomEdge())
             #endif
             .defaultScrollAnchor(isEmpty ? (greets ? .top : .center) : .bottom)
             .onTapGesture { composerFocused = false }
@@ -1764,6 +1767,15 @@ private struct BrowsedPage: View {
         .accessibilityLabel("The page Aide is looking at")
     }
 }
+
+#if os(macOS)
+/// The Mac's hard scroll edge blurred a block of the chat well above a tall bar (the Confirm card, 2026-12-14).
+private struct SoftBottomEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) { content.scrollEdgeEffectStyle(.soft, for: .bottom) } else { content }
+    }
+}
+#endif
 
 /// Actions waiting for the user's yes, worded by the server's code rather than the model.
 struct PendingCard: View {
