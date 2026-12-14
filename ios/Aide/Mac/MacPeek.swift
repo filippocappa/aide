@@ -143,7 +143,7 @@ final class MacPeek: ObservableObject {
     }
 
     /// Closes the board and brings Aide's window forward, on a section if one is given.
-    func open(_ section: MacPlace? = nil) {
+    func open(_ section: AppTab? = nil) {
         hide()
         MacWindow.show()
         if let section { MacNavigation.shared.go(section) }
@@ -408,7 +408,7 @@ struct MacPeekBoard: View {
     }
 
     @ViewBuilder private func content(_ tile: PeekTile, _ now: Date, still: Bool = false) -> some View {
-        let open: (MacPlace) -> Void = { peek.open($0) }
+        let open: (AppTab) -> Void = { peek.open($0) }
         switch tile.kind {
         case .web:
             PeekWebTile(tile: tile, still: still) {
@@ -836,7 +836,7 @@ struct MacPeekBoard: View {
 
     private var footer: some View {
         HStack(spacing: 4) {
-            ForEach(MacPlace.shortcuts, id: \.self) { section in
+            ForEach(MacNavigation.shortcuts, id: \.self) { section in
                 Button { peek.open(section) } label: { Image(systemName: section.icon) }
                     .buttonStyle(PanelIconStyle())
                     .help(section.title)

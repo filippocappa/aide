@@ -31,7 +31,7 @@ final class MacGlance: ObservableObject {
 struct MacGlanceCard: View {
     @ObservedObject var glance: MacGlance
     @EnvironmentObject private var screenTime: ScreenTimeService
-    var open: (MacPlace) -> Void
+    var open: (AppTab) -> Void
     /// The rings start empty and fill once the card is on screen.
     @State private var shown = false
 

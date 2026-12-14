@@ -248,20 +248,21 @@ The app reaches the server over Tailscale (the phone needs the Tailscale app). E
 
 ### The Mac app (same project, target `AideMac`)
 
-The phone's app in a Mac window (#89, 2026-12-14): the same five tabs (`AppTab` in `Views/AppTabs.swift`, shared:
-Chat · Today · Goals · Study · You), Pebble's header on every page, the phone's colours, and the phone's sidebar
-(`ChatsView`'s drawer: the tabs, Connectors, side chats, Settings, search, ✎) beside the page in a window 760 pt or
-wider, sliding over it in a narrower one (as narrow as 390 pt, a phone's column); ☰ or ⌃⌘S shows or hides it
-(remembered, `macSidebarShown`), and while it's hidden the phone's `TabCapsule` sits at the bottom. Activity is in
-Aide's sheet, Habits under Goals, Food under You → Health, as on the phone. macOS 14+, bundle
+The phone's app in a Mac window (#89, 2026-12-14): the same pages (`AppTab` in `Views/AppTabs.swift`, shared), Pebble's
+header on every page, the phone's colours, and the phone's sidebar (`ChatsView`'s drawer: the pages, Connectors, side
+chats, Settings behind the gear, search, ✎) beside the page in a window 760 pt or wider, sliding over it in a narrower
+one (as narrow as 390 pt, a phone's column); ☰ or ⌃⌘S shows or hides it (remembered, `macSidebarShown`), and while
+it's hidden the `TabCapsule` sits at the bottom. The sidebar has room for each page on its own row (`AppTab.mac`:
+Chat, Today, Goals, Habits, Study, Health, Food, Screen; the phone folds Habits into Goals and Food and Screen into
+Health). Activity is in Aide's sheet, as on the phone. macOS 14+, bundle
 `$(AIDE_BUNDLE_ID).mac`, its own server URL and token in the Mac's keychain. Same server, same API, no contract of its
 own except `app: "mac"` on `POST /v1/devices`. What only the phone has stays on the phone: Apple Health uploads, Live
 Activities, location, the meal camera, the Apple Reminders sync, the silent pushes (the Mac reads what
 the phone sent; a reminder ticked on the Mac goes through the server and the phone's next sync).
 
 - `Mac/AideMacApp.swift`, `Mac/MacRootView.swift`: the app, one window (a second would share the one
-  `AppEnvironment`), `MacNavigation` (the tab and the sidebar; `go(_: MacPlace)` opens a tab or a part of one, e.g.
-  `.habits`, `.food`, `.screen`, for the panel, Peek and the glance), the menus (⌘N new chat, Go → the tabs on ⌘1–5,
+  `AppEnvironment`), `MacNavigation` (the page and the sidebar; `go(_:)` for the panel, Peek and the glance), the
+  menus (⌘N new chat, Go → the pages on ⌘1–8,
   ⌃⌘S the sidebar, Show in Menu Bar) and the Pebble in the menu bar (the
   small cut, `MenuBarPebble`, cropped to the Pebble, 15 pt tall, a template). The Pebble opens a panel, not a menu
   (`Mac/MacMenuBarPanel.swift`): Pebble breathing with the greeting, Ask Aide (a new chat in the window), the glance,
@@ -443,8 +444,8 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   each tab made the first time it's shown and kept (`tabActive` tells Today and Study to reload), a pushed chat hides
   the bar (`.tabCapsuleHidden()`), and the room it takes is `tabRoom` (the chat's box sits above it; list tabs get it
   as content margins; a safe-area inset around the tabs never reached the chat). Chat · Today ·
-  Goals (objectives and habits: `TodayView`'s `part`) · Study · You (`YouView`: Health, Screen and Settings under chips
-  that take the page's large title's place, `TopBlock`'s `titleView`). The chat itself looks like Muse's: replies in
+  Goals (objectives and habits: `TodayView`'s `part`) · Study · Health (Body · Food · Screen on its switch; You, with
+  Health, Screen and Settings under chips, went on 2026-12-14). Settings is a page opened from the sidebar's gear. The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
   the microphone until there's something to send; the home chat's header is ☰ and … (no ✎: side chats start in the sidebar).
@@ -458,10 +459,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
   off); each specialist's objectives as plans that start by themselves; routines and watches (#13); weather (#51).
 - **Health:** Apple Health uploads and the scores, a page per metric, weight, bedtime (#53), habits (limit habits,
-  some counted from Health); Health (Body · Food) is under the phone's You tab.
+  some counted from Health); the phone's Health tab is Body · Food · Screen.
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
 - **Screen Time:** locks (strict ones don't end early in the app: the emergency pass is hidden on purpose, 2026-11-30, and
-  where isn't written here; the user asks Claude), daily limits, the usage report (Screen tab: Usage | Rules); the Mac holds the
+  where isn't written here; the user asks Claude), daily limits, the usage report (Health → Screen: Usage | Rules); the Mac holds the
   same locks and limits itself, apps and websites (#30). Nudges while still at a device (#84): firmer ones toward
   bedtime, and off the Work list during a study or `#focus` event; Pebble on the Mac, notifications on the phone.
   Not tried for real on the phone yet.

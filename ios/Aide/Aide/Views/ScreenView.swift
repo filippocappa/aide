@@ -341,25 +341,7 @@ private struct UsageSkeleton: View {
     }
 }
 
-/// The Screen tab: the title with Lock now in its corner, over the page.
-struct ScreenTab: View {
-    /// Usage or Rules, from the page's switch or the corner's menu.
-    @State private var part = ScreenPart.usage
-    @Environment(\.youChips) private var youChips
-
-    var body: some View {
-        NavigationStack {
-            ScreenView(part: $part)
-                .topBar {
-                    TopBlock("Screen", titleView: youChips) { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
-                        .padding(.horizontal, 16)
-                }
-                .pebbleHeader()
-        }
-    }
-}
-
-/// Lock now, in the Screen tab's corner: a length, or a strict one; while a lock holds, when it ends.
+/// Lock now, in Health's corner while it shows Screen: a length, or a strict one; while a lock holds, when it ends.
 struct ScreenLockMenu: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let openLocks: () -> Void

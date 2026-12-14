@@ -185,8 +185,6 @@ struct ContentView: View {
     @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
     /// Things waiting for your OK, on the Today tab's badge.
     @State private var waiting = 0
-    /// The You tab's page.
-    @AppStorage("youPart") private var you = YouPart.health
     @EnvironmentObject private var chat: ChatViewModel
     /// The sidebar (2026-12-09, after Meta's Muse): ☰ on the chat slides the whole app aside for it.
     @State private var drawer = false
@@ -196,10 +194,11 @@ struct ContentView: View {
     /// The tabs made so far (each the first time it's shown).
     @State private var visited: Set<AppTab> = [.chat]
 
-    /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
-    /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
-    /// `env.showSettings` and `env.showToday` still ask for those: they switch tabs. Money is off (the user doesn't use
-    /// it; `MoneyView` and its routes are kept, the tab isn't shown). The tabs are `AppTab`, shared with the Mac.
+    /// Chat, Today, Goals, Study and Health (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
+    /// Team; since 2026-12-14 Health's switch holds Body, Food and Screen, and Settings is a page from the sidebar's
+    /// gear, with no tab of its own). `env.showSettings` and `env.showToday` still ask for those: they switch tabs.
+    /// Money is off (the user doesn't use it; `MoneyView` and its routes are kept, the tab isn't shown). The tabs are
+    /// `AppTab`, shared with the Mac.
 
     var body: some View {
         SideDrawer(open: drawer, close: closeDrawer) {
@@ -211,9 +210,9 @@ struct ContentView: View {
         .onChange(of: chat.isChatOpen) { _, open in
             if open, drawer { tab = .chat; closeDrawer() }
         }
-        // Settings asked for (a link, Siri, onboarding): its page in You.
+        // Settings asked for (a link, Siri, onboarding): its page.
         .onChange(of: env.showSettings) { _, asked in
-            if asked { show(.settings); env.showSettings = false }
+            if asked { tab = .settings; env.showSettings = false }
         }
         // Today asked for (the greeting's chips, a link): its tab, or Goals for the habits.
         .onChange(of: env.showToday) { _, asked in
@@ -221,15 +220,14 @@ struct ContentView: View {
         }
         .onAppear {
             // Not set up yet: Settings first.
-            if !settings.isConfigured { show(.settings) }
+            if !settings.isConfigured { tab = .settings }
             #if DEBUG
             // Simulator screenshots: `-previewTab today`, `health`, `food`, `screen`, `study`, `money` or `settings`
             // (Team otherwise).
             if settings.isPreview, let name = UserDefaults.standard.string(forKey: "previewTab") {
                 switch name {
-                case "health", "food": show(.health)
-                case "screen": show(.screen)
-                case "settings": show(.settings)
+                case "health", "food", "screen": tab = .health
+                case "settings": tab = .settings
                 case "study": tab = .study
                 case "today": tab = .today
                 case "goals": tab = .goals
@@ -238,6 +236,7 @@ struct ContentView: View {
                 switch name {
                 case "food": healthHalf = .food
                 case "health": healthHalf = .body
+                case "screen": healthHalf = .screen
                 default: break
                 }
             }
@@ -254,17 +253,17 @@ struct ContentView: View {
             switch route {
             case .today, .digest, .note: tab = .today
             case .objectives: tab = .goals
-            case .health: show(.health); healthHalf = .body; return
-            case .food: show(.health); healthHalf = .food; return
-            case .meal(let way): show(.health); healthHalf = .food; env.mealLog = way; return
-            case .screen: show(.screen); return
+            case .health: tab = .health; healthHalf = .body; return
+            case .food: tab = .health; healthHalf = .food; return
+            case .meal(let way): tab = .health; healthHalf = .food; env.mealLog = way; return
+            case .screen: tab = .health; healthHalf = .screen; return
             case .money: tab = .chat; return // Money is off
             case .study(let link): tab = .study; env.studyLink = link; return
             case .record:
                 tab = .study
                 Task { await recorder.start() } // already recording: just the recorder
                 return
-            case .settings(let page): env.settingsPage = page; show(.settings); return
+            case .settings(let page): env.settingsPage = page; tab = .settings; return
             case .chats: tab = .chat; return
             case .moodle: break // a sheet over any tab
             default: tab = .chat
@@ -291,7 +290,7 @@ struct ContentView: View {
     /// and Study reload as they did on each appear.
     private var tabs: some View {
         ZStack {
-            ForEach(AppTab.allCases, id: \.self) { t in
+            ForEach(AppTab.phone + [.settings], id: \.self) { t in
                 if visited.contains(t) {
                     page(t)
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
@@ -326,8 +325,10 @@ struct ContentView: View {
         case .chat: HomeView(waiting: $waiting)
         case .today: TodayView(waiting: $waiting, part: .day)
         case .goals: TodayView(waiting: $waiting, part: .goals)
+        case .habits: TodayView(waiting: $waiting, part: .habits) // the Mac's; on the phone they're on Goals
         case .study: StudyView()
-        case .you: YouView(part: $you)
+        case .health, .food, .screen: HealthView() // the phone's Health holds all three
+        case .settings: SettingsView(asPage: true)
         }
     }
 
@@ -339,7 +340,7 @@ struct ContentView: View {
                 tab = picked
                 if picked == .chat { Task { await chat.openHome() } } else { closeDrawer() }
             },
-            settings: { show(.settings); closeDrawer() })
+            settings: { tab = .settings; closeDrawer() })
     }
 
     private func openDrawer() {
@@ -351,11 +352,6 @@ struct ContentView: View {
             drawer = false
         }
         chat.isChatOpen = true
-    }
-
-    private func show(_ part: YouPart) {
-        you = part
-        tab = .you
     }
 }
 

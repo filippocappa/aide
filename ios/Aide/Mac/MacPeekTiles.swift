@@ -60,7 +60,7 @@ enum PeekTileKind: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Where a click on the tile goes in Aide's window.
-    var section: MacPlace? {
+    var section: AppTab? {
         switch self {
         case .week: .today
         case .body, .bedtime: .health
@@ -308,7 +308,7 @@ private struct Placeholder: View {
 struct PeekTileHeading: View {
     let kind: PeekTileKind
     var detail: String? = nil
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
@@ -329,7 +329,7 @@ struct PeekTileHeading: View {
 
 struct PeekBodyTile: View {
     let scores: HealthScores?
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -368,7 +368,7 @@ struct PeekBodyTile: View {
 struct PeekHabitsTile: View {
     let habits: [Habit]?
     let tick: (Habit) -> Void
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -421,7 +421,7 @@ struct PeekHabitsTile: View {
 
 struct PeekFoodTile: View {
     let food: FoodDay?
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -466,7 +466,7 @@ struct PeekFoodTile: View {
 
 struct PeekStudyTile: View {
     let plan: ExamPlan?
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -508,7 +508,7 @@ struct PeekStudyTile: View {
 
 struct PeekMoneyTile: View {
     let month: FinanceMonth?
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -594,7 +594,7 @@ struct PeekWeatherTile: View {
 
 struct PeekBedtimeTile: View {
     let bedtime: BedtimeOverview?
-    let open: (MacPlace) -> Void
+    let open: (AppTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

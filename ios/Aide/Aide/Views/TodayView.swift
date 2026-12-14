@@ -21,14 +21,16 @@ struct TodayView: View {
     @Environment(\.dismiss) private var dismiss
     /// Things waiting for your OK, for the tab's badge.
     @Binding var waiting: Int
-    /// Which part of the page: all of it (the Mac's Today), the day (the phone's Today tab: the digest, what's
-    /// waiting, what's due, the team's notes) or the goals (the phone's Goals tab: objectives and habits; the Mac's
-    /// Objectives section, without the habits, which have their own).
+    /// Which part of the page: all of it, the day (the Today tab: the digest, what's waiting, what's due, the
+    /// team's notes), the goals (the phone's Goals tab: objectives and habits), or on the Mac, where each has its
+    /// own row in the sidebar (#89), the objectives and the habits apart.
     var part: Part = .all
-    enum Part { case all, day, goals }
-    private var objectivesOnly: Bool { part == .goals }
-    private var showsDay: Bool { part != .goals }
+    enum Part { case all, day, goals, objectives, habits }
+    private var objectivesOnly: Bool { part == .goals || part == .objectives }
+    private var showsDay: Bool { part == .all || part == .day }
     private var showsGoals: Bool { part != .day }
+    private var showsObjectives: Bool { showsGoals && part != .habits }
+    private var showsHabits: Bool { showsGoals && part != .objectives }
 
     @State private var approvals: Approvals?
     @State private var habits: [Habit] = []
@@ -61,8 +63,8 @@ struct TodayView: View {
                 .pebbleHeader { if showsGoals { addMenu } }
                 .navigationDestination(isPresented: $showHabits) { HabitsScreen(habits: $habits).macPageBack() }
                 .onChange(of: env.todayFocus, initial: true) { _, focus in
-                    // On the phone the habits are on the Goals tab, the rest on Today.
-                    guard let focus, part == .all || (focus == .habits) == (part == .goals) else { return }
+                    // The habits are on Goals (the Mac: Habits), the rest on Today.
+                    guard let focus, focus == .habits ? showsHabits : showsDay else { return }
                     env.todayFocus = nil
                     Task {
                         if focus == .digest { await digest.loadLatest() }
@@ -136,7 +138,7 @@ struct TodayView: View {
                 dueSection
                 DeliveriesSection(deliveries: $deliveries)
             }
-            if showsGoals { objectivesSection }
+            if part == .habits { habitsSection.id(TodayFocus.habits) } else if showsGoals { objectivesSection }
             if showsDay { notesSection.id(TodayFocus.notes) }
         }
     }
@@ -210,7 +212,7 @@ struct TodayView: View {
     }
 
     private func loadDue() async {
-        guard !objectivesOnly, let study = try? await env.api.study() else { return }
+        guard showsDay, let study = try? await env.api.study() else { return }
         dueCourses = study.courses.filter { ($0.notebook?.due ?? 0) > 0 }
             .sorted { ($0.notebook?.due ?? 0) > ($1.notebook?.due ?? 0) }
     }
@@ -233,7 +235,7 @@ struct TodayView: View {
                 }
             } header: {
                 HStack {
-                    Text("Habits")
+                    if part != .habits { Text("Habits") } // on the Habits page the title says it
                     Spacer()
                     if !habits.isEmpty {
                         Button("All") { showHabits = true }.font(.subheadline.weight(.semibold)).textCase(nil)
@@ -255,7 +257,7 @@ struct TodayView: View {
             if objectivesOnly { plansSection(overview) }
             weekSection(overview)
             todaySection(overview)
-            habitsSection.id(TodayFocus.habits)
+            if showsHabits { habitsSection.id(TodayFocus.habits) }
             monthSection(overview)
         } else if settings.isConfigured && error == nil {
             SkeletonSections(sections: 1, rows: 2)
@@ -389,7 +391,8 @@ struct TodayView: View {
         switch part {
         case .all: "Today"
         case .day: "Today"
-        case .goals: "Goals"
+        case .goals, .objectives: "Goals"
+        case .habits: "Habits"
         }
     }
 
@@ -466,8 +469,8 @@ struct TodayView: View {
         guard settings.isConfigured else { return }
         // The approvals for the badge and the plans waiting; the rest only for the part on show.
         async let approvals: Void = loadApprovals()
-        async let habits: Void = showsGoals ? loadHabits() : ()
-        async let objectives: Void = showsGoals ? loadObjectives() : ()
+        async let habits: Void = showsHabits ? loadHabits() : ()
+        async let objectives: Void = showsObjectives ? loadObjectives() : ()
         async let notes: Void = showsDay ? loadNotes() : ()
         async let latest: Void = showsDay ? digest.loadLatest() : ()
         async let due: Void = loadDue()

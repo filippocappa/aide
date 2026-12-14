@@ -12,8 +12,6 @@ struct MacScreenPage: View {
     @State private var showLocks = false
     @State private var lockingNow = false
     @State private var unlocking: MacScreenTimeView.Unlocking?
-    /// In the You tab, its chips in place of the title (as the phone's Screen tab).
-    @Environment(\.youChips) private var youChips
 
     private var period: DateInterval { UsageMath.period(kind, containing: date) }
     private var isCurrent: Bool { period.contains(Date()) }
@@ -47,7 +45,7 @@ struct MacScreenPage: View {
     }
 
     private var header: some View {
-        TopBlock("Screen", overline: "This Mac", titleView: youChips) {
+        TopBlock("Screen", overline: "This Mac") {
             Picker("Show", selection: Binding(get: { kind }, set: { k in withAnimation(.snappy) { kind = k } })) {
                 Text("Day").tag(UsageKind.day)
                 Text("Week").tag(UsageKind.week)
@@ -58,7 +56,7 @@ struct MacScreenPage: View {
             dateRow
             if let holding { holdingRow(holding) }
         } trailing: {
-            // Round glass buttons as the phone's corner, so they fit beside the You chips in a narrow window.
+            // Round glass buttons, as the phone's corner.
             HStack(spacing: 8) {
                 Button { lockingNow = true } label: {
                     CornerIcon(systemImage: screenTime.current == nil ? "lock" : "lock.fill")

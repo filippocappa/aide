@@ -1,37 +1,6 @@
 import SwiftUI
 
-/// Where something outside the window (the menu bar panel, Peek, a glance) opens it: a tab, or a part of one.
-enum MacPlace: String, CaseIterable, Hashable {
-    case chat, today, goals, habits, study, health, food, screen, settings, waiting, you
-
-    var tab: AppTab {
-        switch self {
-        case .chat: .chat
-        case .today, .waiting: .today
-        case .goals, .habits: .goals
-        case .study: .study
-        case .health, .food, .screen, .settings, .you: .you
-        }
-    }
-
-    init(_ tab: AppTab) {
-        switch tab {
-        case .chat: self = .chat
-        case .today: self = .today
-        case .goals: self = .goals
-        case .study: self = .study
-        case .you: self = .you
-        }
-    }
-
-    var title: String { tab.title }
-    var icon: String { tab.icon }
-
-    /// The tabs to jump to from the menu bar panel and Peek (the chat has its own way in there).
-    static let shortcuts: [MacPlace] = [.today, .goals, .study, .you]
-}
-
-/// Which tab is showing and the sidebar; the menu bar's Go menu, the panel and Peek set them too.
+/// Which page is showing and the sidebar; the menu bar's Go menu, the panel, Peek and the glance set them too.
 @MainActor
 final class MacNavigation: ObservableObject {
     static let shared = MacNavigation()
@@ -42,8 +11,7 @@ final class MacNavigation: ObservableObject {
     @Published var tab: AppTab = {
         UserDefaults.standard.removeObject(forKey: "macSection")
         guard let name = UserDefaults.standard.string(forKey: "macSection") else { return .chat } // the argument
-        if let tab = AppTab(rawValue: name) { return tab }
-        return MacPlace(rawValue: name)?.tab ?? (name == "objectives" ? .goals : .chat)
+        return AppTab(rawValue: name) ?? (name == "objectives" ? .goals : .chat)
     }()
     /// The sidebar beside the page in a wide window (☰, ⌃⌘S), remembered.
     @Published var sidebarShown = UserDefaults.standard.object(forKey: "macSidebarShown") as? Bool ?? true {
@@ -60,27 +28,20 @@ final class MacNavigation: ObservableObject {
         }
     }
 
-    func show(_ tab: AppTab) { go(MacPlace(tab)) }
+    /// The pages to jump to from the menu bar panel and Peek (the chat has its own way in there).
+    static let shortcuts = AppTab.mac.filter { $0 != .chat }
 
-    func go(_ place: MacPlace) {
-        let defaults = UserDefaults.standard
-        switch place {
-        case .health: defaults.set(YouPart.health.rawValue, forKey: "youPart"); defaults.set(HealthHalf.body.rawValue, forKey: "healthHalf")
-        case .food: defaults.set(YouPart.health.rawValue, forKey: "youPart"); defaults.set(HealthHalf.food.rawValue, forKey: "healthHalf")
-        case .screen: defaults.set(YouPart.screen.rawValue, forKey: "youPart")
-        case .settings: defaults.set(YouPart.settings.rawValue, forKey: "youPart")
-        case .habits: AppEnvironment.shared.todayFocus = .habits
-        default: break
-        }
-        tab = place.tab
+    func go(_ page: AppTab) {
+        tab = page
         if sidebarOver { withAnimation(.snappy(duration: 0.3)) { sidebarOver = false } }
     }
 }
 
-/// The Mac's window as the phone's app in a bigger window (#89, 2026-12-14): the same five tabs and pages, Pebble's
-/// header on each, and the phone's sidebar (`ChatsView`'s drawer: the tabs, Connectors, side chats, Settings, search
-/// and a new chat) beside the page in a wide window, or sliding over it in a narrow one. ☰ (and ⌃⌘S) shows or hides
-/// it; while it's hidden the phone's tab capsule sits at the bottom.
+/// The Mac's window as the phone's app in a bigger window (#89, 2026-12-14): the same pages, Pebble's header on each,
+/// and the phone's sidebar (`ChatsView`'s drawer: the pages, Connectors, side chats, Settings, search and a new chat)
+/// beside the page in a wide window, or sliding over it in a narrow one. The sidebar has room for each page on its own
+/// row (`AppTab.mac`: Habits apart from Goals, Food and Screen from Health). ☰ (and ⌃⌘S) shows or hides it; while
+/// it's hidden the tab capsule sits at the bottom.
 struct MacRootView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var env: AppEnvironment
@@ -90,7 +51,6 @@ struct MacRootView: View {
     @ObservedObject private var nav = MacNavigation.shared
     /// Things waiting for your OK, on Today's badge.
     @State private var waiting = 0
-    @AppStorage("youPart") private var you = YouPart.health
     /// The window's size: a Mac sheet comes up at its smallest, so sheets take theirs from the window (`MacSheetSize`).
     @State private var windowSize = CGSize(width: 1180, height: 780)
     /// The tabs made so far (each the first time it's shown, then kept, as on the phone).
@@ -162,7 +122,8 @@ struct MacRootView: View {
             case .today, .digest, .note: nav.go(.today)
             case .objectives: nav.go(.goals)
             case .health: nav.go(.health); return
-            case .food, .meal: nav.go(.food); return
+            case .food: nav.go(.food); return
+            case .meal(let way): nav.go(.food); env.mealLog = way; return
             case .screen: nav.go(.screen); return
             case .money: nav.go(.chat); return // Money is off
             case .study(let link): nav.go(.study); env.studyLink = link; return
@@ -174,13 +135,13 @@ struct MacRootView: View {
             }
             Task { await env.open(route) }
         }
-        // Settings asked for (a link, onboarding): its page in You.
+        // Settings asked for (a link, onboarding): its page.
         .onChange(of: env.showSettings) { _, asked in
             if asked { nav.go(.settings); env.showSettings = false }
         }
         // Today asked for (the greeting's chips, a link): its tab, or Goals for the habits.
         .onChange(of: env.showToday) { _, asked in
-            if asked { nav.go(env.todayFocus == .habits ? .goals : .today); env.showToday = false }
+            if asked { nav.go(env.todayFocus == .habits ? .habits : .today); env.showToday = false }
         }
         .sheet(isPresented: $env.showMoodle) {
             NavigationStack {
@@ -199,7 +160,7 @@ struct MacRootView: View {
         ChatsView(drawer: ChatsView.Drawer(
             items: AppTab.drawerItems(selected: nav.tab, waiting: waiting) { picked in
                 if picked == .chat, nav.tab == .chat, !chat.isHome { Task { await chat.openHome() } }
-                nav.show(picked)
+                nav.go(picked)
             },
             settings: { nav.go(.settings) }))
             .background(Theme.background)
@@ -228,7 +189,7 @@ struct MacRootView: View {
     /// tells it when it's shown again, so Today and Study reload.
     private var page: some View {
         ZStack {
-            ForEach(AppTab.allCases, id: \.self) { t in
+            ForEach(AppTab.mac + [.settings], id: \.self) { t in
                 if visited.contains(t) {
                     tabPage(t)
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
@@ -248,7 +209,7 @@ struct MacRootView: View {
             if capsuleRoom > 0 {
                 TabCapsule(tab: nav.tab, waiting: waiting) { picked in
                     if picked == nav.tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
-                    nav.show(picked)
+                    nav.go(picked)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -257,7 +218,7 @@ struct MacRootView: View {
         // Photos and PDFs dropped on a page with no drop of its own start a chat with Aide carrying them (#78).
         // The chat, Food and a course page take theirs themselves.
         .dropZone(DropSpec(title: "Drop to start a chat with Aide", agent: chat.orchestrator),
-                  enabled: settings.isConfigured && !(nav.tab == .you && you == .settings), onDrop: askAide)
+                  enabled: settings.isConfigured && nav.tab != .settings && nav.tab != .food, onDrop: askAide)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -265,9 +226,13 @@ struct MacRootView: View {
         switch t {
         case .chat: HomeView(waiting: $waiting)
         case .today: TodayView(waiting: $waiting, part: .day)
-        case .goals: TodayView(waiting: $waiting, part: .goals)
+        case .goals: TodayView(waiting: $waiting, part: .objectives)
+        case .habits: TodayView(waiting: $waiting, part: .habits)
         case .study: StudyView()
-        case .you: YouView(part: $you)
+        case .health: HealthView(only: .body)
+        case .food: HealthView(only: .food)
+        case .screen: MacScreenPage() // this Mac's own time, Lock now and the Locks page
+        case .settings: SettingsView(asPage: true)
         }
     }
 

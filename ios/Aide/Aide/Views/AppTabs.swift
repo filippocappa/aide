@@ -1,17 +1,36 @@
 import SwiftUI
 
-/// The app's five places (2026-12-09, after Meta's Muse), on the phone and the Mac alike (#89): Chat is the home,
-/// Goals holds objectives and habits, You holds Health with Body and Food, Screen and Settings.
+/// The app's pages, on the phone and the Mac (#89, 2026-12-14). The phone's capsule has five (`phone`): Chat (the
+/// home), Today, Goals (objectives and habits), Study and Health, whose switch holds Body, Food and Screen. The Mac's
+/// sidebar has room for each on its own row (`mac`). Settings is a page on both, opened from the sidebar's gear.
 enum AppTab: String, CaseIterable, Hashable {
-    case chat, today, goals, study, you
+    case chat, today, goals, habits, study, health, food, screen, settings
+
+    /// The phone's tabs, in the capsule and the sidebar.
+    static let phone: [AppTab] = [.chat, .today, .goals, .study, .health]
+    /// The Mac's, in the sidebar and (while it's hidden) the capsule.
+    static let mac: [AppTab] = [.chat, .today, .goals, .habits, .study, .health, .food, .screen]
+
+    /// This device's tabs.
+    static var shown: [AppTab] {
+        #if os(macOS)
+        mac
+        #else
+        phone
+        #endif
+    }
 
     var title: String {
         switch self {
         case .chat: "Chat"
         case .today: "Today"
         case .goals: "Goals"
+        case .habits: "Habits"
         case .study: "Study"
-        case .you: "You"
+        case .health: "Health"
+        case .food: "Food"
+        case .screen: "Screen"
+        case .settings: "Settings"
         }
     }
 
@@ -21,8 +40,12 @@ enum AppTab: String, CaseIterable, Hashable {
         case .chat: "bubble.left"
         case .today: "sun.max"
         case .goals: "scope"
+        case .habits: "checkmark.circle"
         case .study: "book"
-        case .you: "person.crop.circle"
+        case .health: "heart"
+        case .food: "fork.knife"
+        case .screen: "hourglass"
+        case .settings: "gearshape"
         }
     }
 
@@ -32,14 +55,18 @@ enum AppTab: String, CaseIterable, Hashable {
         case .chat: "bubble.left.fill"
         case .today: "sun.max.fill"
         case .goals: "scope"
+        case .habits: "checkmark.circle.fill"
         case .study: "book.fill"
-        case .you: "person.crop.circle.fill"
+        case .health: "heart.fill"
+        case .food: "fork.knife"
+        case .screen: "hourglass"
+        case .settings: "gearshape.fill"
         }
     }
 
     /// The sidebar's Tabs rows, the one showing filled in; Today carries how many things wait for your OK.
     static func drawerItems(selected: AppTab, waiting: Int, pick: @escaping (AppTab) -> Void) -> [ChatsView.Drawer.Item] {
-        allCases.map { tab in
+        shown.map { tab in
             .init(id: tab.title, title: tab.title, icon: tab.icon, selected: tab == selected,
                   badge: tab == .today ? waiting : 0) { pick(tab) }
         }
@@ -59,7 +86,7 @@ struct TabCapsule: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(AppTab.allCases, id: \.self) { item in
+            ForEach(AppTab.shown, id: \.self) { item in
                 let selected = tab == item
                 Button { pick(item) } label: {
                     Image(systemName: item.capsuleIcon)
@@ -89,7 +116,7 @@ struct TabCapsule: View {
         .padding(.bottom, -6)
         .sensoryFeedback(.selection, trigger: tab)
         #else
-        .frame(maxWidth: 380)
+        .frame(maxWidth: CGFloat(AppTab.shown.count) * 56)
         .padding(.horizontal, 22)
         .padding(.bottom, 10)
         #endif

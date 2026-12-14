@@ -111,7 +111,7 @@ struct MacMenuBarPanel: View {
     }
 
     private var waitingRow: some View {
-        Button { go(.waiting) } label: {
+        Button { go(.today) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "bell.badge.fill")
                     .symbolRenderingMode(.palette)
@@ -128,7 +128,7 @@ struct MacMenuBarPanel: View {
 
     private var footer: some View {
         HStack(spacing: 2) {
-            ForEach(MacPlace.shortcuts, id: \.self) { section in
+            ForEach(MacNavigation.shortcuts, id: \.self) { section in
                 Button { go(section) } label: { Image(systemName: section.icon) }
                     .buttonStyle(PanelIconStyle())
                     .help(section.title)
@@ -158,7 +158,7 @@ struct MacMenuBarPanel: View {
     }
 
     /// Opens the window on a section; the panel closes as the window takes over.
-    private func go(_ section: MacPlace) {
+    private func go(_ section: AppTab) {
         show()
         MacNavigation.shared.go(section)
     }

@@ -584,3 +584,6 @@ phone's drawer is the Mac's sidebar: beside the page in a wide window, toggled b
 narrow one; the tab capsule shows only while it's hidden (the user's picks). The menu bar panel, Peek and the glance
 open tabs or parts of them through `MacPlace`; the Mac-only Food, Habits and Activity pages went. The window can be
 as narrow as a phone (390 pt) and sheets keep inside it. Today's row in the drawer carries the waiting count on both.
+The same day, after a look at it: the You tab (Health, Screen and Settings under chips) went. The phone's tabs are
+Chat · Today · Goals · Study · Health, Health's switch Body · Food · Screen, and Settings a page from the sidebar's
+gear; the Mac's sidebar lists each page on its own row (Habits, Food and Screen too), `MacPlace` folded into `AppTab`.

@@ -13,7 +13,8 @@ struct SettingsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var connection = ConnectionCheck()
     @State private var path = NavigationPath()
-    @Environment(\.youChips) private var youChips
+    /// A page of the app (the sidebar's gear), under Pebble's header, not a window or sheet of its own.
+    var asPage = false
     #if os(macOS)
     @State private var openAtLogin = false
     @AppStorage(MacPeek.enabledKey) private var peekOn = true
@@ -111,8 +112,7 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.grouped)
             .navigationTitle("Settings")
-            // In the You tab the chips are the title: the bar's own large title would say Settings twice.
-            .modifier(YouTop(chips: youChips))
+            .modifier(SettingsTop(on: asPage))
             .task(id: settings.serverURL + settings.token) {
                 if connection.state != .unset { try? await Task.sleep(for: .milliseconds(700)) } // typing
                 guard !Task.isCancelled else { return }
@@ -1011,5 +1011,26 @@ private struct EmergencyExit: View {
             #endif
         }
         if done { dismiss() }
+    }
+}
+
+/// Settings as a page of the app: Pebble's header and the page's title over the list, in its column, in place of the
+/// navigation bar (which would say Settings twice).
+private struct SettingsTop: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .topBar {
+                    TopBlock("Settings") { EmptyView() } trailing: { EmptyView() }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 4)
+                        .pageColumn(820)
+                }
+                .pebbleHeader()
+        } else {
+            content
+        }
     }
 }

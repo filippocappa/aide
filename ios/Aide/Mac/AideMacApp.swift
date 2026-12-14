@@ -112,7 +112,7 @@ enum MacMenuBarIcon {
     }()
 }
 
-/// The menu bar: a new chat with Aide, the sidebar (⌃⌘S), and the five tabs on ⌘1…⌘5. While a card covers the window (a
+/// The menu bar: a new chat with Aide, the sidebar (⌃⌘S), and the sidebar's pages on ⌘1…⌘8. While a card covers the window (a
 /// lesson, the Study page, a practice exam) the sections and a new chat are off: they'd change the page under it.
 struct MacCommands: Commands {
     @ObservedObject private var covers = MacCoverStack.shared
@@ -134,8 +134,8 @@ struct MacCommands: Commands {
             Toggle("Show in Menu Bar", isOn: $menuBarItem)
         }
         CommandMenu("Go") {
-            ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { index, tab in
-                Button(tab.title) { nav.show(tab) }
+            ForEach(Array(AppTab.mac.enumerated()), id: \.element) { index, tab in
+                Button(tab.title) { nav.go(tab) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                     .disabled(!covers.entries.isEmpty)
             }
