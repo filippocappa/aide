@@ -309,6 +309,7 @@
 		C3942029599C11D03CC6388F /* Columns.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF01ED5407EDD683110116BF /* Columns.swift */; };
 		C5018E9FDE0C54B6F23F2CD2 /* BedtimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C7557E4884EAD2417AE8DA /* BedtimeView.swift */; };
 		C50A5BF7CF96BC46D9ACB631 /* LectureRecorderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14EA91472361A6FFD6974E45 /* LectureRecorderViews.swift */; };
+		C5E1CE83776C28870CF4E796 /* PerfLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B743EA75BA42E63F6FC95D3 /* PerfLog.swift */; };
 		C626CBDB73A08FD7A6E234DD /* youtube.js in Resources */ = {isa = PBXBuildFile; fileRef = C215D3697AB7E19D69DD255A /* youtube.js */; };
 		C95CFFA7BF809325C6437161 /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87678035748931339F27CC91 /* Photos.swift */; };
 		C9E49AE1E7182DCFB48FDE7A /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B080CFFD5248A57D95546299 /* TodayWidget.swift */; };
@@ -352,6 +353,7 @@
 		E01A93BDC1505C2788F7FB5E /* ScreenTimeExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFB93C74FEC5DEE8099EE743 /* ScreenTimeExtras.swift */; };
 		E0244E5AF24BFFC84C55D2A4 /* VoicePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7667868F3C9CBDB2FCA8CC22 /* VoicePanel.swift */; };
 		E16C8767B048CC165C4ACDB7 /* DeparturesCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F38E82A30132956316CD8AC /* DeparturesCard.swift */; };
+		E24AE960AA8BBA9D8C90D219 /* PerfLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B743EA75BA42E63F6FC95D3 /* PerfLog.swift */; };
 		E2D25A324352CC8BE6057E32 /* UsageMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBA4EB2AB198C146DEC3FBE8 /* UsageMathTests.swift */; };
 		E38AF09600F9A9D466F5A20D /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B15B4A9C146D208E461D58 /* ActivityView.swift */; };
 		E42D1D100C72EAD253601644 /* CourseDateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A67EFF0F10261D9FC6C908E /* CourseDateViews.swift */; };
@@ -530,6 +532,7 @@
 		16BB2B4B8577CDF6823F8251 /* Arithmetic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arithmetic.swift; sourceTree = "<group>"; };
 		18F809AD4D845567498CDA11 /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
 		1A9F5F8A8D6464DACCB6EB02 /* iOSCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSCompat.swift; sourceTree = "<group>"; };
+		1B743EA75BA42E63F6FC95D3 /* PerfLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfLog.swift; sourceTree = "<group>"; };
 		1DFF2B6120661499CA824C24 /* FocusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusViews.swift; sourceTree = "<group>"; };
 		1F289CE8321C0A5A80F6B92C /* MoodleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodleView.swift; sourceTree = "<group>"; };
 		1FA75641D7EB872C75C07FDF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -916,6 +919,7 @@
 				B99A286A9FB7D7162D31C93A /* OfflineRounds.swift */,
 				11CFF731DF48A1AB94AD7194 /* PaymentIntent.swift */,
 				A3773AC18005BE46D24F03F3 /* PebbleProps.swift */,
+				1B743EA75BA42E63F6FC95D3 /* PerfLog.swift */,
 				87678035748931339F27CC91 /* Photos.swift */,
 				36387E8AE9A51ED3851F3281 /* PushService.swift */,
 				BFB93C74FEC5DEE8099EE743 /* ScreenTimeExtras.swift */,
@@ -1804,6 +1808,7 @@
 				B790ABE0DFAC5D8EF2E3556F /* PasswordsView.swift in Sources */,
 				62E813F3B30D7FD60F3F583B /* PebbleHeader.swift in Sources */,
 				335D1FACE41BEC21B96DA8AA /* PebbleProps.swift in Sources */,
+				E24AE960AA8BBA9D8C90D219 /* PerfLog.swift in Sources */,
 				C95CFFA7BF809325C6437161 /* Photos.swift in Sources */,
 				CD454B77BC48B20FCC080E8C /* PlacesView.swift in Sources */,
 				B8C1C840F6F79522D7D40EAC /* PlanViews.swift in Sources */,
@@ -1940,6 +1945,7 @@
 				A95786B59C78CB29C209E8D7 /* PaymentIntent.swift in Sources */,
 				56CD811A033F933162AB9C56 /* PebbleHeader.swift in Sources */,
 				947C05D33B6F5347969649FF /* PebbleProps.swift in Sources */,
+				C5E1CE83776C28870CF4E796 /* PerfLog.swift in Sources */,
 				6B4364FB23EAD3E5E23039BE /* Photos.swift in Sources */,
 				14438CBCADEC8733CAAFDC6F /* PlacesView.swift in Sources */,
 				23E40DD753D79D4F35F5BA25 /* PlanViews.swift in Sources */,

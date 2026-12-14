@@ -162,7 +162,19 @@ final class AppEnvironment: ObservableObject {
     }
 
     /// Launch and return-to-foreground.
+    /// One refresh at a time: at launch the app's start and its becoming active each asked for one, and every read
+    /// went twice (2026-12-14). A second ask meanwhile waits for the one going.
+    private var refreshing: Task<Void, Never>?
+
     func refreshAll() async {
+        if let refreshing { return await refreshing.value }
+        let task = Task { await refreshEverything() }
+        refreshing = task
+        await task.value
+        refreshing = nil
+    }
+
+    private func refreshEverything() async {
         guard settings.isConfigured else { return }
         if settings.isPreview {
             async let agents: Void = chat.loadAgents()

@@ -27,6 +27,7 @@ struct ScreenView: View {
     private var isCurrent: Bool { period.contains(Date()) }
 
     var body: some View {
+        let _ = PerfLog.body("ScreenView")
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, 16)

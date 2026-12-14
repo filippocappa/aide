@@ -54,6 +54,7 @@ struct FoodPage: View {
     private var isToday: Bool { FoodCalendar.isToday(day) }
 
     var body: some View {
+        let _ = PerfLog.body("FoodPage")
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 FoodWeek(day: $day, tint: coach.tint, reload: reloads)

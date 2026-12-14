@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 
 enum APIError: LocalizedError, Equatable {
     case notConfigured
@@ -272,9 +273,12 @@ final class APIClient {
     /// What the server said for `key` the last time it answered (`remembered`), and when: shown while it can't be
     /// reached. Nil when there's nothing kept, or it no longer reads.
     func cached<T: Decodable>(_ key: String, as type: T.Type = T.self) -> (T, Date)? {
+        let start = CACurrentMediaTime()
         guard let (data, saved) = store?.load(key), let value = try? JSONDecoder.api.decode(T.self, from: data) else {
             return nil
         }
+        let ms = Self.ms(since: start)
+        if ms >= 4 { Self.timings?("cache read", ["key": key, "bytes": data.count, "ms": ms]) }
         return (value, saved)
     }
 
@@ -1777,20 +1781,44 @@ final class APIClient {
         return req
     }
 
+    /// Where each call's wait and JSON reading go: the app's performance log (`PerfLog`), nowhere in the extensions.
+    static var timings: ((_ kind: String, _ fields: [String: Any]) -> Void)?
+
+    private static func ms(since start: CFTimeInterval) -> Double {
+        ((CACurrentMediaTime() - start) * 10_000).rounded() / 10
+    }
+
     private func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
         let (data, http) = try await fetch(req)
         return try decode(data, http)
     }
 
+    /// GETs on their way, so the same one asked again meanwhile waits for it instead of going twice (2026-12-14: at
+    /// launch the app asked for the agents five times and the chats four, all at once).
+    private var inFlight: [URLRequest: Task<(Data, URLResponse), Error>] = [:]
+
+    private func load(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        guard req.httpMethod == "GET", req.httpBody == nil else { return try await session.data(for: req) }
+        if let running = inFlight[req] { return try await running.value }
+        let session = session
+        let task = Task { try await session.data(for: req) }
+        inFlight[req] = task
+        defer { inFlight[req] = nil }
+        return try await task.value
+    }
+
     private func fetch(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
+        let start = CACurrentMediaTime()
         do {
-            (data, response) = try await session.data(for: req)
+            (data, response) = try await load(req)
         } catch let error as URLError {
             throw APIError.transport(Self.describe(error))
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        Self.timings?("request", ["method": req.httpMethod ?? "GET", "path": req.url?.path ?? "", "status": http.statusCode,
+                                  "bytes": data.count, "wait_ms": Self.ms(since: start)])
         return (data, http)
     }
 
@@ -1809,6 +1837,13 @@ final class APIClient {
 
     private func decode<T: Decodable>(_ data: Data, _ http: HTTPURLResponse) throws -> T {
         try check(data, http)
+        let start = CACurrentMediaTime()
+        defer {
+            // Reading the JSON happens here, on the main thread: a long one is a stutter (Settings → Performance).
+            let ms = Self.ms(since: start)
+            if ms >= 4 { Self.timings?("decode", ["path": http.url?.path ?? "", "bytes": data.count, "ms": ms,
+                                                   "type": String(describing: T.self)]) }
+        }
         do {
             return try JSONDecoder.api.decode(T.self, from: data)
         } catch {

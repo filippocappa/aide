@@ -19,6 +19,8 @@ struct LivePebble: View {
     var figure: Figure = .pebble
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// In a tab or sidebar out of sight: no frames drawn for it (`offscreen`).
+    @Environment(\.offscreen) private var offscreen
     @State private var squash: CGFloat = 0
     @State private var kick: Double = 0
     /// The expression on screen. It trails `mood` while the lids close for a change.
@@ -33,7 +35,7 @@ struct LivePebble: View {
     var body: some View {
         let face = poked ? "happy" : shown ?? mood
         let motion = figure.motion
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || offscreen)) { context in
             let t = context.date.timeIntervalSinceReferenceDate * motion.tempo + motion.phase
             let still = reduceMotion
             let thinking = face == "thinking"
@@ -368,5 +370,18 @@ struct PebbleFrame: View {
                                              startPoint: .topLeading, endPoint: .bottomTrailing),
                               lineWidth: max(1, size / 60))
         }
+    }
+}
+
+private struct OffscreenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Kept but out of sight: a tab not in front, the closed sidebar. What moves by itself (Pebble breathing) holds
+    /// still meanwhile: hidden tabs' Pebbles took a third of the main thread, 2026-12-14.
+    var offscreen: Bool {
+        get { self[OffscreenKey.self] }
+        set { self[OffscreenKey.self] = newValue }
     }
 }

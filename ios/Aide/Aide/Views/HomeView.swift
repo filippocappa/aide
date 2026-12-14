@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var started = false
 
     var body: some View {
+        let _ = PerfLog.body("HomeView")
         NavigationStack {
             ChatView(home: ChatView.Home(menu: openMenu, waiting: $waiting))
                 // From the left edge, as Muse's: the app follows the finger and the sidebar opens past a third of the

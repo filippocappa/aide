@@ -26,20 +26,21 @@ struct AideApp: App {
                 .environmentObject(env.location)
                 .environmentObject(env.screenTime)
                 .tint(Theme.accent)
+                .overlay(alignment: .top) { PerfOverlay() }
                 #if os(iOS)
                 // Never smaller than one step under iOS's default text: on the smallest Text Size the chat read at
                 // 14 pt; at the default (Large) 16 felt a little big (2026-12-10), so Medium, 15 pt. Larger still grows.
                 .dynamicTypeSize(.medium...)
                 #endif
                 .task {
-                    await env.refreshAll()
+                    await PerfLog.measure("first refreshAll", always: true) { await env.refreshAll() }
                     await LectureRecorder.shared.recover() // a recording the app was ended in the middle of
                     await LectureUploads.shared.flush()
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task {
-                            await env.refreshAll()
+                            await PerfLog.measure("refreshAll") { await env.refreshAll() }
                             await PaymentInbox.flush(env.api)
                             await LectureUploads.shared.flush()
                         }
@@ -71,6 +72,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        PerfLog.shared.start() // Settings → Performance: the log from the first frame
         UNUserNotificationCenter.current().delegate = self
         // A page's title 22 pt bold, as Muse's (2026-12-09), not iOS's 34; the type under it is Muse's sizes too.
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 22, weight: .bold)]
@@ -201,8 +203,10 @@ struct ContentView: View {
     /// `AppTab`, shared with the Mac.
 
     var body: some View {
+        let _ = PerfLog.body("ContentView")
         SideDrawer(open: drawer, close: closeDrawer) {
             ChatsView(drawer: drawerItems)
+                .environment(\.offscreen, !drawer)
         } main: {
             tabs.environment(\.openDrawer, openDrawer)
         }
@@ -296,6 +300,7 @@ struct ContentView: View {
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
                         .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
                         .environment(\.tabActive, tab == t)
+                        .environment(\.offscreen, tab != t)
                         .opacity(tab == t ? 1 : 0)
                         .allowsHitTesting(tab == t)
                         .accessibilityHidden(tab != t)
@@ -303,7 +308,10 @@ struct ContentView: View {
                 }
             }
         }
-        .onChange(of: tab, initial: true) { _, now in visited.insert(now) }
+        .onChange(of: tab, initial: true) { _, now in
+            visited.insert(now)
+            PerfLog.shared.screen = now.rawValue
+        }
         .environment(\.tabRoom, capsuleRoom)
         .overlay(alignment: .bottom) {
             if capsuleRoom > 0 {

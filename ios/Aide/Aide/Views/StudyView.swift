@@ -54,6 +54,7 @@ struct StudyView: View {
     private var professor: Agent { chat.agent("professor") }
 
     var body: some View {
+        let _ = PerfLog.body("StudyView")
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {

@@ -49,6 +49,8 @@ targets:
             CFBundleURLSchemes: [aide]
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        # ProMotion's 120 Hz for the app's own animations too (without it the phone held them to 60, 2026-12-14).
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:

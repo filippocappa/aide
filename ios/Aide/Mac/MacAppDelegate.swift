@@ -19,6 +19,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
     }
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
+        PerfLog.shared.start() // Settings → Performance
         UNUserNotificationCenter.current().delegate = self
         MacGuard.register()
         guardWatch = MacGuardWatch { [weak self] runs in self?.enforce(here: !runs) }

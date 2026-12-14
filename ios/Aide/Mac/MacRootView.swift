@@ -12,7 +12,7 @@ final class MacNavigation: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "macSection")
         guard let name = UserDefaults.standard.string(forKey: "macSection") else { return .chat } // the argument
         return AppTab(rawValue: name) ?? (name == "objectives" ? .goals : .chat)
-    }()
+    }() { didSet { PerfLog.shared.screen = tab.rawValue } }
     /// The sidebar beside the page in a wide window (☰, ⌃⌘S), remembered.
     @Published var sidebarShown = UserDefaults.standard.object(forKey: "macSidebarShown") as? Bool ?? true {
         didSet { UserDefaults.standard.set(sidebarShown, forKey: "macSidebarShown") }
@@ -67,6 +67,7 @@ struct MacRootView: View {
     private var capsuleRoom: CGFloat { beside || capsule.hidden ? 0 : TabCapsule.room + 10 }
 
     var body: some View {
+        let _ = PerfLog.body("MacRootView")
         ZStack(alignment: .leading) {
             Theme.background.ignoresSafeArea()
             HStack(spacing: 0) {
@@ -95,6 +96,7 @@ struct MacRootView: View {
         // The page's glow runs up under the title; no band of the toolbar's own with a hard edge under it.
         .modifier(SoftTitleBar())
         .overlay { MacCoverLayer(windowSize: windowSize) }
+        .overlay(alignment: .top) { PerfOverlay() }
         .toolbar {
             if #available(macOS 26, *) {
                 ToolbarItem(placement: .navigation) { MacWindowTitle(server: env.server) }
@@ -195,6 +197,7 @@ struct MacRootView: View {
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
                         .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
                         .environment(\.tabActive, nav.tab == t)
+                        .environment(\.offscreen, nav.tab != t)
                         .opacity(nav.tab == t ? 1 : 0)
                         .allowsHitTesting(nav.tab == t)
                         .accessibilityHidden(nav.tab != t)

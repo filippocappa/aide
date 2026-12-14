@@ -85,6 +85,7 @@ struct TabCapsule: View {
     let pick: (AppTab) -> Void
 
     var body: some View {
+        let _ = PerfLog.body("TabCapsule")
         HStack(spacing: 2) {
             ForEach(AppTab.shown, id: \.self) { item in
                 let selected = tab == item

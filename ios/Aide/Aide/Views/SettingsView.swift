@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var path = NavigationPath()
     /// A page of the app (the sidebar's gear), under Pebble's header, not a window or sheet of its own.
     var asPage = false
+    @AppStorage("perfLog") private var perfLog = PerfLog.onByDefault
+    @AppStorage("perfHUD") private var perfHUD = false
     #if os(macOS)
     @State private var openAtLogin = false
     @AppStorage(MacPeek.enabledKey) private var peekOn = true
@@ -22,6 +24,7 @@ struct SettingsView: View {
     #endif
 
     var body: some View {
+        let _ = PerfLog.body("SettingsView")
         NavigationStack(path: $path) {
             Form {
                 Section {
@@ -102,6 +105,21 @@ struct SettingsView: View {
                     Text("Study")
                 } footer: {
                     Text("In a practice exam: each answer shown as you check it, or all of them when you finish.")
+                }
+                Section {
+                    Toggle(isOn: $perfLog) {
+                        Label { Text("Performance log") } icon: { SettingsIcon(systemName: "speedometer", color: .gray) }
+                    }
+                    if perfLog {
+                        Toggle(isOn: $perfHUD) {
+                            Label { Text("Frame rate overlay") } icon: { SettingsIcon(systemName: "gauge.with.needle", color: .gray) }
+                        }
+                    }
+                } header: {
+                    Text("Performance")
+                } footer: {
+                    Text("Each second the app is open: frames, stutters, CPU, memory and which screens redrew, written on "
+                         + "this device for Claude to read. From the next launch.")
                 }
                 Section {
                 } footer: {

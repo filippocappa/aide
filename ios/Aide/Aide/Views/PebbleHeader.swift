@@ -20,6 +20,7 @@ struct PebbleHeader<Trailing: View>: View {
     private var aide: Agent { chat.orchestrator }
 
     var body: some View {
+        let _ = PerfLog.body("PebbleHeader")
         ZStack(alignment: .top) {
             HStack(spacing: 8) {
                 Button { openDrawer?() } label: { HeaderIcon(name: "line.3.horizontal") }

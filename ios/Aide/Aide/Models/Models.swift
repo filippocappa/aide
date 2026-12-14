@@ -2158,7 +2158,28 @@ enum Wire {
         return f
     }()
 
-    static func parse(_ s: String) -> Date? { plain.date(from: s) ?? fractional.date(from: s) }
+    /// Each text read once (2026-12-14): the models keep their times as text and read them on every look (an event's
+    /// `startDate`, in the week card's loops), and those reads took 2.5 s of the main thread at launch.
+    private static let memo = Memo()
+
+    private final class Memo: @unchecked Sendable {
+        private let lock = NSLock()
+        private var dates: [String: Date] = [:]
+
+        func date(_ s: String, _ read: (String) -> Date?) -> Date? {
+            lock.lock()
+            if let known = dates[s] { lock.unlock(); return known }
+            lock.unlock()
+            guard let date = read(s) else { return nil }
+            lock.lock()
+            if dates.count > 50_000 { dates.removeAll(keepingCapacity: true) }
+            dates[s] = date
+            lock.unlock()
+            return date
+        }
+    }
+
+    static func parse(_ s: String) -> Date? { memo.date(s) { plain.date(from: $0) ?? fractional.date(from: $0) } }
 
     /// UTC, e.g. `2026-10-18T11:20:00Z`. For `modified_at`.
     static func utc(_ d: Date) -> String { plain.string(from: d) }
@@ -2170,7 +2191,9 @@ enum Wire {
         return f.string(from: d)
     }
 
-    static func day(_ s: String) -> Date? { dayFormatter.date(from: s) }
+    private static let dayMemo = Memo()
+
+    static func day(_ s: String) -> Date? { dayMemo.date(s) { dayFormatter.date(from: $0) } }
     static func dayString(_ d: Date) -> String { dayFormatter.string(from: d) }
 }
 

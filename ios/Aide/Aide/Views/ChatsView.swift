@@ -48,6 +48,7 @@ struct ChatsView: View {
     private static let recent = 12
 
     var body: some View {
+        let _ = PerfLog.body("ChatsView")
         NavigationStack {
             ScrollView {
                 if let drawer {

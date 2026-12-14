@@ -587,3 +587,15 @@ as narrow as a phone (390 pt) and sheets keep inside it. Today's row in the draw
 The same day, after a look at it: the You tab (Health, Screen and Settings under chips) went. The phone's tabs are
 Chat · Today · Goals · Study · Health, Health's switch Body · Food · Screen, and Settings a page from the sidebar's
 gear; the Mac's sidebar lists each page on its own row (Habits, Food and Screen too), `MacPlace` folded into `AppTab`.
+
+**Done, app (2026-12-14):** "the app lags really badly". A performance log went in first (`PerfLog`, Settings →
+Performance) and showed, on the phone: three freezes at launch (1.5, 0.7, 1.4 s), the first Settings 1.3 s, every tab
+switch redrawing all 75 rows of the chat three times, and the main thread a third busy with nothing on screen. The
+causes, and what changed: each kept tab's Pebble and the closed sidebar's kept breathing at 60 fps out of sight (now
+still while `offscreen`); a message row observed the whole chat model, so any change in it (a streamed word, a tab
+switch) redrew every row (now `Equatable`, the model held without observing it); the models read their dates from
+text on every look, 2.5 s of the main thread at a Mac launch in the week card's loops (`Wire.parse` now reads each
+text once); launch ran two refreshes at once and asked for the agents five times (one refresh at a time, and the same
+GET in flight shared). The Mac's launch went from six freezes (the longest 2.2 s) to one of 0.97 s, SwiftUI drawing
+the window the first time. The phone held its own animations to 60 Hz (no `CADisableMinimumFrameDurationOnPhone`) and
+ran Debug builds; it gets Release builds now.

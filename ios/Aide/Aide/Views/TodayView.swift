@@ -54,6 +54,7 @@ struct TodayView: View {
     @State private var openAfterActivity: String?
 
     var body: some View {
+        let _ = PerfLog.body("TodayView")
         NavigationStack {
             ScrollViewReader { proxy in
                 page

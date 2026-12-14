@@ -67,6 +67,7 @@ struct HealthView: View {
     }
 
     var body: some View {
+        let _ = PerfLog.body("HealthView")
         NavigationStack {
             Group {
                 switch half {

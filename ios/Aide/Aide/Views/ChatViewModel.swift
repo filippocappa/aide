@@ -301,6 +301,7 @@ final class ChatViewModel: ObservableObject {
             await newChat(with: orchestrator)
         }
         isChatOpen = true
+        PerfLog.mark("home chat shown")
         guard let row = try? await api.homeConversation(agent: orchestrator.id), row.id != homeID else { return }
         let wasHome = conversationID == nil || conversationID == homeID
         homeID = row.id

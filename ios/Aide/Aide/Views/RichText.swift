@@ -7,6 +7,7 @@ struct RichText: View {
     var isError = false
 
     var body: some View {
+        let _ = PerfLog.body("RichText")
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(RichText.parse(text).enumerated()), id: \.offset) { _, block in
                 switch block {

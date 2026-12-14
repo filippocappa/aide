@@ -489,8 +489,16 @@ Worth remembering:
 - The first install on a phone needs the App Group and the `.widgets` bundle ID on the team (automatic signing adds them).
 - yt-dlp must be kept current (README, "YouTube videos").
 - Debug launch arguments: `-previewMonth 2026-10`, `-previewRoute <aide:// link>`, `-shieldTest 2` (Mac), `-homeMenu YES` (the ☰ menu).
+- The phone gets Release builds (`-configuration Release`, still development-signed, so push is unchanged): Debug's
+  unoptimised Swift was part of "the app lags" (2026-12-14). The performance log (`Support/PerfLog.swift`, Settings →
+  Performance, on by default only in Debug): a JSON line a second (frames, stutters, main-thread and process CPU,
+  memory, the page, which views redrew: `let _ = PerfLog.body("Name")` at a body's top), each hang, each server call
+  with its wait and the JSON's reading, launch marks (also signposts, `aide.perf`), MetricKit's reports beside it. The
+  phone's: `xcrun devicectl device copy from --device <udid> --domain-type appDataContainer --domain-identifier
+  com.filippocappa.aide --source Documents/perf --destination <dir>`; the Mac's in Application Support/Aide/perf.
+  Profiles: `xcrun xctrace record --template 'Time Profiler' …` (the phone unlocked), `xctrace triage --style hangs`.
 - Checking on the iPhone (Wi-Fi, paired): Xcode's device-interaction tools take only simulators, so build with
-  `-destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
+  `-configuration Release -destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
   `device process launch --terminate-existing … com.filippocappa.aide -- <launch args>` and `device capture screenshot`.
   Taps and typing, in any app (Muse too): `~/Developer/tools/phonedrive` (an XCUITest driver: `drive.sh <run> "open
   <bundle> || tapl <label> || tap 0.5 0.9 || type … || up || shot <name>"`, screenshots and element trees in `out/<run>/`).

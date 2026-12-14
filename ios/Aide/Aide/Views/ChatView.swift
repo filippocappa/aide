@@ -123,6 +123,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let _ = PerfLog.body("ChatView")
         ZStack(alignment: .top) {
             // The chat fills the screen and scrolls under Pebble. In a voice chat the voice panel takes its
             // place: the old one fades out quickly, then the new one fades in, so the End button and the
@@ -434,10 +435,11 @@ struct ChatView: View {
                             if let call = message.call {
                                 CallRow(call: call, agent: chat.agent(call.agent))
                             } else {
-                                MessageRow(message: message, foldedErrands: chat.errandsAgain(after: message),
+                                MessageRow(chat: chat, message: message, foldedErrands: chat.errandsAgain(after: message),
                                            reacted: reactions.on[message.id], answer: chat.answer(for: message),
                                            rate: { rating, note in Task { await chat.rate(message, rating, note: note) } },
                                            answered: { yes in Task { await chat.answer(message, yes: yes) } })
+                                    .equatable()
                             }
                             if chat.startsWithDigest, message.id == chat.messages.first?.id { digestDetails }
                         }
@@ -896,6 +898,7 @@ struct MessageBox<Buttons: View>: View {
     }
 
     var body: some View {
+        let _ = PerfLog.body("MessageBox")
         HStack(alignment: .bottom, spacing: 8) {
             if let leading { leading.environment(\.messageBoxID, boxID) }
             TextField(placeholder, text: $text, axis: .vertical)
@@ -1210,8 +1213,11 @@ private struct TimeStamp: View {
     }
 }
 
-private struct MessageRow: View {
-    @EnvironmentObject private var chat: ChatViewModel
+/// Equatable, and the chat model held without observing it (2026-12-14): each streamed word and each tab switch
+/// redrew every row of the chat (75 a time in the performance log); now a row redraws only when what it shows changes.
+private struct MessageRow: View, Equatable {
+    /// For the weather's menu items only. Not observed.
+    var chat: ChatViewModel?
     let message: ChatViewModel.Message
     var foldedErrands: Set<Int> = []
     /// The 👍 or 👎 that answered it (#60), on its corner.
@@ -1226,6 +1232,11 @@ private struct MessageRow: View {
     @State private var askingNote = false
     @State private var note = ""
 
+    static func == (a: Self, b: Self) -> Bool {
+        a.message == b.message && a.foldedErrands == b.foldedErrands && a.reacted == b.reacted && a.answer == b.answer
+            && a.chat === b.chat
+    }
+
     /// A weather reply's one line goes in its card, not in a bubble over it (2026-12-10).
     private var saidInCard: Bool {
         !message.isError && SkyCard.holds(message.text)
@@ -1233,6 +1244,7 @@ private struct MessageRow: View {
     }
 
     var body: some View {
+        let _ = PerfLog.body("MessageRow")
         if message.role == .user {
             HStack {
                 Spacer(minLength: 56)
@@ -1305,8 +1317,8 @@ private struct MessageRow: View {
         if let weather = message.attachments.lazy.compactMap({ a -> DigestWeather? in
             if case .weather(let days) = a { return days.first } else { return nil }
         }).first {
-            Button { chat.weatherShow = .init(weather) } label: { Label("Play the weather", systemImage: "play.fill") }
-            Button { chat.playEverySky() } label: { Label("Play every sky", systemImage: "cloud.sun.rain") }
+            Button { chat?.weatherShow = .init(weather) } label: { Label("Play the weather", systemImage: "play.fill") }
+            Button { chat?.playEverySky() } label: { Label("Play every sky", systemImage: "cloud.sun.rain") }
             Divider()
         }
         Button {
