@@ -111,10 +111,8 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.grouped)
             .navigationTitle("Settings")
-            #if os(iOS)
             // In the You tab the chips are the title: the bar's own large title would say Settings twice.
             .modifier(YouTop(chips: youChips))
-            #endif
             .task(id: settings.serverURL + settings.token) {
                 if connection.state != .unset { try? await Task.sleep(for: .milliseconds(700)) } // typing
                 guard !Task.isCancelled else { return }

@@ -191,7 +191,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `deploy/aide-status.py` (`aide-status.service`, system python, outside Aide): every 10 s what's going on on cappa
   (Aide's and the voice's state, this user's Claude Code sessions with their project and busy or idle, what else holds port 8787, roenlabs'
   emulator, Expo, Metro or Gradle, memory) into `~/.local/state/aide-status/host.json`, which tailscaled serves at
-  `/aide-status/host.json`, so the app can say why Aide is down: a coloured line and a word at the top (after "Aide" in the
+  `/aide-status/host.json`, so the app can say why Aide is down: a coloured line and a word at the top (the
   Mac's window title, after the date on the phone's Team tab), a tap says why (`Support/ServerStatus.swift`; the Mac's system title stays hidden).
 - `host.py` (#83): Aide steps back for app development on cappa (Roen). `deploy/host-claim <what> -- <command>`
   (on PATH as `host-claim`, said in roenlabs' CLAUDE.md) claims the host while the command runs (a file per claim in
@@ -248,22 +248,26 @@ The app reaches the server over Tailscale (the phone needs the Tailscale app). E
 
 ### The Mac app (same project, target `AideMac`)
 
-The phone's views in a Mac window, the sections (Chat, Today, Habits, Objectives, Activity, Study, Health, Food,
-Screen, Settings) in a glass sidebar with their names floating on the left over the page (`MacSidebar`; no system sidebar),
-folding to a rail of icons (its button, ⌃⌘S, View → Show Section Names; no glance there since 2026-11-01, only
-the menu bar panel has it), macOS 14+, bundle
+The phone's app in a Mac window (#89, 2026-12-14): the same five tabs (`AppTab` in `Views/AppTabs.swift`, shared:
+Chat · Today · Goals · Study · You), Pebble's header on every page, the phone's colours, and the phone's sidebar
+(`ChatsView`'s drawer: the tabs, Connectors, side chats, Settings, search, ✎) beside the page in a window 760 pt or
+wider, sliding over it in a narrower one (as narrow as 390 pt, a phone's column); ☰ or ⌃⌘S shows or hides it
+(remembered, `macSidebarShown`), and while it's hidden the phone's `TabCapsule` sits at the bottom. Activity is in
+Aide's sheet, Habits under Goals, Food under You → Health, as on the phone. macOS 14+, bundle
 `$(AIDE_BUNDLE_ID).mac`, its own server URL and token in the Mac's keychain. Same server, same API, no contract of its
 own except `app: "mac"` on `POST /v1/devices`. What only the phone has stays on the phone: Apple Health uploads, Live
 Activities, location, the meal camera, the Apple Reminders sync, the silent pushes (the Mac reads what
 the phone sent; a reminder ticked on the Mac goes through the server and the phone's next sync).
 
 - `Mac/AideMacApp.swift`, `Mac/MacRootView.swift`: the app, one window (a second would share the one
-  `AppEnvironment`), the rail, the menus (⌘N new chat, ⌘1–9 and ⌘0, Show in Menu Bar) and the Pebble in the menu bar (the
+  `AppEnvironment`), `MacNavigation` (the tab and the sidebar; `go(_: MacPlace)` opens a tab or a part of one, e.g.
+  `.habits`, `.food`, `.screen`, for the panel, Peek and the glance), the menus (⌘N new chat, Go → the tabs on ⌘1–5,
+  ⌃⌘S the sidebar, Show in Menu Bar) and the Pebble in the menu bar (the
   small cut, `MenuBarPebble`, cropped to the Pebble, 15 pt tall, a template). The Pebble opens a panel, not a menu
   (`Mac/MacMenuBarPanel.swift`): Pebble breathing with the greeting, Ask Aide (a new chat in the window), the glance,
   a week strip with a dot per calendar and the chosen day's events (today: what's left and its reminders), what's
-  waiting, the sections as icons. The window toolbar has no background of its own (no hard
-  line). Closing the window leaves Aide running.
+  waiting, the tabs as icons. The window toolbar has no background of its own (no hard
+  line) and only the server's status in it. Closing the window leaves Aide running.
 - Peek (`Mac/MacPeek.swift`, `Mac/MacPeekTiles.swift`, after peek.zone): hold fn ⌥ (`MacChordWatcher`, needs
   Accessibility) and a non-activating `.screenSaver` panel shows the board over every space; a tap keeps it (`keep()`).
   Tiles are `PeekTile`s in `PeekLayout` (UserDefaults `peekTiles`), packed by `PeekMasonry`; Arrange moves, resizes
@@ -360,7 +364,7 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 - `Mac/MacServices.swift`: stand-ins with the same names as the phone-only services (`HealthService`,
   `LiveActivities`, …); `project.yml` leaves the real ones out of `AideMac`.
 - The Mac look (2026-10-31): `Mac/MacList.swift` makes `List` a grouped `Form` (rounded inset sections, no heavy
-  lines; buttons in rows are accent text), lighter dark colours in `Theme.swift` under `#if os(macOS)`, and
+  lines; buttons in rows are accent text), the phone's black and greys since #89, and
   `Mac/MacNavigationStack.swift` makes `NavigationStack` give a sheet a glass close button (Esc) in its top-left
   corner, since phone sheets often close only by swiping. Both shadow SwiftUI's types for `AideMac` only.
 - Sheets: macOS opens a sheet at its *minimum* size (an ideal size is ignored), so `MacSheetSize` works the minimum

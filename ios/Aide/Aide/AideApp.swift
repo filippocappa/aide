@@ -180,7 +180,7 @@ struct ContentView: View {
     @EnvironmentObject private var push: PushService
     @EnvironmentObject private var digest: DigestViewModel
     @ObservedObject private var recorder = LectureRecorder.shared
-    @State private var tab = Tab.chat
+    @State private var tab = AppTab.chat
     /// The Health tab's half (`HealthView`): Food for `aide://food` and the meal buttons.
     @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
     /// Things waiting for your OK, on the Today tab's badge.
@@ -194,13 +194,12 @@ struct ContentView: View {
     @StateObject private var capsule = TabCapsuleState()
     @State private var keyboard = false
     /// The tabs made so far (each the first time it's shown).
-    @State private var visited: Set<Tab> = [.chat]
+    @State private var visited: Set<AppTab> = [.chat]
 
     /// Chat, Today, Goals, Study and You (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
     /// Team; You holds Health with Body and Food, Screen and Settings, which were tabs of their own).
     /// `env.showSettings` and `env.showToday` still ask for those: they switch tabs. Money is off (the user doesn't use
-    /// it; `MoneyView` and its routes are kept, the tab isn't shown).
-    enum Tab: CaseIterable { case chat, today, goals, study, you }
+    /// it; `MoneyView` and its routes are kept, the tab isn't shown). The tabs are `AppTab`, shared with the Mac.
 
     var body: some View {
         SideDrawer(open: drawer, close: closeDrawer) {
@@ -292,7 +291,7 @@ struct ContentView: View {
     /// and Study reload as they did on each appear.
     private var tabs: some View {
         ZStack {
-            ForEach(Tab.allCases, id: \.self) { t in
+            ForEach(AppTab.allCases, id: \.self) { t in
                 if visited.contains(t) {
                     page(t)
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
@@ -322,7 +321,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
     }
 
-    @ViewBuilder private func page(_ t: Tab) -> some View {
+    @ViewBuilder private func page(_ t: AppTab) -> some View {
         switch t {
         case .chat: HomeView(waiting: $waiting)
         case .today: TodayView(waiting: $waiting, part: .day)
@@ -335,15 +334,10 @@ struct ContentView: View {
     private var capsuleRoom: CGFloat { capsule.hidden || keyboard ? 0 : TabCapsule.room }
 
     private var drawerItems: ChatsView.Drawer {
-        let items: [(Tab, String, String)] = [(.chat, "Chat", "bubble.left"), (.today, "Today", "sun.max"),
-                                              (.goals, "Goals", "scope"), (.study, "Study", "book"),
-                                              (.you, "You", "person.crop.circle")]
-        return ChatsView.Drawer(
-            items: items.map { item in
-                .init(id: item.1, title: item.1, icon: item.2, selected: tab == item.0) {
-                    tab = item.0
-                    if item.0 == .chat { Task { await chat.openHome() } } else { closeDrawer() }
-                }
+        ChatsView.Drawer(
+            items: AppTab.drawerItems(selected: tab, waiting: waiting) { picked in
+                tab = picked
+                if picked == .chat { Task { await chat.openHome() } } else { closeDrawer() }
             },
             settings: { show(.settings); closeDrawer() })
     }
@@ -362,59 +356,6 @@ struct ContentView: View {
     private func show(_ part: YouPart) {
         you = part
         tab = .you
-    }
-}
-
-/// The tabs as Muse has them (2026-12-09): one glass capsule of big, bold icons with no labels, the one showing
-/// bright on a soft pill, the others dimmed. Today carries how many things wait for your OK.
-private struct TabCapsule: View {
-    /// The height kept for it at the bottom of each tab.
-    static let room: CGFloat = 62
-
-    let tab: ContentView.Tab
-    let waiting: Int
-    let pick: (ContentView.Tab) -> Void
-
-    private static let items: [(ContentView.Tab, String, String)] = [
-        (.chat, "Chat", "bubble.left.fill"), (.today, "Today", "sun.max.fill"), (.goals, "Goals", "scope"),
-        (.study, "Study", "book.fill"), (.you, "You", "person.crop.circle.fill"),
-    ]
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Self.items, id: \.1) { item in
-                let selected = tab == item.0
-                Button { pick(item.0) } label: {
-                    Image(systemName: item.2)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .overlay(alignment: .topTrailing) {
-                            if item.0 == .today, waiting > 0 {
-                                Text("\(min(waiting, 99))")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .frame(minWidth: 17, minHeight: 17)
-                                    .background(Color.red, in: Capsule())
-                                    .offset(x: 10, y: -8)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background {
-                            if selected { Capsule().fill(Color.white.opacity(0.1)) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item.0 == .today && waiting > 0 ? "\(item.1), \(waiting) waiting" : item.1)
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(5)
-        .glass(in: Capsule())
-        .padding(.horizontal, 22)
-        .padding(.bottom, -6)
-        .sensoryFeedback(.selection, trigger: tab)
     }
 }
 

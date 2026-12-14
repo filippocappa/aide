@@ -1,7 +1,6 @@
 import SwiftUI
 
-#if os(iOS)
-/// The top of every tab on the phone (2026-12-09, after Meta's Muse, whose avatar sits over each of its tabs): ☰ for
+/// The top of every tab, on the phone and the Mac (#89) (2026-12-09, after Meta's Muse, whose avatar sits over each of its tabs): ☰ for
 /// the sidebar, Aide's Pebble in its round frame with its name under it (a tap opens Aide's sheet, as in the chat),
 /// and the tab's own button on the right. Laid out as the chat's header (`ChatView.header`), so switching tabs
 /// leaves Pebble where it was.
@@ -69,18 +68,13 @@ struct PebbleHeader<Trailing: View>: View {
         }
     }
 }
-#endif
 
 extension View {
     /// A tab's root page under the shared header (`PebbleHeader`), its navigation bar hidden; the page shows its own
-    /// title under it. Nothing on the Mac, whose sections keep their window's bar.
-    @ViewBuilder func pebbleHeader<T: View>(@ViewBuilder trailing: () -> T) -> some View {
-        #if os(iOS)
+    /// title under it.
+    func pebbleHeader<T: View>(@ViewBuilder trailing: () -> T) -> some View {
         topBar { PebbleHeader(trailing: trailing()) }
             .toolbar(.hidden, for: .navigationBar)
-        #else
-        self
-        #endif
     }
 
     func pebbleHeader() -> some View { pebbleHeader { EmptyView() } }

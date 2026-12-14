@@ -111,7 +111,7 @@ struct MacMenuBarPanel: View {
     }
 
     private var waitingRow: some View {
-        Button { go(.activity) } label: {
+        Button { go(.waiting) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "bell.badge.fill")
                     .symbolRenderingMode(.palette)
@@ -128,7 +128,7 @@ struct MacMenuBarPanel: View {
 
     private var footer: some View {
         HStack(spacing: 2) {
-            ForEach(MacSection.allCases.filter { $0 != .settings && $0 != .team }) { section in
+            ForEach(MacPlace.shortcuts, id: \.self) { section in
                 Button { go(section) } label: { Image(systemName: section.icon) }
                     .buttonStyle(PanelIconStyle())
                     .help(section.title)
@@ -158,9 +158,9 @@ struct MacMenuBarPanel: View {
     }
 
     /// Opens the window on a section; the panel closes as the window takes over.
-    private func go(_ section: MacSection) {
+    private func go(_ section: MacPlace) {
         show()
-        MacNavigation.shared.section = section
+        MacNavigation.shared.go(section)
     }
 
     /// The question in a new chat with Aide, in the window.
@@ -168,7 +168,7 @@ struct MacMenuBarPanel: View {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         question = ""
-        go(.team)
+        go(.chat)
         Task {
             await chat.newChat(with: chat.orchestrator)
             await chat.send(text)

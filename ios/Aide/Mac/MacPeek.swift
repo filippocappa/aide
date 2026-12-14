@@ -143,10 +143,10 @@ final class MacPeek: ObservableObject {
     }
 
     /// Closes the board and brings Aide's window forward, on a section if one is given.
-    func open(_ section: MacSection? = nil) {
+    func open(_ section: MacPlace? = nil) {
         hide()
         MacWindow.show()
-        if let section { MacNavigation.shared.section = section }
+        if let section { MacNavigation.shared.go(section) }
     }
 
     private func makePanel() -> PeekPanel {
@@ -408,7 +408,7 @@ struct MacPeekBoard: View {
     }
 
     @ViewBuilder private func content(_ tile: PeekTile, _ now: Date, still: Bool = false) -> some View {
-        let open: (MacSection) -> Void = { peek.open($0) }
+        let open: (MacPlace) -> Void = { peek.open($0) }
         switch tile.kind {
         case .web:
             PeekWebTile(tile: tile, still: still) {
@@ -836,7 +836,7 @@ struct MacPeekBoard: View {
 
     private var footer: some View {
         HStack(spacing: 4) {
-            ForEach(MacSection.allCases.filter { $0 != .settings && $0 != .team }) { section in
+            ForEach(MacPlace.shortcuts, id: \.self) { section in
                 Button { peek.open(section) } label: { Image(systemName: section.icon) }
                     .buttonStyle(PanelIconStyle())
                     .help(section.title)
@@ -890,7 +890,7 @@ struct MacPeekBoard: View {
 
     /// A chat in Aide's window: a chat id, "main" (Aide), "team", or an agent's latest.
     private func openChat(_ id: String?, agent: Agent? = nil) {
-        peek.open(.team)
+        peek.open(.chat)
         if let agent, id == nil { env.push.route = .agent(agent.id); return }
         switch id {
         case nil: break

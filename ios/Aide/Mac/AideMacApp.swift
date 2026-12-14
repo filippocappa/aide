@@ -18,7 +18,7 @@ struct AideMacApp: App {
             MacRootView()
                 .withAideEnvironment(env)
                 .background(MacWindowOpener())
-                .frame(minWidth: 820, minHeight: 560)
+                .frame(minWidth: 390, minHeight: 560)
                 .task { await env.refreshAll() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await env.refreshAll() } }
@@ -82,7 +82,7 @@ enum MacWindow {
 
     @MainActor static func newChat() {
         let env = AppEnvironment.shared
-        MacNavigation.shared.section = .team
+        MacNavigation.shared.go(.chat)
         Task { await env.chat.newChat(with: env.chat.orchestrator) }
     }
 }
@@ -112,12 +112,12 @@ enum MacMenuBarIcon {
     }()
 }
 
-/// The menu bar: a new chat with Aide, and each section of the sidebar on ⌘1…⌘6. While a card covers the window (a
+/// The menu bar: a new chat with Aide, the sidebar (⌃⌘S), and the five tabs on ⌘1…⌘5. While a card covers the window (a
 /// lesson, the Study page, a practice exam) the sections and a new chat are off: they'd change the page under it.
 struct MacCommands: Commands {
     @ObservedObject private var covers = MacCoverStack.shared
     @AppStorage("menuBarItem") private var menuBarItem = true
-    @AppStorage("macSidebarCollapsed") private var sidebarCollapsed = false
+    @ObservedObject private var nav = MacNavigation.shared
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -126,7 +126,7 @@ struct MacCommands: Commands {
                 .disabled(!covers.entries.isEmpty)
         }
         CommandGroup(before: .toolbar) {
-            Toggle("Show Section Names", isOn: Binding(get: { !sidebarCollapsed }, set: { sidebarCollapsed = !$0 }))
+            Button(nav.sidebarShown && nav.wide || nav.sidebarOver ? "Hide Sidebar" : "Show Sidebar") { nav.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.control, .command])
             Divider()
         }
@@ -134,9 +134,9 @@ struct MacCommands: Commands {
             Toggle("Show in Menu Bar", isOn: $menuBarItem)
         }
         CommandMenu("Go") {
-            ForEach(MacSection.allCases) { section in
-                Button(section.title) { MacNavigation.shared.section = section }
-                    .keyboardShortcut(section.shortcut)
+            ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { index, tab in
+                Button(tab.title) { nav.show(tab) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                     .disabled(!covers.entries.isEmpty)
             }
             Divider()

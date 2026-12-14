@@ -12,6 +12,8 @@ struct MacScreenPage: View {
     @State private var showLocks = false
     @State private var lockingNow = false
     @State private var unlocking: MacScreenTimeView.Unlocking?
+    /// In the You tab, its chips in place of the title (as the phone's Screen tab).
+    @Environment(\.youChips) private var youChips
 
     private var period: DateInterval { UsageMath.period(kind, containing: date) }
     private var isCurrent: Bool { period.contains(Date()) }
@@ -30,7 +32,7 @@ struct MacScreenPage: View {
             }
             .background(alignment: .top) { glow }
             .background(Theme.grouped)
-            .toolbar(.hidden, for: .navigationBar)
+            .pebbleHeader()
             .navigationDestination(isPresented: $showLocks) { MacScreenTimeView().macPageBack() }
             .sheet(item: $unlocking) { item in MacUnlockSheet(hold: item.hold, pass: item.pass) }
             .task { await screenTime.sync() }
@@ -45,7 +47,7 @@ struct MacScreenPage: View {
     }
 
     private var header: some View {
-        TopBlock("Screen", overline: "This Mac") {
+        TopBlock("Screen", overline: "This Mac", titleView: youChips) {
             Picker("Show", selection: Binding(get: { kind }, set: { k in withAnimation(.snappy) { kind = k } })) {
                 Text("Day").tag(UsageKind.day)
                 Text("Week").tag(UsageKind.week)
@@ -56,18 +58,19 @@ struct MacScreenPage: View {
             dateRow
             if let holding { holdingRow(holding) }
         } trailing: {
-            HStack(spacing: 10) {
+            // Round glass buttons as the phone's corner, so they fit beside the You chips in a narrow window.
+            HStack(spacing: 8) {
                 Button { lockingNow = true } label: {
-                    MacCornerCapsule(title: screenTime.current == nil ? "Lock now" : "Locked",
-                                     systemImage: screenTime.current == nil ? "lock" : "lock.fill")
+                    CornerIcon(systemImage: screenTime.current == nil ? "lock" : "lock.fill")
                 }
                 .buttonStyle(.plain)
+                .help(screenTime.current == nil ? "Lock now" : "Locked")
                 .popover(isPresented: $lockingNow, arrowEdge: .bottom) {
                     MacLockNowPanel(endEarly: { unlocking = MacScreenTimeView.Unlocking(lock: $0, pass: false) }) {
                         lockingNow = false
                     }
                 }
-                Button { showLocks = true } label: { MacCornerCapsule(title: "Locks", systemImage: "calendar") }
+                Button { showLocks = true } label: { CornerIcon(systemImage: "calendar") }
                     .buttonStyle(.plain)
                     .keyboardShortcut(",", modifiers: [.command, .shift])
                     .help("Your locks, limits and lists (⇧⌘,)")

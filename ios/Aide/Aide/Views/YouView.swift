@@ -1,6 +1,5 @@
 import SwiftUI
 
-#if os(iOS)
 /// The You tab (2026-12-09, after Meta's Muse: five tabs, not seven): Health (Body and Food), Screen and Settings,
 /// one at a time under a row of chips. The pages are the tabs they used to be, unchanged.
 struct YouView: View {
@@ -10,7 +9,11 @@ struct YouView: View {
         Group {
             switch part {
             case .health: HealthView()
+            #if os(iOS)
             case .screen: ScreenTab()
+            #else
+            case .screen: MacScreenPage() // this Mac's own time, Lock now and the Locks page
+            #endif
             case .settings: SettingsView()
             }
         }
@@ -75,7 +78,6 @@ enum YouPart: String, CaseIterable {
         }
     }
 }
-#endif
 
 /// The You tab's chips, for the page under them to show in place of its large title (nil elsewhere).
 private struct YouChipsKey: EnvironmentKey {

@@ -58,13 +58,7 @@ struct TodayView: View {
                 .scrollContentBackground(.hidden)
                 .pageGlow(Theme.accent)
                 .navigationTitle(title)
-                #if os(iOS)
                 .pebbleHeader { if showsGoals { addMenu } }
-                #else
-                .toolbar {
-                    if showsGoals { ToolbarItem(placement: .topBarTrailing) { addMenu } }
-                }
-                #endif
                 .navigationDestination(isPresented: $showHabits) { HabitsScreen(habits: $habits).macPageBack() }
                 .onChange(of: env.todayFocus, initial: true) { _, focus in
                     // On the phone the habits are on the Goals tab, the rest on Today.
@@ -114,9 +108,6 @@ struct TodayView: View {
                     } catch { return error.localizedDescription }
                 }
             }
-            #if os(macOS)
-            .sheet(isPresented: $digest.isPresented) { DigestSheet() } // on the phone, ContentView shows it over any tab
-            #endif
             .sheet(isPresented: $showActivity, onDismiss: afterActivity) {
                 ActivitySheet(agent: nil, open: { id in openAfterActivity = id; showActivity = false }, showsWaiting: false)
             }
@@ -124,40 +115,8 @@ struct TodayView: View {
         .onChange(of: approvals?.waiting) { _, n in if let n { waiting = n } }
     }
 
-    /// The phone: one list from the digest down. The Mac: the day and its goals, with what's waiting, the habits and
-    /// the team's notes beside them (Objectives: the goals, with the plans waiting and the month beside them).
+    /// One list from the digest down, on the phone and the Mac (#89): Today the day, Goals the objectives and habits.
     @ViewBuilder private var page: some View {
-        #if os(macOS)
-        MacSplitList {
-            if !settings.isConfigured {
-                Section { Text("Add your server token in Settings to start.").foregroundStyle(.secondary) }
-            }
-            if !objectivesOnly { digestSection.id(TodayFocus.digest) }
-            if let error {
-                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
-            }
-            if let overview {
-                weekSection(overview)
-                todaySection(overview)
-                if !objectivesOnly { monthSection(overview) }
-            } else if settings.isConfigured && error == nil {
-                SkeletonSections(sections: 1, rows: 2)
-            }
-        } side: {
-            if objectivesOnly {
-                if let overview {
-                    plansSection(overview)
-                    monthSection(overview)
-                }
-            } else {
-                WaitingSection(approvals: approvals, agent: nil, reload: { await loadApprovals() }) { open($0) }
-                dueSection
-                DeliveriesSection(deliveries: $deliveries)
-                habitsSection.id(TodayFocus.habits)
-                notesSection.id(TodayFocus.notes)
-            }
-        }
-        #else
         List {
             // The page's title under Pebble's header, as Muse's tabs have theirs.
             Section {} header: {
@@ -180,7 +139,6 @@ struct TodayView: View {
             if showsGoals { objectivesSection }
             if showsDay { notesSection.id(TodayFocus.notes) }
         }
-        #endif
     }
 
     // MARK: Digest
@@ -297,11 +255,7 @@ struct TodayView: View {
             if objectivesOnly { plansSection(overview) }
             weekSection(overview)
             todaySection(overview)
-            #if os(iOS)
             habitsSection.id(TodayFocus.habits)
-            #else
-            if !objectivesOnly { habitsSection.id(TodayFocus.habits) }
-            #endif
             monthSection(overview)
         } else if settings.isConfigured && error == nil {
             SkeletonSections(sections: 1, rows: 2)
@@ -435,11 +389,7 @@ struct TodayView: View {
         switch part {
         case .all: "Today"
         case .day: "Today"
-        #if os(macOS)
-        case .goals: "Objectives"
-        #else
         case .goals: "Goals"
-        #endif
         }
     }
 
@@ -456,16 +406,18 @@ struct TodayView: View {
             }
             .disabled(planning != nil)
         } label: {
-            #if os(iOS)
             if planning != nil {
                 ProgressView().frame(width: 44, height: 44).glass(in: Circle())
             } else {
                 HeaderIcon(name: "plus")
             }
-            #else
-            if planning != nil { ProgressView() } else { Image(systemName: "plus") }
-            #endif
         }
+        #if os(macOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain) // no pull-down box or arrow around the glass
+        .menuIndicator(.hidden)
+        .fixedSize()
+        #endif
         .accessibilityLabel("Add or propose")
         .disabled(!settings.isConfigured)
     }

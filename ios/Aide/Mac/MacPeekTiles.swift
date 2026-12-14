@@ -60,15 +60,14 @@ enum PeekTileKind: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Where a click on the tile goes in Aide's window.
-    var section: MacSection? {
+    var section: MacPlace? {
         switch self {
         case .week: .today
         case .body, .bedtime: .health
         case .habits: .habits
         case .food: .food
         case .study: .study
-        case .money: .money
-        case .glance, .team, .waiting, .weather, .trams, .web: nil
+        case .glance, .team, .money, .waiting, .weather, .trams, .web: nil
         }
     }
 
@@ -309,7 +308,7 @@ private struct Placeholder: View {
 struct PeekTileHeading: View {
     let kind: PeekTileKind
     var detail: String? = nil
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
@@ -330,7 +329,7 @@ struct PeekTileHeading: View {
 
 struct PeekBodyTile: View {
     let scores: HealthScores?
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -369,7 +368,7 @@ struct PeekBodyTile: View {
 struct PeekHabitsTile: View {
     let habits: [Habit]?
     let tick: (Habit) -> Void
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -422,7 +421,7 @@ struct PeekHabitsTile: View {
 
 struct PeekFoodTile: View {
     let food: FoodDay?
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -467,7 +466,7 @@ struct PeekFoodTile: View {
 
 struct PeekStudyTile: View {
     let plan: ExamPlan?
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -509,7 +508,7 @@ struct PeekStudyTile: View {
 
 struct PeekMoneyTile: View {
     let month: FinanceMonth?
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -595,7 +594,7 @@ struct PeekWeatherTile: View {
 
 struct PeekBedtimeTile: View {
     let bedtime: BedtimeOverview?
-    let open: (MacSection) -> Void
+    let open: (MacPlace) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

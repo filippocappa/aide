@@ -220,6 +220,7 @@
 		7FB02445A1D7FF51D1921370 /* AideWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 27B91716B1D5968DBC47F553 /* AideWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		80B5B73072EA57D6249F3AE2 /* UsageSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0155AA3FAF4B728A7ED781B /* UsageSample.swift */; };
 		813D1521C5F166FBC81F7B23 /* VideoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC57D10E5C0CD2E06529692F /* VideoViews.swift */; };
+		819B89097BAD099B98183099 /* AppTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A399EC1761C8FCBCAB193971 /* AppTabs.swift */; };
 		8260E7B16EC35DA6EBEC40D2 /* NudgeBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0408D3B4C55CE9A51A980736 /* NudgeBook.swift */; };
 		83CB87B8B9AAD6B2A87B62ED /* LessonListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D7B0D2B6A0ADFDDCABA7E6 /* LessonListener.swift */; };
 		844F877620A3ABB63759741C /* SheetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE42CE68F7F162943C62FD3A /* SheetCache.swift */; };
@@ -287,6 +288,7 @@
 		B326ADB062865645C467C565 /* LessonListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D7B0D2B6A0ADFDDCABA7E6 /* LessonListener.swift */; };
 		B498B793AEFA7987A267B6D0 /* Figure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77E5D11C27686D088BF88108 /* Figure.swift */; };
 		B5544DEBFD6FFF64B092ABC5 /* RecentFoodViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2884A9E5CE8EFF2BA09F5D5 /* RecentFoodViews.swift */; };
+		B6E95476047FF89225AFB85E /* AppTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A399EC1761C8FCBCAB193971 /* AppTabs.swift */; };
 		B7433ACB2B176B4BC666FAA3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BA6200F2ECB7474C9F8E54 /* Theme.swift */; };
 		B790ABE0DFAC5D8EF2E3556F /* PasswordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AD11C685FB347E4E8C04C77 /* PasswordsView.swift */; };
 		B80EB1D82215C188A6E90082 /* HeartSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9B460E43DC41726DAA0D2B8 /* HeartSummary.swift */; };
@@ -648,6 +650,7 @@
 		9FFC7D2BBFEF73430F661C02 /* AideShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AideShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A30691E2ED29BB030AC1CC08 /* UsageReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageReport.swift; sourceTree = "<group>"; };
 		A3773AC18005BE46D24F03F3 /* PebbleProps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PebbleProps.swift; sourceTree = "<group>"; };
+		A399EC1761C8FCBCAB193971 /* AppTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTabs.swift; sourceTree = "<group>"; };
 		A9B460E43DC41726DAA0D2B8 /* HeartSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartSummary.swift; sourceTree = "<group>"; };
 		AB1BD6CD4D4C474584D9A8A2 /* ReleaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseViews.swift; sourceTree = "<group>"; };
 		ACCD638FA0D9F230CF15238B /* LockShield.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LockShield.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -770,6 +773,7 @@
 				105404D7A7140F4B8B3BBAF8 /* AgentInfoView.swift */,
 				AE5DCB45AF7A6502006BE059 /* AgentSheet.swift */,
 				5166C602CE23BCA8B2755EBA /* AppEnvironment.swift */,
+				A399EC1761C8FCBCAB193971 /* AppTabs.swift */,
 				467B6FCEEB1CB9F7935A70F4 /* AskViews.swift */,
 				FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */,
 				F8C7557E4884EAD2417AE8DA /* BedtimeView.swift */,
@@ -1719,6 +1723,7 @@
 				20C61E5CE021F79C266224C3 /* AideMacApp.swift in Sources */,
 				FB1CD644516DF31D443DDF99 /* AppEnvironment.swift in Sources */,
 				D00FE2AE1795496FD3D24903 /* AppSettings.swift in Sources */,
+				819B89097BAD099B98183099 /* AppTabs.swift in Sources */,
 				8E6271E4FB5511EB473AF67E /* Arithmetic.swift in Sources */,
 				5DC32D4C4472BB9CFBF94868 /* AskViews.swift in Sources */,
 				EF6EE2F4E8AB74004D48675C /* BankViews.swift in Sources */,
@@ -1873,6 +1878,7 @@
 				A839EDCD73AEB1F1DBD6E437 /* AideApp.swift in Sources */,
 				0AC8B5D8AC5743C33B9BCBC3 /* AppEnvironment.swift in Sources */,
 				77F46E3BE8C9B9AF42649FB9 /* AppSettings.swift in Sources */,
+				B6E95476047FF89225AFB85E /* AppTabs.swift in Sources */,
 				1893AFF4B1D54A156C62BC0B /* Arithmetic.swift in Sources */,
 				60CBB09FDD434C00966C43C6 /* AskViews.swift in Sources */,
 				FA3FEF8775B40F8FF1172CD9 /* BankViews.swift in Sources */,

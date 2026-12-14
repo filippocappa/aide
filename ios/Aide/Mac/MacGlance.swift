@@ -31,7 +31,7 @@ final class MacGlance: ObservableObject {
 struct MacGlanceCard: View {
     @ObservedObject var glance: MacGlance
     @EnvironmentObject private var screenTime: ScreenTimeService
-    var open: (MacSection) -> Void
+    var open: (MacPlace) -> Void
     /// The rings start empty and fill once the card is on screen.
     @State private var shown = false
 
@@ -146,35 +146,5 @@ private struct GlanceLabel: LabelStyle {
             configuration.icon.foregroundStyle(tint).frame(width: 14)
             configuration.title.lineLimit(1)
         }
-    }
-}
-
-/// Habits as a page of its own: every habit with its grid (the phone opens it from Today).
-struct MacHabitsPage: View {
-    @EnvironmentObject private var env: AppEnvironment
-    @State private var habits: [Habit] = []
-
-    var body: some View {
-        NavigationStack {
-            HabitsScreen(habits: $habits)
-                .pageGlow(Theme.accent)
-        }
-        .task { if let h = try? await env.api.habits() { habits = h } }
-        .onChange(of: habits) { _, _ in Task { await MacGlance.shared.load(env) } }
-    }
-}
-
-/// The team's activity as a page: what's waiting, what's coming up, and the feed. A chat picked there opens in Team.
-struct MacActivityPage: View {
-    @EnvironmentObject private var push: PushService
-
-    var body: some View {
-        ActivitySheet(agent: nil, open: { id in
-            switch id {
-            case "team": push.route = .team
-            case "main": push.route = .agent("aide")
-            default: push.route = .conversation(id)
-            }
-        })
     }
 }

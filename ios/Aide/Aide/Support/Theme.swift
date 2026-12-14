@@ -13,17 +13,7 @@ enum Theme {
     static let slate = Color(uiColor: UIColor(hex: 0x34413F))
     static let sand = Color(uiColor: UIColor(hex: 0xECE5D8))
 
-    #if os(macOS)
-    /// On the Mac, dark mode is the window's dark grey, not the phone's OLED black: on black the cards, rows and
-    /// buttons sink in, and a window of it next to others looks like a hole.
-    static let background = color(light: 0xFFFFFF, dark: 0x1E1E20)
-    static let card = color(light: 0xF4F4F3, dark: 0x2A2A2D)
-    static let replyBubble = color(light: 0xF0F0EF, dark: 0x333336)
-    static let chip = color(light: 0xEBEBEA, dark: 0x3A3A3D)
-    static let grouped = color(light: 0xF2F2F7, dark: 0x1E1E20)
-    static let row = color(light: 0xFFFFFF, dark: 0x2A2A2D)
-    static let line = color(light: 0xE4E4E2, dark: 0x3A3A3D)
-    #else
+    /// The phone's colours on the Mac too (#89, 2026-12-14): black in dark mode, as the phone.
     static let background = color(light: 0xFFFFFF, dark: 0x000000)
     static let card = color(light: 0xF4F4F3, dark: 0x1C1C1E)
     /// An agent's reply (2026-12-09, after Meta's Muse: replies in grey bubbles, yours in the accent).
@@ -34,7 +24,6 @@ enum Theme {
     static let row = color(light: 0xFFFFFF, dark: 0x1C1C1E)
     /// Hairline around the message box.
     static let line = color(light: 0xE4E4E2, dark: 0x2C2C2E)
-    #endif
     static let accent = color(light: 0x34413F, dark: 0xECE5D8)
     static let onAccent = color(light: 0xECE5D8, dark: 0x34413F)
     /// The colours a lock can be given (and that names hash to), as the server keeps them.
@@ -342,12 +331,8 @@ struct TopBlock<Content: View, Trailing: View>: View {
         self.trailing = trailing()
     }
 
-    /// A tab's title: 22 pt bold on the phone, as Muse's pages (2026-12-09); the Mac keeps the large title.
-    #if os(iOS)
-    private static var titleFont: Font { .title2.bold() }
-    #else
-    private static var titleFont: Font { .largeTitle.bold() }
-    #endif
+    /// A tab's title: 22 pt bold, as Muse's pages (2026-12-09), the Mac's too (#89).
+    private static var titleFont: Font { .system(size: 22, weight: .bold) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

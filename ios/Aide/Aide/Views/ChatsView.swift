@@ -26,7 +26,8 @@ struct ChatsView: View {
     /// The Connectors page, from the sidebar's More.
     @State private var connectors = false
     /// On the phone (2026-12-09, after Meta's Muse) this is a sidebar the whole app slides aside for, not a sheet: the
-    /// tabs on top, Settings, search and a new chat at the bottom. Nil: the sheet (the Mac).
+    /// tabs on top, Settings, search and a new chat at the bottom; the Mac's window has the same one beside the page
+    /// (#89). Nil: a sheet, where nothing gives `HomeView` a drawer to open.
     var drawer: Drawer? = nil
 
     struct Drawer {
@@ -35,6 +36,8 @@ struct ChatsView: View {
             let title: String
             let icon: String
             let selected: Bool
+            /// Things waiting for your OK, on Today's row.
+            var badge = 0
             let pick: () -> Void
         }
         let items: [Item]
@@ -120,7 +123,7 @@ struct ChatsView: View {
     private func sidebar(_ drawer: Drawer) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(chat.orchestrator.name)
-                .font(.title2.weight(.bold))
+                .font(.system(size: 22, weight: .bold))
                 .padding(.horizontal, 10)
                 .padding(.top, 14)
                 .padding(.bottom, 22)
@@ -206,16 +209,21 @@ struct ChatsView: View {
         VStack(spacing: 2) {
             ForEach(drawer.items) { item in
                 Button(action: item.pick) {
-                    Label(item.title, systemImage: item.icon)
-                        .font(.system(size: 16, weight: item.selected ? .semibold : .medium))
-                        .foregroundStyle(.primary)
-                        .labelStyle(DrawerLabel())
-                        .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .background(item.selected ? Theme.row : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(Rectangle())
+                    HStack {
+                        Label(item.title, systemImage: item.icon)
+                            .font(.system(size: 16, weight: item.selected ? .semibold : .medium))
+                            .foregroundStyle(.primary)
+                            .labelStyle(DrawerLabel())
+                        Spacer(minLength: 0)
+                        if item.badge > 0 { WaitingBadge(count: item.badge) }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .background(item.selected ? Theme.row : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.badge > 0 ? "\(item.title), \(item.badge) waiting" : item.title)
                 .accessibilityAddTraits(item.selected ? .isSelected : [])
             }
         }

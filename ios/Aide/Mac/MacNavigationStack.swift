@@ -90,14 +90,19 @@ extension EnvironmentValues {
 }
 
 /// How big a sheet comes up. macOS opens a sheet at its minimum size (an ideal size is ignored), so the minimum is
-/// worked out from the window: a sheet most of it, a cover (slides, a video) nearly all of it.
+/// worked out from the window: a sheet most of it, a cover (slides, a video) nearly all of it. Never bigger than the
+/// window less a margin: it can be as narrow as a phone (#89).
 enum MacSheetSize {
     static func sheet(_ window: CGSize) -> CGSize {
-        CGSize(width: min(max(620, window.width * 0.66), 860), height: max(520, window.height - 120))
+        fit(CGSize(width: min(max(620, window.width * 0.66), 860), height: max(520, window.height - 120)), in: window)
     }
 
     static func cover(_ window: CGSize) -> CGSize {
-        CGSize(width: max(720, window.width - 100), height: max(540, window.height - 70))
+        fit(CGSize(width: max(720, window.width - 100), height: max(540, window.height - 70)), in: window)
+    }
+
+    private static func fit(_ size: CGSize, in window: CGSize) -> CGSize {
+        CGSize(width: min(size.width, window.width - 16), height: min(size.height, window.height - 40))
     }
 }
 

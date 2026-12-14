@@ -158,19 +158,12 @@ struct StudyView: View {
             .navigationDestination(for: ExamPlanPage.self) { _ in ExamPlanView().macPageBack() }
             .navigationDestination(for: PlanMocksPage.self) { MockExamsView(course: $0.course).macPageBack() }
             .navigationDestination(for: MistakesPage.self) { MissesView(course: $0.course).macPageBack() }
-            #if os(iOS)
             .pebbleHeader {
                 Button { env.showMoodle = true } label: { HeaderIcon(name: "building.columns") }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Moodle")
+                    .help("Moodle")
             }
-            #else
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Moodle", systemImage: "building.columns") { env.showMoodle = true }
-                }
-            }
-            #endif
             .macWindowCover(item: $takingRound, onDismiss: { Task { await load() } }) { t in
                 PracticeExamView(course: t.course.id, courseName: t.course.name, mock: t.mock)
             }

@@ -7,12 +7,10 @@ enum HealthHalf: String { case body, food, screen }
 /// The Health tab, for a day (today, or an earlier one from the arrows), in halves; Body and Food share the day. Body:
 /// Strain, Recovery and Sleep as rings (docs/API.md, "Scores"; each opens its page) with the day in a sentence, last
 /// night's numbers against your usual range, the day's heart rate and workouts, activity and weight. Food: the food
-/// page (`FoodPage`). The camera in the corner logs a meal from Body or Food. On the Mac, Body only
-/// (Food and Screen are their own sections there). Habits are on Today.
+/// page (`FoodPage`). The camera in the corner logs a meal from Body or Food (the phone's; the Mac logs one from
+/// Food's own buttons or a drop). Habits are on Goals.
 struct HealthView: View {
-    #if os(iOS)
     @Environment(\.youChips) private var youChips
-    #endif
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var chat: ChatViewModel
@@ -65,7 +63,6 @@ struct HealthView: View {
     var body: some View {
         NavigationStack {
             Group {
-                #if os(iOS)
                 switch half {
                 case .food:
                     FoodPage(day: $day)
@@ -73,28 +70,21 @@ struct HealthView: View {
                 case .body, .screen:
                     bodyPage
                 }
-                #else
-                bodyPage
-                #endif
             }
-            #if os(iOS)
             // The title, the camera and the switch stay put over both halves, so the switch doesn't jump between
             // them; the day under it scrolls with the page.
             .topBar { tabHeader }
             .pebbleHeader()
-            #else
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
         }
     }
 
-    #if os(iOS)
     /// The title with the camera on its line (it logs a meal), and the Body · Food switch.
     private var tabHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             TopBlock("Health", titleView: youChips) { EmptyView() } trailing: {
+                #if os(iOS)
                 cameraButton
+                #endif
             }
             Picker("Show", selection: Binding(get: { half == .food ? .food : .body },
                                               set: { h in withAnimation(.snappy) { half = h } })) {
@@ -102,12 +92,15 @@ struct HealthView: View {
                 Text("Food").tag(HealthHalf.food)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(.horizontal, 4)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
+        .pageColumn(1180)
     }
 
+    #if os(iOS)
     private var cameraButton: some View {
         Button {
             withAnimation(.snappy) { half = .food }
@@ -121,17 +114,8 @@ struct HealthView: View {
     }
     #endif
 
-    /// The top of both halves: the day (on the Mac, under the title).
-    @ViewBuilder private var header: some View {
-        #if os(iOS)
-        DayHeader(day: $day)
-        #else
-        VStack(alignment: .leading, spacing: 12) {
-            TopBlock("Health")
-            DayHeader(day: $day)
-        }
-        #endif
-    }
+    /// The top of the Body half: the day.
+    private var header: some View { DayHeader(day: $day) }
 
     private var bodyPage: some View {
         ScrollView {

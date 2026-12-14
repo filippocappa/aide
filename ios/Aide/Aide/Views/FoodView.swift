@@ -1,20 +1,7 @@
 import SwiftUI
 
-/// The Mac's Food section: the food page on its own, with its own day.
-struct FoodView: View {
-    @State private var day = FoodCalendar.today
-
-    var body: some View {
-        NavigationStack {
-            FoodPage(day: $day)
-                .background(Theme.grouped)
-                .navigationTitle("Food")
-        }
-    }
-}
-
 /// Food for a day, in cards (#33): the week as rings (tap a day), the day's score and targets, what's left, the three
-/// ways to log, and what you ate. On the phone it is the Food half of the Health tab, under its Body · Food switch,
+/// ways to log, and what you ate. It is the Food half of the Health page (You), under its Body · Food switch,
 /// sharing its day. Meals come from photos with a few words, or the words alone, that Coach names and estimates (a
 /// packet's barcode in a photo brings its real numbers); one on its way sits at the top of Meals until Coach is
 /// done. Tap a meal for its page (fix it there, or ask Coach to); long-press to delete. Every meal also goes to Apple Health (`HealthService.writeMeals`). The Control Center

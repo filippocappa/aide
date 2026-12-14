@@ -575,3 +575,12 @@ untouched, so a tidy can't lose any of the page (instead of asking for the whole
 question goes through Ask Professor as a background ask (`live=False`, new `lecture` and `exercises` sources) and is
 put under the part as `> [!question]- <the question>`. One line in the course chat, no push; `page_tidies` keeps
 the user's version for `undo_page_tidy`.
+
+**Done, app (2026-12-14):** the Mac as the phone's app in a bigger window (#89). After the phone's redesign after
+Muse (9–10 Dec) the Mac still had its glass sidebar of eleven sections, its own titles and lighter greys. Now both
+draw the same five tabs (`AppTab`, `TabCapsule` moved out of `AideApp.swift` into `Views/AppTabs.swift`), Pebble's
+header on every page (`PebbleHeader` and `YouView` no longer iOS-only), 22 pt titles and the phone's black. The
+phone's drawer is the Mac's sidebar: beside the page in a wide window, toggled by ☰ or ⌃⌘S, sliding over it in a
+narrow one; the tab capsule shows only while it's hidden (the user's picks). The menu bar panel, Peek and the glance
+open tabs or parts of them through `MacPlace`; the Mac-only Food, Habits and Activity pages went. The window can be
+as narrow as a phone (390 pt) and sheets keep inside it. Today's row in the drawer carries the waiting count on both.
