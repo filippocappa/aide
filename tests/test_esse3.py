@@ -12,8 +12,8 @@ from aide.channels.api import create_app
 from aide.db import Database
 import pytest
 
-from aide.esse3 import (BOOKED, EXAMS, TRANSCRIPT, Esse3Reader, SignUpFailed, read_booked, read_exams, student_number,
-                        read_transcript)
+from aide.esse3 import (BOOKED, EXAMS, TRANSCRIPT, Esse3Reader, SignUpFailed, read_booked, read_bookings, read_exams,
+                        student_number, read_transcript)
 from aide.icloud import CalEvent
 from aide.moodle import MoodleSync
 from aide.notebook import NotebookStore
@@ -53,6 +53,27 @@ Esame</th><th scope="col">Sessioni</th><th scope="col">Docenti</th> </tr></thead
 NONE_BOOKED = """<html><body><h2>Bacheca prenotazioni</h2><p>Nessun appello prenotato in bacheca.</p></body></html>"""
 ONE_BOOKED = """<html><body><table class="detail_table"><tr><th>Appello</th><th>Data</th></tr>
 <tr><td>MATHEMATICS FOR ECONOMICS II - [SEM0251]</td><td>04/12/2026 - 09:00</td></tr></table></body></html>"""
+
+
+
+def booking(course, code, when, kind, building, room, app_id):
+    """A block of BachecaPrenotazioni.do as Esse3 draws it (no table: a heading, then dt/dd pairs)."""
+    return (f'<div id="boxPrenotazione" class="breaks3 record"> <h2 class="record-h2">{course} [{code}]</h2> '
+            f'<dl class="record-riga"> <dt class="app-box_dati_data_esame">{when}</dt> <dd class="app-box_dati_data_'
+            f'esame">&nbsp;\u200b<br> </dd> <dt class="">Appello</dt> <dd class="">{course}<img title="Appello con '
+            f'verbalizzazione on-line" src="images/online_flg.gif"><br> </dd> <dt class="">Numero Iscrizione</dt> '
+            f'<dd class="">1 su 156&nbsp;\u200b<br> </dd> <dt class="">Tipo Prova</dt> <dd class="">{kind}&nbsp;'
+            f'\u200b<br> </dd> <dt class="">Edificio</dt> <dd class="">{building}&nbsp;\u200b<br> </dd> <dt class="">'
+            f'Aula</dt> <dd class="">{room}&nbsp;\u200b<br> </dd> <dt class="">Docenti</dt> <dd class="">ROSSI MARIO'
+            f'<br>BIANCHI ANNA&nbsp;\u200b<br> </dd> </dl> <br> </div> <br class="pulisci"> <div id="toolbarAzioni" '
+            f'class="tool-bar"> <a id="btnStampa" href="auth/studente/Appelli/StampaStatino.do?CDS_ESA_ID=1&amp;'
+            f'APP_ID={app_id}&amp;ATT_DID_ESA_ID=2">Stampa prenotazione\u200b</a> </div>')
+
+
+BLOCKS = ("<html><body><p>Riepilogo delle prenotazioni effettuate</p>"
+          + booking("MICROECONOMICS", "SEM0250", "18/01/2030&nbsp; 09:00", "scritto", "SME - Nuovo Polo Didattico",
+                    "Aula Rossa", 7)
+          + booking("BUSINESS LAW", "SEM0253", "10/12/2020&nbsp; 09:00", "orale", "", "", 4) + "</body></html>")
 
 
 def libretto(code, name, year, credits, status, attended="", grade=""):
@@ -104,6 +125,29 @@ def test_booked():
     exams = read_exams(APPELLI)
     assert read_booked(NONE_BOOKED, exams) == set()
     assert read_booked(ONE_BOOKED, exams) == {"mathematics for economics ii|2026-12-04"}
+
+
+def test_bookings_as_blocks():
+    assert read_bookings(BLOCKS) == [
+        {"course": "MICROECONOMICS", "code": "SEM0250", "day": "2030-01-18", "time": "09:00", "kind": "scritto",
+         "room": "Aula Rossa, SME - Nuovo Polo Didattico", "teachers": "ROSSI MARIO, BIANCHI ANNA", "app_id": "7"},
+        {"course": "BUSINESS LAW", "code": "SEM0253", "day": "2020-12-10", "time": "09:00", "kind": "orale",
+         "room": None, "teachers": "ROSSI MARIO, BIANCHI ANNA", "app_id": "4"}]
+    assert read_booked(BLOCKS, [{"course": "MICROECONOMICS", "day": "2030-01-18"}]) == {"microeconomics|2030-01-18"}
+    assert read_bookings(NONE_BOOKED) == []
+
+
+async def test_a_booked_session_whose_signup_closed_stays():
+    """Esse3 stops listing a session in Appelli.do once its sign-up closes; the bookings page still has it, with
+    its time and room (2026-12-14: the Macro exam the user was booked on was gone from Aide, and its 09:00)."""
+    session = FakeSession()
+    db, study, notebook, push, reader = make(session)
+    session.pages[BOOKED] = BLOCKS
+    await reader.read()
+    micro = next(e for e in reader.exams() if e["course"] == "MICROECONOMICS" and e["day"] == "2030-01-18")
+    assert (micro["booked"], micro["time"], micro["room"], micro["open"]) == (
+        True, "09:00", "Aula Rossa, SME - Nuovo Polo Didattico", False)
+    assert not any(e["day"] == "2020-12-10" for e in reader.exams())  # a past booking isn't added back
 
 
 def test_pages_without_tables():

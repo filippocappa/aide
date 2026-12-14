@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS esse3_exams (  -- the sessions Esse3 lists now, repla
     booked    INTEGER NOT NULL DEFAULT 0,
     teachers  TEXT NOT NULL DEFAULT '',
     link      TEXT,              -- the booking page's address, while sign-up is open
-    app_id    TEXT               -- Esse3's id of the session (from that address), kept once seen
+    app_id    TEXT,              -- Esse3's id of the session (from that address), kept once seen
+    room      TEXT               -- the building and room, from the bookings page once signed up
 );
 CREATE TABLE IF NOT EXISTS esse3_wants (  -- sessions to sign up for as soon as the sign-up opens (the user's tap)
     key   TEXT PRIMARY KEY,
@@ -222,13 +223,64 @@ def read_exams(html: str) -> list[dict]:
     return out
 
 
+_BOOKING = re.compile(r'(?s)<h2[^>]*class="[^"]*record-h2[^"]*"[^>]*>(.*?)</h2>(.*?)</dl>')
+_PAIR = re.compile(r"(?s)<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>")
+
+
+def _plain(html: str) -> str:
+    text = re.sub(r"<br\s*/?>", ", ", html)
+    text = unescape(re.sub(r"<[^>]+>", " ", text)).replace("\u200b", "").replace("\xa0", " ")
+    return " ".join(text.split()).strip(" ,")
+
+
+def read_bookings(html: str) -> list[dict]:
+    """BachecaPrenotazioni.do: each booking's block (no table: a heading "MACROECONOMICS [SEM0252]", then the date
+    and time and the details as dt/dd pairs), as [{course, code, day, time, kind, room, teachers, app_id}]. A booking
+    stays here after its session's sign-up closes, when Appelli.do no longer lists it (2026-12-14: the 18 Dec Macro
+    exam, booked, was nowhere in Aide, nor its 09:00)."""
+    out = []
+    starts = [m.start() for m in _BOOKING.finditer(html)] + [len(html)]
+    for i, m in enumerate(_BOOKING.finditer(html)):
+        heading = _plain(m[1])
+        code = re.search(r"\[([A-Z0-9]+)\]\s*$", heading)
+        course = heading[:code.start()].strip() if code else heading
+        fields = {_plain(k).casefold(): _plain(v) for k, v in _PAIR.findall(m[2])}
+        when = next((_plain(k) for k, _ in _PAIR.findall(m[2]) if _days(_plain(k))), "")
+        if not course or not (days := _days(when)):
+            continue
+        where = ", ".join(x for x in (fields.get("aula"), fields.get("edificio")) if x)
+        link = re.search(r"APP_ID=(\d+)", unescape(html[m.end():starts[i + 1]]))
+        out.append({"course": " ".join(course.split()), "code": code[1] if code else None, "day": days[0],
+                    "time": _clock(when), "kind": (fields.get("tipo prova") or "").casefold() or None,
+                    "room": where or None, "teachers": fields.get("docenti") or "",
+                    "app_id": link[1] if link else None})
+    return out
+
+
+def with_bookings(exams: list[dict], bookings: list[dict], today: str) -> list[dict]:
+    """The sessions, with what the bookings page says of those signed up for (time, room), and the upcoming ones
+    signed up for that Appelli.do no longer lists (their sign-up closed) added back."""
+    out = [dict(e) for e in exams]
+    for b in bookings:
+        same = next((e for e in out if e["day"] == b["day"] and e["course"].casefold() == b["course"].casefold()), None)
+        if same is not None:
+            same["time"] = same.get("time") or b["time"]
+            same["room"] = b["room"]
+        elif b["day"] >= today:
+            out.append({"course": b["course"], "day": b["day"], "time": b["time"], "opens": None, "closes": None,
+                        "open": False, "teachers": b["teachers"], "link": None,
+                        "app_id": b["app_id"], "room": b["room"]})
+    return out
+
+
 def read_booked(html: str, exams: list[dict]) -> set[str]:
     """BachecaPrenotazioni.do: the keys of the sessions signed up for. Every row (or block) naming a listed course
     and its date counts; the page says "Nessun appello prenotato" when there are none."""
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style).*?</\1>", "", html))).casefold()
     if "nessun appello prenotato" in text:
         return set()
-    found = set()
+    found = {_key(e) for e in exams for b in read_bookings(html)
+             if e["day"] == b["day"] and e["course"].casefold() == b["course"].casefold()}
     for t in tables(html):
         for row in t.rows:
             line = " ".join(c.text for c in row).casefold()
@@ -329,7 +381,7 @@ class Esse3Reader:
         self.tz = tz
         self.conn = study.conn
         self.conn.executescript(SCHEMA)
-        for table, column in (("esse3_exams", "app_id"), ("esse3_errands", "chat")):
+        for table, column in (("esse3_exams", "app_id"), ("esse3_errands", "chat"), ("esse3_exams", "room")):
             try:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
             except sqlite3.OperationalError:
@@ -415,6 +467,7 @@ class Esse3Reader:
         if number := student_number(exams_html, booked_html, transcript_html):
             self._set("student_id", number)  # for the course lists that go by number (notebook.student_rows)
         exams = read_exams(exams_html) or await self._read_by_model(exams_html, "exams")
+        exams = with_bookings(exams, read_bookings(booked_html), datetime.now(self.tz).date().isoformat())
         booked = await self._booked(booked_html, exams)
         transcript = read_transcript(transcript_html)
         if not exams and not transcript:
@@ -497,10 +550,10 @@ class Esse3Reader:
         for e in exams:
             self.conn.execute(
                 "INSERT OR REPLACE INTO esse3_exams (key, course, code, course_id, day, time, opens, closes, open, "
-                "booked, teachers, link, app_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "booked, teachers, link, app_id, room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (_key(e), e["course"], codes.get(e["course"].casefold()), ids.get(e["course"]), e["day"], e["time"],
                  e["opens"], e["closes"], int(e["open"]), int(_key(e) in booked), e["teachers"], e["link"],
-                 e.get("app_id") or (before.get(_key(e)) or {}).get("app_id")))
+                 e.get("app_id") or (before.get(_key(e)) or {}).get("app_id"), e.get("room")))
         self.conn.execute("DELETE FROM esse3_wants WHERE key NOT IN (SELECT key FROM esse3_exams WHERE booked = 0)")
         self.conn.execute("DELETE FROM esse3_courses")
         for t in transcript:
@@ -538,6 +591,7 @@ class Esse3Reader:
                    f"Sign-up open on MyUniTo until {_short(e['closes'])}" if e["open"] and e["closes"] else
                    "Sign-up open on MyUniTo" if e["open"] else None)
             items.append({"id": _id("exam", e), "what": "Exam", "kind": "exam", "date": e["day"], "time": e["time"],
+                          "room": e.get("room"),
                           "you": you, "details": (teachers + window).strip(), "source": "Esse3", **skip})
             if e["opens"]:
                 items.append({"id": _id("opens", e), "what": f"Sign-up opens for the {when} exam", "kind": "other",
