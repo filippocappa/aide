@@ -32,10 +32,18 @@ struct LivePebble: View {
     /// Poked while awake: a happy squint for a moment.
     @State private var poked = false
 
+    /// Each frame makes SwiftUI go over the whole window's view graph, and the app's is big: on the Mac a Pebble at
+    /// 60 a second kept half the main thread busy (2026-12-14), so it moves at 30 there.
+    #if os(macOS)
+    private static let frameInterval = 1.0 / 30
+    #else
+    private static let frameInterval = 1.0 / 60
+    #endif
+
     var body: some View {
         let face = poked ? "happy" : shown ?? mood
         let motion = figure.motion
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || offscreen)) { context in
+        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: reduceMotion || offscreen)) { context in
             let t = context.date.timeIntervalSinceReferenceDate * motion.tempo + motion.phase
             let still = reduceMotion
             let thinking = face == "thinking"
@@ -378,10 +386,31 @@ private struct OffscreenKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Kept but out of sight: a tab not in front, the closed sidebar. What moves by itself (Pebble breathing) holds
-    /// still meanwhile: hidden tabs' Pebbles took a third of the main thread, 2026-12-14.
+    /// Kept but out of sight: a tab not in front, the closed sidebar, on the Mac the whole window while another app
+    /// is in front. What moves by itself (Pebble breathing, a weather card's sky, a live dot) holds still meanwhile:
+    /// hidden tabs' Pebbles took a third of the main thread, 2026-12-14.
     var offscreen: Bool {
         get { self[OffscreenKey.self] }
         set { self[OffscreenKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Keeps `seen` false while this view is scrolled out of its scroll view, so what it animates by itself can hold
+    /// still: the chat is one long stack, so every weather card and live dot in it kept drawing frames (2026-12-14).
+    func trackSeen(_ seen: Binding<Bool>) -> some View {
+        modifier(SeenTracker(seen: seen))
+    }
+}
+
+private struct SeenTracker: ViewModifier {
+    @Binding var seen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, macOS 15, *) {
+            content.onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
+        } else {
+            content
+        }
     }
 }

@@ -49,6 +49,9 @@ struct MacRootView: View {
     @EnvironmentObject private var digest: DigestViewModel
     @EnvironmentObject private var chat: ChatViewModel
     @ObservedObject private var nav = MacNavigation.shared
+    /// Another app in front: what moves by itself in the window holds still meanwhile (`offscreen`).
+    @Environment(\.controlActiveState) private var activeState
+    private var behind: Bool { activeState == .inactive }
     /// Things waiting for your OK, on Today's badge.
     @State private var waiting = 0
     /// The window's size: a Mac sheet comes up at its smallest, so sheets take theirs from the window (`MacSheetSize`).
@@ -166,6 +169,7 @@ struct MacRootView: View {
             },
             settings: { nav.go(.settings) }))
             .background(Theme.background)
+            .environment(\.offscreen, behind)
     }
 
     /// A narrow window: the sidebar over the page, a click beside it closes it.
@@ -197,7 +201,7 @@ struct MacRootView: View {
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
                         .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
                         .environment(\.tabActive, nav.tab == t)
-                        .environment(\.offscreen, nav.tab != t)
+                        .environment(\.offscreen, nav.tab != t || behind)
                         .opacity(nav.tab == t ? 1 : 0)
                         .allowsHitTesting(nav.tab == t)
                         .accessibilityHidden(nav.tab != t)

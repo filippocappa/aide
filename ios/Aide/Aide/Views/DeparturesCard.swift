@@ -183,18 +183,23 @@ private struct LineRow: View {
     }
 }
 
-/// A small green dot that breathes: these minutes are live from GTT.
+/// A small green dot that breathes: these minutes are live from GTT. Still when out of sight (an old card further up
+/// the chat, a hidden tab): a forever animation there kept the whole app redrawing (2026-12-14).
 private struct LiveDot: View {
-    @State private var on = false
+    @Environment(\.offscreen) private var offscreen
+    @State private var seen = true
 
     var body: some View {
-        Circle()
-            .fill(LineRow.live)
-            .frame(width: 7, height: 7)
-            .background(Circle().fill(LineRow.live.opacity(0.35)).scaleEffect(on ? 2.4 : 1).opacity(on ? 0 : 1))
-            .onAppear {
-                withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { on = true }
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: offscreen || !seen)) { context in
+            let p = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+            let e = 1 - (1 - p) * (1 - p) // ease out
+            Circle()
+                .fill(LineRow.live)
+                .frame(width: 7, height: 7)
+                .background(Circle().fill(LineRow.live.opacity(0.35)).scaleEffect(1 + 1.4 * e).opacity(1 - e))
+        }
+        .frame(width: 7, height: 7)
+        .trackSeen($seen)
             .accessibilityHidden(true)
     }
 }

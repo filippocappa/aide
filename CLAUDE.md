@@ -497,6 +497,9 @@ Worth remembering:
   phone's: `xcrun devicectl device copy from --device <udid> --domain-type appDataContainer --domain-identifier
   com.filippocappa.aide --source Documents/perf --destination <dir>`; the Mac's in Application Support/Aide/perf.
   Profiles: `xcrun xctrace record --template 'Time Profiler' …` (the phone unlocked), `xctrace triage --style hangs`.
+  Anything that moves by itself (a `TimelineView(.animation)`, a forever animation) costs a pass over the whole
+  window's graph each frame: hold it still while `offscreen` (a hidden tab, the closed sidebar, the Mac behind another
+  app) and, in a scroll view, while scrolled away (`.trackSeen($seen)`).
 - Checking on the iPhone (Wi-Fi, paired): Xcode's device-interaction tools take only simulators, so build with
   `-configuration Release -destination 'generic/platform=iOS' -derivedDataPath build-device`, then `xcrun devicectl device install app`,
   `device process launch --terminate-existing … com.filippocappa.aide -- <launch args>` and `device capture screenshot`.

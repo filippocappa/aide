@@ -260,6 +260,9 @@ private struct SkyLabel: LabelStyle {
 /// and wants the weather alive, 2026-12-10).
 struct SkyBackdrop: View {
     let symbol: String
+    /// Out of sight (a hidden tab, scrolled away in the chat) the sky holds still: each one drew 30 frames a second.
+    @Environment(\.offscreen) private var offscreen
+    @State private var seen = true
 
     private var night: Bool { symbol.contains("moon") }
     private var clouds: Int {
@@ -274,7 +277,7 @@ struct SkyBackdrop: View {
     var body: some View {
         ZStack {
             SkyCard.sky(symbol)
-            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: offscreen || !seen)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in
                     if night { stars(&ctx, size, t) }
@@ -286,6 +289,7 @@ struct SkyBackdrop: View {
                 }
             }
         }
+        .trackSeen($seen)
     }
 
     /// How many stars, drops or flakes for the room: one per `per` square points, at least `least`.

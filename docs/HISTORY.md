@@ -599,3 +599,11 @@ text once); launch ran two refreshes at once and asked for the agents five times
 GET in flight shared). The Mac's launch went from six freezes (the longest 2.2 s) to one of 0.97 s, SwiftUI drawing
 the window the first time. The phone held its own animations to 60 Hz (no `CADisableMinimumFrameDurationOnPhone`) and
 ran Debug builds; it gets Release builds now.
+The second log (Release): launch one freeze of 0.55 s, the home chat at 1.1 s (was 5.4), tab switches no longer
+redrawing the rows; but the main thread still a third busy with nothing happening. Every frame of anything that moves
+by itself makes SwiftUI go over the whole window's graph, and the app's is big (each tab kept, the chat one long
+stack): each weather card's sky in the chat drew 30 frames a second, scrolled away or in a hidden tab (and the
+departures' live dot, forever), now still out of sight (`offscreen`, `trackSeen`: `onScrollVisibilityChange`); on the
+Mac the one Pebble at 60 fps cost half the main thread (8% with it still), so it moves at 30 there and everything
+holds still while another app is in front (from 54–72% to 3%). A Pebble in a hosting view of its own didn't help:
+macOS ties a nested one back to the app's graph, so each frame still went over all of it.
