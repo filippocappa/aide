@@ -39,6 +39,10 @@ struct ChatView: View {
     @State private var showPractice = false
     @State private var studying: StudyTarget?
     @State private var justReplied = false
+    /// How many of the latest messages the chat builds: all of a long chat at once froze the phone half a second at
+    /// launch and made every redraw of the chat longer (2026-12-14). Earlier messages adds a page more.
+    @State private var shownCount = Self.page
+    private static let page = 30
     /// Photos to go with the next message, shrunk and ready.
     @State private var photos: [PickedPhoto] = []
     /// PDFs to go with it (#78), dropped or chosen in Files.
@@ -420,7 +424,26 @@ struct ChatView: View {
                     if isEmpty { if greets { greeting } else { emptyState } }
                     let stamped = Self.stamped(chat.messages)
                     let reactions = ChatViewModel.reactions(chat.messages)
-                    ForEach(chat.messages.filter { !reactions.folded.contains($0.id) }) { message in
+                    let all = chat.messages.filter { !reactions.folded.contains($0.id) }
+                    let shown = Array(all.suffix(shownCount))
+                    if all.count > shown.count {
+                        Button {
+                            let keep = shown.first?.id
+                            shownCount += Self.page
+                            // Where you were stays where it was, the earlier page above it.
+                            DispatchQueue.main.async { if let keep { proxy.scrollTo(keep, anchor: .top) } }
+                        } label: {
+                            Text("Earlier messages")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(Theme.chip, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 4)
+                    }
+                    ForEach(shown) { message in
                         VStack(alignment: .leading, spacing: 8) {
                             if stamped.contains(message.id), let at = message.at {
                                 TimeStamp(date: at)
@@ -499,6 +522,7 @@ struct ChatView: View {
             .defaultScrollAnchor(isEmpty ? (greets ? .top : .center) : .bottom)
             .onTapGesture { composerFocused = false }
             .onChange(of: chat.messages) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: chat.conversationID) { _, _ in shownCount = Self.page }
             .onChange(of: chat.pending) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.queued.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.liveTeam) { _, _ in scrollToBottom(proxy) }

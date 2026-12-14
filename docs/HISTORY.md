@@ -606,4 +606,6 @@ stack): each weather card's sky in the chat drew 30 frames a second, scrolled aw
 departures' live dot, forever), now still out of sight (`offscreen`, `trackSeen`: `onScrollVisibilityChange`); on the
 Mac the one Pebble at 60 fps cost half the main thread (8% with it still), so it moves at 30 there and everything
 holds still while another app is in front (from 54–72% to 3%). A Pebble in a hosting view of its own didn't help:
-macOS ties a nested one back to the app's graph, so each frame still went over all of it.
+macOS ties a nested one back to the app's graph, so each frame still went over all of it. The third log: the launch
+freeze was the home chat drawing all 76 messages at once (0.5 s), so the chat builds the latest 30 and "Earlier
+messages" adds 30 more, keeping the place.
