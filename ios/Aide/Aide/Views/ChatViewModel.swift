@@ -735,6 +735,7 @@ final class ChatViewModel: ObservableObject {
             }
             loadError = nil
             cameOnline()
+            await loadPending(id)
         } catch APIError.transport(let reason) {
             // Offline: the chat as it was last seen here (#79), or why there's nothing.
             if messages.isEmpty, let (kept, saved) = api.cached(APIClient.historyKey(id), as: HistoryResponse.self) {
@@ -1038,8 +1039,25 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    func confirm() async { await resolve { try await self.api.confirm() } }
-    func cancel() async { await resolve { try await self.api.cancel() } }
+    // By id: what the card shows, not every chat's queue.
+    func confirm() async {
+        let ids = pending.map(\.id)
+        await resolve { try await self.api.confirm(ids: ids) }
+    }
+    func cancel() async {
+        let ids = pending.map(\.id)
+        await resolve { try await self.api.cancel(ids: ids) }
+    }
+
+    /// This chat's actions still waiting, from the queue: `/v1/history` doesn't carry them, so a chat opened again
+    /// (the app restarted, 2026-12-14) lost its Confirm card while its 38 changes waited in Activity. Not an
+    /// errand's order or a timed drop: those are confirmed on their own cards.
+    private func loadPending(_ id: String) async {
+        guard let queue = try? await api.approvals(), id == conversationID, !isActing else { return }
+        let mine = queue.actions.filter { $0.conversationId == id && $0.detail == nil }
+            .map { PendingAction(id: $0.id, summary: $0.summary) }
+        if mine != pending { pending = mine }
+    }
 
     private func resolve(_ call: () async throws -> ActionResult) async {
         guard !isActing else { return }
