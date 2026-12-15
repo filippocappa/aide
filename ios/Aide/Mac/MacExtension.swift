@@ -121,14 +121,19 @@ enum MacExtension {
         // Chromium's host beats every 10 s while the extension runs; Safari's side wakes at least every minute. A
         // Mac asleep stopped them all: counted from when it woke, or every beat looked minutes old on waking.
         let age = now.timeIntervalSince1970 - max(beat.at, woke.timeIntervalSince1970)
-        if id == safari, age > 150 {
-            // Safari puts its extensions to sleep while it's in the background (2026-12-15: quiet from 18:14:56, then
-            // closed at 18:18 under Macro). Missing only once Safari has been in front 150 s and still no beat.
-            guard app.isActive else { return .asleep }
-            return now.timeIntervalSince(max(safariForward, woke)) > 150 ? .missing : .asleep
+        if id == safari {
+            // Safari's beats come about once a minute, so 150 s of quiet is allowed (45 s, Chromium's, warned on
+            // every ordinary gap: 2026-12-15 19:01). Past it: Safari puts its extensions to sleep while it's in the
+            // background (2026-12-15: quiet from 18:14:56, then closed at 18:18 under Macro). Missing only once
+            // Safari has been in front 150 s and still no beat.
+            if age > 150 {
+                guard app.isActive else { return .asleep }
+                return now.timeIntervalSince(max(safariForward, woke)) > 150 ? .missing : .asleep
+            }
+        } else {
+            if age > 45 { return .missing }
+            if let pid = beat.pid, pid != app.processIdentifier { return .missing }
         }
-        if age > 45 { return .missing }
-        if id != safari, let pid = beat.pid, pid != app.processIdentifier { return .missing }
         return beat.incognito == false ? .noPrivate : .fine
     }
 
