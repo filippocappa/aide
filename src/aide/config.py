@@ -58,6 +58,7 @@ class Settings:
     enable_banking_app_id: str | None = None  # bank sync (#31): Enable Banking's application ID
     enable_banking_key: Path | None = None  # its private key (PEM), copied to the server by the user
     enable_banking_redirect: str | None = None  # the callback URL registered with Enable Banking
+    video_shorts: bool = True  # a shared video's narrated short (shorts.py; AIDE_VIDEO_SHORTS=off turns it off)
     gtt: bool = True  # Turin's GTT: stops, live arrivals and tram alerts (AIDE_GTT=0 turns it off)
     # Live calls (#34): AIDE_LIVE=local (Parakeet, Kokoro on the GPU; the default where they're installed),
     # gpt-live (OpenAI's GPT-Live, needs the key) or off.
@@ -162,6 +163,7 @@ def load_settings() -> Settings:
         enable_banking_app_id=os.environ.get("ENABLE_BANKING_APP_ID", "").strip() or None,
         enable_banking_key=Path(k).expanduser() if (k := os.environ.get("ENABLE_BANKING_KEY", "").strip()) else None,
         enable_banking_redirect=os.environ.get("ENABLE_BANKING_REDIRECT", "").strip() or None,
+        video_shorts=os.environ.get("AIDE_VIDEO_SHORTS", "").strip().lower() not in ("0", "false", "off", "no"),
         gtt=os.environ.get("AIDE_GTT", "1").strip() not in ("0", "false", "no", "off"),
         live=os.environ.get("AIDE_LIVE", "").strip().lower() or None,
         live_voice_en=os.environ.get("AIDE_LIVE_VOICE_EN", "").strip() or "af_heart",

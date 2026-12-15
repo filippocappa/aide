@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -66,10 +67,10 @@ def env(tmp_path):
     db = Database(":memory:")
     photos = PhotoStore(tmp_path / "photos")
 
-    def make(*answers, info=INFO, http=None, transcribe=None):
+    def make(*answers, info=INFO, http=None, transcribe=None, shorts=None):
         store = VideoStore(db.conn, ROME)
         engine = FakeEngine(*answers)
-        worker = VideoWorker(store, engine, photos, transcribe=transcribe, http=http or captions_http())
+        worker = VideoWorker(store, engine, photos, transcribe=transcribe, http=http or captions_http(), shorts=shorts)
         worker.info = lambda url: info
         grabbed = []
 
@@ -275,3 +276,134 @@ async def test_a_ready_video_is_a_page_in_the_vault(env, tmp_path):
     assert await vault.sync() == {"written": 0, "removed": 0}
     worker.store.delete(v["public_id"])  # deleted: its page and frame go
     assert await vault.sync() == {"written": 0, "removed": 2}
+
+
+# -- the narrated short (shorts.py) ----------------------------------------------------------------
+
+SCRIPTED = {**BRIEF, "hook": "Here's how a network learns.", "outro": "Learning is just walking downhill.",
+            "moments": [{**BRIEF["moments"][0], "say": "Then it walks downhill on the cost, step by step."},
+                        {**BRIEF["moments"][1], "say": "First, a quick recap of the structure."},
+                        {**BRIEF["moments"][2], "say": "And that's the end of it."}]}
+
+
+class FakeSpeech:
+    enabled = True
+
+    def __init__(self, folder, fail=None):
+        self.folder, self.fail, self.said = folder, fail, []
+
+    async def audio(self, text, lang, source="", purpose="lesson speech"):
+        if self.fail:
+            raise self.fail
+        self.said.append((text, lang, purpose))
+        self.folder.mkdir(parents=True, exist_ok=True)
+        path = self.folder / f"{len(self.said)}.mp3"
+        path.write_bytes(b"mp3")
+        return path
+
+
+def short_maker(tmp_path, fail=None, nvenc=True):
+    from aide.shorts import ShortMaker
+    from aide.speech import SpeechError
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=JPEG) if r.url.host == "i.ytimg.com" else httpx.Response(404)))
+    maker = ShortMaker(FakeSpeech(tmp_path / "speech", fail), tmp_path / "shorts", http)
+    maker.calls = []
+
+    async def run(*args):
+        maker.calls.append(args)
+        if not nvenc and "h264_nvenc" in args:
+            raise SpeechError("ffmpeg: no NVENC")
+        if "+faststart" in args:
+            Path(args[-1]).write_bytes(b"mp4")
+        return b""
+
+    async def length(path):
+        return 4.0
+    maker.run, maker.length = run, length
+    return maker
+
+
+async def test_a_short_is_told_over_the_moments_after_the_brief(env, tmp_path):
+    make, db, photos = env
+    maker = short_maker(tmp_path)
+    worker, agent, engine = make(json.dumps(SCRIPTED), '{"keep": []}', shorts=maker)
+    worker.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION)
+    v = await worker.process(worker.store.get(worker.queue.get_nowait()))
+    assert "short video's script" in engine.asked[0]["system"]
+    # The script, read in the English voice: the hook, the moments in time order, the takeaway.
+    assert [t for t, _, _ in maker.speech.said] == [
+        "Here's how a network learns.", "First, a quick recap of the structure.",
+        "Then it walks downhill on the cost, step by step.", "And that's the end of it.",
+        "Learning is just walking downhill."]
+    assert {(lang, purpose) for _, lang, purpose in maker.speech.said} == {("en", "video short")}
+    # Each line is 4 s: the hook 0.5 s more, a moment 2.5 s more (its original at full), the end 1.2 s more.
+    short = v["short"]
+    assert short["status"] == "ready" and short["seconds"] == 29.2
+    assert short["parts"] == [{"start_s": 0.0, "t": None}, {"start_s": 4.5, "t": 2}, {"start_s": 11.0, "t": 305},
+                              {"start_s": 17.5, "t": 1260}, {"start_s": 24.0, "t": None}]
+    parts, join = sorted(maker.calls[:-1], key=lambda c: c[-1]), maker.calls[-1]
+    assert len(parts) == 5 and all("h264_nvenc" in p and "mpegts" in p for p in parts)
+    # A moment is cut from the stream at its time (the last one pulled back to end with the video), its sound
+    # from the audio stream, low under the voice and back up once the line is said.
+    first = parts[1]
+    assert first[first.index("-ss") + 1] == "2.00" and "https://stream/video" in first and "https://stream/audio" in first
+    assert parts[3][parts[3].index("-ss") + 1] == "1253.50"
+    graph = first[first.index("-filter_complex") + 1]
+    assert "volume='0.18+(1-0.18)*min(1\\,max(0\\,(t-4.000)/0.4))'" in graph and "ass='" in graph
+    assert "-loop" in parts[0] and "https://stream/video" not in parts[0]  # the hook over the thumbnail
+    intro = next(Path(a[5:-1]) for a in parts[0][parts[0].index("-filter_complex") + 1].split(",") if a.startswith("ass='"))
+    assert not intro.exists()  # the working folder is gone once it's made
+    assert "+faststart" in join and maker.path(v["public_id"]).read_bytes() == b"mp4"
+    # The posted brief comes first; the card carries the short once it's made.
+    assert agent.visible_history(CONVERSATION)[-1]["attachments"][0]["videos"][0]["status"] == "ready"
+    card = worker.store.card(worker.store.get(v["public_id"]))
+    assert card["short"] == {"status": "ready", "seconds": 29.2, "error": None}
+    full = worker.store.full(worker.store.get(v["public_id"]))
+    assert full["short"]["parts"][1] == {"start_s": 4.5, "t": 2} and "say" not in full["moments"][0]
+
+    client = TestClient(create_app(agent, ReminderStore(db.conn), None, ROME, "t", videos=worker))
+    got = client.get(f"/v1/videos/{v['public_id']}/short", headers=AUTH)
+    assert got.status_code == 200 and got.headers["content-type"] == "video/mp4" and got.content == b"mp4"
+    client.delete(f"/v1/videos/{v['public_id']}", headers=AUTH)
+    assert not maker.path(v["public_id"]).exists()
+
+
+async def test_a_short_falls_back_to_the_cpu_and_fails_in_words(env, tmp_path):
+    from aide.speech import SpeechError
+
+    make, db, photos = env
+    maker = short_maker(tmp_path, nvenc=False)
+    worker, agent, _ = make(json.dumps(SCRIPTED), '{"keep": []}', shorts=maker)
+    worker.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION)
+    v = await worker.process(worker.store.get(worker.queue.get_nowait()))
+    assert v["short"]["status"] == "ready" and maker.encoder == "libx264"
+    assert sum("h264_nvenc" in c for c in maker.calls) == 1  # tried once, on the first part
+
+    broke = short_maker(tmp_path / "b", fail=SpeechError("quota", 402))
+    worker, agent, _ = make(json.dumps(SCRIPTED), '{"keep": []}', shorts=broke)
+    worker.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION)
+    v = await worker.process(worker.store.get(worker.queue.get_nowait()))
+    assert v["status"] == "ready" and v["short"] == {"status": "failed",
+                                                     "error": "ElevenLabs is out of credits for this month."}
+    client = TestClient(create_app(agent, ReminderStore(db.conn), None, ROME, "t", videos=worker))
+    assert client.get(f"/v1/videos/{v['public_id']}/short", headers=AUTH).status_code == 404
+
+    # A brief with no script (read before shorts) gets none.
+    plain = short_maker(tmp_path / "c")
+    worker, agent, _ = make(json.dumps(BRIEF), '{"keep": []}', shorts=plain)
+    worker.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION)
+    v = await worker.process(worker.store.get(worker.queue.get_nowait()))
+    assert v["short"] is None and plain.calls == []
+
+
+def test_captions_follow_the_voice():
+    from aide.shorts import lines, subtitles
+
+    said = lines("Gradient descent walks downhill on the cost function, one small step at a time. Then it stops.", 6.0)
+    assert [t for _, _, t in said] == ["Gradient descent walks downhill on the", "cost function, one small step at a time.",
+                                       "Then it stops."]
+    assert said[0][0] == 0 and said[-1][1] == pytest.approx(6.0)
+    ass = subtitles("A {weird} line", 2.0, "Recap", 4.5)
+    assert "Title,,0,0,0,,Recap" in ass and "(weird)" in ass and "0:00:04.50" in ass

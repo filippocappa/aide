@@ -78,7 +78,7 @@ class Speech:
         key = hashlib.sha1(f"{self.model}|{voice}|{lang}|{text}".encode()).hexdigest()
         return self.folder / f"{key}.mp3"
 
-    async def audio(self, text: str, lang: str, source: str = "") -> Path:
+    async def audio(self, text: str, lang: str, source: str = "", purpose: str = "lesson speech") -> Path:
         """The MP3 of `text` read in `lang` ("en" or "it"): from the folder when it was made before, else made now
         (a second or two for a step). Two asks for the same text share one call. SpeechError when it can't be.
         Read as it's said (aloud.py: numbers, articles, abbreviations; in a translation, `source` the English it came
@@ -93,12 +93,12 @@ class Speech:
             return out
         key = out.name
         if key not in self._making:
-            task = asyncio.ensure_future(self._make(text, lang, out))
+            task = asyncio.ensure_future(self._make(text, lang, out, purpose))
             task.add_done_callback(lambda _: self._making.pop(key, None))
             self._making[key] = task
         return await asyncio.shield(self._making[key])
 
-    async def _make(self, text: str, lang: str, out: Path) -> Path:
+    async def _make(self, text: str, lang: str, out: Path, purpose: str = "lesson speech") -> Path:
         voice = self.voices.get(lang, self.voices["en"])
         body: dict = {"text": text, "model_id": self.model,
                       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.0}}
@@ -112,7 +112,7 @@ class Speech:
             raise SpeechError(f"ElevenLabs couldn't be reached: {e}") from e
         ms = round((time.monotonic() - started) * 1000)
         if r.is_error:
-            usage.record("elevenlabs", self.model, ms=ms, ok=False, purpose="lesson speech")
+            usage.record("elevenlabs", self.model, ms=ms, ok=False, purpose=purpose)
             detail = _detail(r)
             log.warning("ElevenLabs %s: %s", r.status_code, detail)
             used_up = r.status_code == 402 or "quota" in detail.lower()
@@ -120,7 +120,7 @@ class Speech:
         chars = int(r.headers.get("x-character-count") or len(text))
         credits = chars * CREDITS.get(self.model, CREDITS_ELSE)
         usage.record("elevenlabs", self.model, input=chars, cost=credits * USD_PER_CREDIT, ms=ms,
-                     purpose="lesson speech")
+                     purpose=purpose)
         self.folder.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part")
         tmp.write_bytes(r.content)
@@ -176,18 +176,18 @@ class Speech:
         out = self.folder / f"silence-{seconds:g}.mp3"
         if not out.exists():
             self.folder.mkdir(parents=True, exist_ok=True)
-            await _ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{seconds:g}",
+            await ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{seconds:g}",
                           "-c:a", "libmp3lame", "-b:a", "128k", str(out))
         return out
 
     async def _join(self, files: list[Path], out: Path) -> list[float]:
         """`files` one after the other into `out` (MP3, mono, 64k: speech); each file's length in seconds."""
-        lengths = await asyncio.gather(*(_length(f) for f in files))
+        lengths = await asyncio.gather(*(length(f) for f in files))
         listing = out.with_suffix(".txt")
         listing.write_text("".join(f"file '{f.resolve()}'\n" for f in files))
         tmp = out.with_suffix(".part.mp3")
         try:
-            await _ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), "-ac", "1", "-c:a", "libmp3lame",
+            await ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), "-ac", "1", "-c:a", "libmp3lame",
                           "-b:a", "64k", str(tmp))
         finally:
             listing.unlink(missing_ok=True)
@@ -294,7 +294,7 @@ def lesson_script(content: dict, title: str, lang_of: Callable[[str], str]) -> l
     return out
 
 
-async def _ffmpeg(*args: str) -> bytes:
+async def ffmpeg(*args: str) -> bytes:
     try:
         p = await asyncio.create_subprocess_exec("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -306,7 +306,7 @@ async def _ffmpeg(*args: str) -> bytes:
     return out
 
 
-async def _length(path: Path) -> float:
+async def length(path: Path) -> float:
     try:
         p = await asyncio.create_subprocess_exec(
             "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path),

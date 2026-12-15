@@ -186,6 +186,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   no to queued actions is decided in code (`consent.py`), the call kept in `calls`. Off with `AIDE_LIVE=off`, or with neither a GPU nor the key; the app's Settings → Voice → Live calls (`PUT /v1/voice`, 2026-11-21) turns them off for every device: the models let go, `aide-voice` stopped, nothing loaded at the next start. The message box's microphone is dictation (`Support/Dictation.swift`, `/v1/transcribe`).
   `voicequiz.py`: a spoken multiple-choice answer in a course chat's quiz marked with no model call.
 - `videos.py`: YouTube videos (yt-dlp, captions or Whisper, the brief, frames), posted back in the chat it came from.
+  `shorts.py`: then its short (2026-12-16), the brief's script read by ElevenLabs over clips of the key moments, a
+  vertical MP4 (ffmpeg, NVENC) that the app plays instead of the slides (`VideoShortPlayer`; slides when there's none).
 - `finance.py`: payments, categories, the month, subscriptions, budget, accounts. `banks.py`: bank accounts through
   Enable Banking (PSD2, read-only): linking, the reads (4 a day and when Money opens), matching taps to the bank's records.
 - `deploy/aide-status.py` (`aide-status.service`, system python, outside Aide): every 10 s what's going on on cappa

@@ -66,6 +66,7 @@ from .studyplans import StudyPlans, studyplan_tools
 from .dayplan import DayPlanner, dayplan_tools
 from .study import StudyStore, StudyWorker, whisper_transcribe
 from .vault import Vault
+from .shorts import ShortMaker
 from .videos import VideoStore, VideoWorker
 from .voicequiz import VoiceQuiz
 from .weight import WeightStore
@@ -338,7 +339,10 @@ def main() -> None:
     else:
         log.warning("Playwright's Chromium not installed (uv run playwright install chromium): no browser errands")
     video_store = VideoStore(db.conn, settings.timezone)
-    videos = VideoWorker(video_store, engine, photos, push, whisper_transcribe if whisper_available() else None)
+    speech = Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech", settings.elevenlabs_model,
+                    {"en": settings.elevenlabs_voice_en, "it": settings.elevenlabs_voice_it})
+    videos = VideoWorker(video_store, engine, photos, push, whisper_transcribe if whisper_available() else None,
+                         shorts=ShortMaker(speech, settings.db_path.parent / "shorts") if settings.video_shorts else None)
     tools += video_tools(videos, lambda: CONVERSATION if agent._conversation in (None, TEAM) else agent._conversation)
     location = Location(db.conn, push)
     maps = None
@@ -585,9 +589,7 @@ def main() -> None:
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
                              focus=focus, focus_watch=focus_watch, calls=calls, maps=maps,
                              passwords=passwords, esse3=esse3, nudges=nudges, finds=finds,
-                             speech=Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech",
-                                           settings.elevenlabs_model,
-                                           {"en": settings.elevenlabs_voice_en, "it": settings.elevenlabs_voice_it}))
+                             speech=speech)
             # Localhost only: `tailscale serve` publishes it to the tailnet over HTTPS.
             config = uvicorn.Config(app, host="127.0.0.1", port=settings.api_port, log_level="warning")
             jobs.append(uvicorn.Server(config).serve())
