@@ -153,7 +153,7 @@ final class MacShield {
             guard let id = app.bundleIdentifier, MacExtension.isBrowser(id),
                   !closingBrowsers.contains(app.processIdentifier) else { continue }
             let state = MacExtension.state(of: app, beats: beats)
-            guard state != .fine, state != .starting else { continue }
+            guard state != .fine, state != .starting, state != .asleep else { continue }
             let name = app.localizedName ?? "This browser"
             let pid = app.processIdentifier
             let icon = DockIcon.top(of: app)
@@ -672,6 +672,8 @@ private struct LockNudgeView: View {
         guard let hold, !model.happy else { return nil }
         if hold.isSealed { return "Sealed: nothing ends it early" }
         if let shut, !isStrict { return "\(shut) can it end early" }
+        // A browser closing for the extension: its reason, not the lock's free time.
+        if model.title != nil, let note = model.note { return note }
         if freeUsed, !model.expanded { return "\(hold.title) · its \(hold.lock?.allowance ?? 0) min of free time used" }
         if let breaks, !model.expanded, model.title == nil {
             return breaks.left == 0 ? "\(hold.title) · its \(breaks.total) breaks used"

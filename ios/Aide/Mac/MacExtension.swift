@@ -100,6 +100,9 @@ enum MacExtension {
     enum State: Equatable {
         case fine
         case starting
+        /// Safari's extension gone quiet while Safari sits in the background: macOS lets it sleep then. Not trusted
+        /// (Aide Guard reads Safari's tabs itself meanwhile), but no reason to close Safari.
+        case asleep
         case missing
         case noPrivate
         case cantHave
@@ -118,7 +121,13 @@ enum MacExtension {
         // Chromium's host beats every 10 s while the extension runs; Safari's side wakes at least every minute. A
         // Mac asleep stopped them all: counted from when it woke, or every beat looked minutes old on waking.
         let age = now.timeIntervalSince1970 - max(beat.at, woke.timeIntervalSince1970)
-        if age > (id == safari ? 150 : 45) { return .missing }
+        if id == safari, age > 150 {
+            // Safari puts its extensions to sleep while it's in the background (2026-12-15: quiet from 18:14:56, then
+            // closed at 18:18 under Macro). Missing only once Safari has been in front 150 s and still no beat.
+            guard app.isActive else { return .asleep }
+            return now.timeIntervalSince(max(safariForward, woke)) > 150 ? .missing : .asleep
+        }
+        if age > 45 { return .missing }
         if id != safari, let pid = beat.pid, pid != app.processIdentifier { return .missing }
         return beat.incognito == false ? .noPrivate : .fine
     }
@@ -127,8 +136,15 @@ enum MacExtension {
     nonisolated(unsafe) static var woke = Date()
     private static let wakeWatch = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in woke = Date() }
-    /// Starts watching for wakes (once; the check itself starts it too).
-    static func watchWakes() { _ = wakeWatch }
+    /// When Safari last came forward: its extension wakes with it, so a quiet one is counted from then.
+    nonisolated(unsafe) static var safariForward = Date.distantPast
+    private static let safariWatch = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if app?.bundleIdentifier == safari { safariForward = Date() }
+    }
+    /// Starts watching for wakes and Safari coming forward (once; the check itself starts it too).
+    static func watchWakes() { _ = wakeWatch; _ = safariWatch }
 
     /// The first hour after this Mac first had the extension: time to turn it on before browsers without it close.
     static var settingUp: Bool {
@@ -142,7 +158,7 @@ enum MacExtension {
         case .missing: "Turn on Aide's extension in \(browser) to use it now"
         case .noPrivate: "Allow Aide's extension in \(browser)'s private windows"
         case .cantHave: "\(browser) can't have Aide's extension: use Safari or Chrome"
-        case .fine, .starting: nil
+        case .fine, .starting, .asleep: nil
         }
     }
 

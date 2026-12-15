@@ -60,6 +60,7 @@ struct MacExtensionSection: View {
         switch MacExtension.state(of: app, beats: beats) {
         case .fine: return ("On", .green)
         case .starting: return ("Starting", .secondary.opacity(0.4))
+        case .asleep: return ("Asleep in the background", .secondary.opacity(0.4))
         case .noPrivate: return ("Not in private windows", .orange)
         case .missing, .cantHave: return ("Off", .red)
         }
