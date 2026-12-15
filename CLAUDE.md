@@ -462,7 +462,9 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   some counted from Health); the phone's Health tab is Body · Food · Screen.
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
 - **Screen Time:** locks (strict ones don't end early in the app: the emergency pass is hidden on purpose, 2026-11-30, and
-  where isn't written here; the user asks Claude), daily limits, the usage report (Health → Screen: Usage | Rules); the Mac holds the
+  where isn't written here; the user asks Claude), a lock in two parts, one per device, sharing name, hours and list
+  with each its own strict and free time (2026-12-15, `split` in `locks.py`: Macro strict with 30 min on the Mac,
+  plain on the iPhone), daily limits, the usage report (Health → Screen: Usage | Rules); the Mac holds the
   same locks and limits itself, apps and websites (#30). Nudges while still at a device (#84): firmer ones toward
   bedtime, and off the Work list during a study or `#focus` event; Pebble on the Mac, notifications on the phone.
   Not tried for real on the phone yet.

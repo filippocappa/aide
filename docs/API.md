@@ -2959,7 +2959,9 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
 | `POST /v1/locks/{id}/unlock` | `{"reason": "a call with my sister"}`; a strict lock also `"pass": true`; a friend's-password one `"password"` | `{"lock": lock}` (a schedule), `{"lock": null}` (a one-off, now gone); `400` if it isn't on, if it's strict without a pass, no passes are left, or its password or hours say no |
 | `POST /v1/locks/{id}/break` | `{"minutes": 5}` out of its allowance, while it's on; with `break_minutes` exactly that and `"reason"` too; `{"minutes": 0}` ends the break going (the whole minutes it didn't use come back, but not for a `break_minutes` break) | the lock; `400` with no allowance or not enough left, the wrong length or no reason, or while it isn't on |
 | `POST /v1/locks/{id}/spent` | `{"minutes": 1}`: free time a device let the lock's apps use, out of its allowance (since 2026-11-30; at most what's left) | the lock (nothing opens or closes on the server); `400` with no allowance, with `break_minutes`, or while it isn't on |
-| `DELETE /v1/locks/{id}` | optional `{"password": "…"}` | `{"ok": true}`; `400` for a strict lock that's on, or one its password or hours guard |
+| `DELETE /v1/locks/{id}` | optional `{"password": "…"}` | `{"ok": true}` (both parts of a lock in two); `400` for a strict lock (or part) that's on, or one its password or hours guard |
+| `POST /v1/locks/{id}/split` | `{"device": "phone"}` (or `"mac"`): this lock becomes that device's part, a copy of it the other's (since 2026-12-15; a weekly lock, any time) | `{"lock": lock, "twin": lock}`; `400` when it's already in two, a one-off or a focus round |
+| `DELETE /v1/locks/{id}/split` | optional `{"password": "…"}` | the lock, on every device again: this part stays, the other goes as `DELETE` would take it (`400` while it's strict and on) |
 | `PUT /v1/locks/device` | `{"authorized": true, "allowed_apps": 3}` | what the server now knows |
 
 ```json
@@ -2970,9 +2972,16 @@ chat (`lock_now`, `add_lock_schedule`); ending one early there is queued and nee
   "locked": true, "until": "2026-10-28T07:00:00+01:00", "open_until": null, "next": "2026-10-28T23:00:00+01:00",
   "summary": "Sun, Mon, Tue, Wed, Thu 23:00–07:00", "focus": null, "list": null, "color": null,
   "unlock": null, "warn": null, "allowance": null, "allowance_left": null, "break_minutes": null,
-  "breaks_left": null, "break_until": null
+  "breaks_left": null, "break_until": null, "device": null, "twin": null
 }
 ```
+- `device` and `twin` (since 2026-12-15): a lock in two parts, one per device (`POST …/split`). `device` is `"mac"`
+  or `"phone"`, the only device this part holds on (null: every device), `twin` the other part's id. The parts share
+  the title, the hours (`start`, `end`, `days`, `windows`), `enabled`, `list`, `warn` and `color`: a `PATCH` of those
+  on either changes both, checked by each part's own rules (refused for both when either is on). Each part has its
+  own `strict`, `allowance`, `break_minutes`, `unlock`, its own ending early (`open_until`) and breaks, so ending the
+  phone's early leaves the Mac's on. The phone ignores `"mac"` parts and the Mac `"phone"` ones; an app that knows
+  parts shows the two as one lock. Older apps see two locks, each holding on both devices.
 - `focus` (since 2026-11-03): a focus session's round, its id (see Study, Focus sessions); null for any other lock.
 - `list` (since 2026-11-23): the app list it locks (see App lists below), else null: each device's own pick. `POST`
   and `PATCH` take it too (`"list": 0` takes it off); changing it is refused while the lock is on.

@@ -27,7 +27,7 @@ import re
 import secrets
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Callable
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .agents import AGENTS, shown
@@ -122,6 +122,9 @@ PASSWORD_SHORTEST = 4
 WARN_LONGEST = 60  # minutes of heads-up before a lock starts
 ALLOWANCE_LONGEST = 120  # minutes of breaks each time a lock holds
 BREAK_LONGEST = 60  # minutes of one break, for a lock whose allowance comes only as breaks of that length
+DEVICES = ("mac", "phone")  # a lock's parts
+PART_NAMES = {"mac": "Mac", "phone": "iPhone"}
+SHARED = ("title", "start_time", "end_time", "days", "windows", "enabled", "list_id", "warn")  # the same in both parts
 LIST_SEEDS = ("Work", "Sleep")  # made once, empty: the user picks their apps
 LIST_MOST = 300  # Mac entries in a list
 OPENS_MOST = 20  # a ration's opens a day
@@ -269,6 +272,12 @@ class LockStore:
                        "break_minutes INTEGER"):
             if column.split()[0] not in lock_columns:  # unlock_rule: JSON; break_until: UTC, a break from it
                 self.conn.execute(f"ALTER TABLE screen_locks ADD COLUMN {column}")
+        for column in ("device TEXT", "twin INTEGER"):
+            # A lock in two parts, one per device (device "mac" or "phone", twin the other part's id): they share
+            # the name, the hours, the list and the colour (SHARED), each has its own strict, free time and way
+            # out, and each device holds only its own. NULL: one lock on every device.
+            if column.split()[0] not in lock_columns:
+                self.conn.execute(f"ALTER TABLE screen_locks ADD COLUMN {column}")
         if "reason" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_breaks)")}:
             self.conn.execute("ALTER TABLE screen_breaks ADD COLUMN reason TEXT")
         if "only" not in {r[1] for r in self.conn.execute("PRAGMA table_info(screen_lists)")}:
@@ -373,20 +382,27 @@ class LockStore:
         if color is not None and not re.fullmatch(r"#[0-9A-F]{6}", color):
             raise ValueError("a colour is #RRGGBB")
         if color != lock.get("color"):
-            self.conn.execute("UPDATE screen_locks SET color = ? WHERE id = ?", (color, lock_id))
+            self.conn.execute("UPDATE screen_locks SET color = ? WHERE id IN (?, ?)", (color, lock_id, lock.get("twin")))
             self._changed()
         return self.get(lock_id)
 
-    def update(self, lock_id: int, now: datetime | None = None, password: str | None = None, **changes) -> dict:
+    def update(self, lock_id: int, now: datetime | None = None, password: str | None = None, _alone: bool = False,
+               **changes) -> dict:
         """A schedule's title, start, end, days, windows, enabled, strict or list (new windows replace the start, end
         and days, and a new start, end or days the windows); a one-off's title or strict. Turning off,
         moving or loosening a lock that's on now is refused: that's unlocking early (`unlock`), which takes a reason.
         Making it strict is fine any time. `list_id` 0 takes the list off (the usual apps again). `warn` (minutes,
         0 none) is free; `allowance` (minutes, 0 none) is free to shrink. A friend's password or set hours guard
-        everything else (`password`)."""
+        everything else (`password`). A lock in two parts changes the other part too in what they share (SHARED),
+        checked against that part's own rules: both change, or neither."""
         now = now or utcnow()
         lock = self.get(lock_id)
         changes = {k: v for k, v in changes.items() if v is not None}
+        if not _alone and lock.get("twin"):
+            shared = {k: v for k, v in changes.items() if k in SHARED}
+            return self._together(lambda: (
+                self.update(lock["twin"], now, password, _alone=True, **shared) if shared else None,
+                self.update(lock_id, now, password, _alone=True, **changes))[1])
         if "list_id" in changes:
             changes["list_id"] = self._list_id(changes["list_id"] or None)
             if changes["list_id"] == lock["list_id"]:
@@ -443,14 +459,80 @@ class LockStore:
         self._changed()
         return self.get(lock_id)
 
-    def delete(self, lock_id: int, now: datetime | None = None, password: str | None = None) -> None:
+    def delete(self, lock_id: int, now: datetime | None = None, password: str | None = None,
+               _alone: bool = False) -> None:
+        """The lock, both its parts when it has two (each by its own rules: both go, or neither)."""
         lock = self.get(lock_id)
+        if not _alone and lock.get("twin"):
+            self._together(lambda: (self.delete(lock["twin"], now, password, _alone=True),
+                                    self.delete(lock_id, now, password, _alone=True)))
+            return
         self.guard(lock, now or utcnow(), password)
         if lock["strict"] and self.locked_until(lock, now or utcnow(), breaks=False):
             raise ValueError(f"'{lock['title']}' is strict and on now: it can't be deleted until it's over, only "
                              "ended with an emergency pass in the app")
         self.conn.execute("DELETE FROM screen_locks WHERE id = ?", (lock_id,))
         self._changed()
+
+    def _together(self, work: Callable[[], Any]) -> Any:
+        """Changes to both parts of a lock: all of them, or none."""
+        self.conn.execute("SAVEPOINT lock_parts")
+        try:
+            out = work()
+        except BaseException:
+            self.conn.execute("ROLLBACK TO lock_parts")
+            self.conn.execute("RELEASE lock_parts")
+            raise
+        self.conn.execute("RELEASE lock_parts")
+        return out
+
+    def split(self, lock_id: int, device: str = "phone", now: datetime | None = None) -> dict:
+        """A schedule in two parts: this one holds only on `device`, a copy of it only on the other, each then with
+        its own strict, free time and way out (`update` on either). Any time, even while it's on: the copy holds
+        just as this did, so nothing opens. Returns this part."""
+        now = now or utcnow()
+        lock = self.get(lock_id)
+        if device not in DEVICES:
+            raise ValueError(f"a part is on one of {', '.join(DEVICES)}")
+        if lock.get("twin"):
+            raise ValueError(f"'{lock['title']}' is already in two parts")
+        if lock["days"] is None or lock.get("focus"):
+            raise ValueError("only a weekly lock can be in two parts")
+        other = DEVICES[1 - DEVICES.index(device)]
+        columns = [r[1] for r in self.conn.execute("PRAGMA table_info(screen_locks)") if r[1] not in ("id", "twin")]
+
+        def work() -> dict:
+            cur = self.conn.execute(f"INSERT INTO screen_locks ({', '.join(columns)}) SELECT "
+                                    f"{', '.join(columns)} FROM screen_locks WHERE id = ?", (lock_id,))
+            self.conn.execute("UPDATE screen_locks SET device = ?, twin = ?, created_at = ? WHERE id = ?",
+                              (other, lock_id, now.isoformat(), cur.lastrowid))
+            self.conn.execute("UPDATE screen_locks SET device = ?, twin = ? WHERE id = ?",
+                              (device, cur.lastrowid, lock_id))
+            # The time it holds now is the same time for the copy: free time already used stays used.
+            self.conn.execute("INSERT INTO screen_breaks (lock_id, window_start, minutes, at, reason) SELECT ?, "
+                              "window_start, minutes, at, reason FROM screen_breaks WHERE lock_id = ?",
+                              (cur.lastrowid, lock_id))
+            return self.get(lock_id)
+
+        lock = self._together(work)
+        self._changed()
+        return lock
+
+    def join(self, lock_id: int, now: datetime | None = None, password: str | None = None) -> dict:
+        """One lock again: this part holds on every device and the other goes, by the rules for deleting it (a
+        strict part that's on stays until it's over)."""
+        lock = self.get(lock_id)
+        if not lock.get("twin"):
+            return lock
+
+        def work() -> dict:
+            self.delete(lock["twin"], now, password, _alone=True)
+            self.conn.execute("UPDATE screen_locks SET device = NULL, twin = NULL WHERE id = ?", (lock_id,))
+            return self.get(lock_id)
+
+        lock = self._together(work)
+        self._changed()
+        return lock
 
     def unlock(self, lock_id: int, reason: str, use_pass: bool = False, now: datetime | None = None,
                password: str | None = None) -> dict | None:
@@ -742,8 +824,10 @@ class LockStore:
         return self.get(lock_id)
 
     def on_phone(self, lock: dict) -> bool:
-        """Whether the lock holds anything on the phone: not when its list is one the phone said it has nothing
-        picked for (the Mac's)."""
+        """Whether the lock holds anything on the phone: not the Mac's part of a lock in two, nor one whose list is
+        one the phone said it has nothing picked for (the Mac's)."""
+        if lock.get("device") == "mac":
+            return False
         if not lock.get("list_id"):
             return True
         row = self.conn.execute("SELECT phone FROM screen_lists WHERE id = ?", (lock["list_id"],)).fetchone()
@@ -1213,11 +1297,16 @@ class LockStore:
                 "unlock": self.unlock_json(lock, now), "warn": lock.get("warn"),
                 "allowance": lock.get("allowance"), "allowance_left": self.allowance_left(lock, now),
                 "break_minutes": lock.get("break_minutes"), "breaks_left": self.breaks_left(lock, now),
-                "break_until": self._local(on_break)}
+                "break_until": self._local(on_break),
+                "device": lock.get("device"), "twin": lock.get("twin")}
 
     def line(self, lock: dict, now: datetime) -> str:
         """'[3] Bedtime · every day 22:30–07:00 · on now, until 07:00 · set by Coach', for the agents."""
-        text = f"[{lock['id']}] {lock['title']} · {self.summary(lock, now)}" + (" · sealed" if lock["sealed"] else " · strict" if lock["strict"] else "")
+        text = f"[{lock['id']}] {lock['title']} · {self.summary(lock, now)}"
+        if device := lock.get("device"):
+            text += f" · {PART_NAMES[device]} part only (the {PART_NAMES[DEVICES[1 - DEVICES.index(device)]]}'s is " \
+                    f"[{lock['twin']}])"
+        text += " · sealed" if lock["sealed"] else " · strict" if lock["strict"] else ""
         if rule := lock.get("unlock_rule"):
             text += {"text": " · ends early only by typing out a long text", "restart": " · ends early only after a "
                      "restart", "password": " · ends early only with a friend's password",
@@ -1257,7 +1346,8 @@ class LockStore:
             out = f"{names} {'is' if len(off) == 1 else 'are'} switched off, so nothing locks for now."
         elif on := next(((lock, until) for lock in locks if (until := self.locked_until(lock, now))), None):
             lock, until = on
-            out = f"{lock['title']} is on until {self._when(until, now)}." + \
+            where = f" on the {PART_NAMES[lock['device']]}" if lock.get("device") else ""
+            out = f"{lock['title']} is on{where} until {self._when(until, now)}." + \
                 (" It's strict: only an emergency pass ends it early." if lock["strict"] else "")
         elif used := [limit["title"] for limit in limits if self.reached(limit, now)]:
             names = " and ".join(used) if len(used) <= 2 else ", ".join(used[:-1]) + f" and {used[-1]}"

@@ -51,6 +51,11 @@ struct ScreenLock: Codable, Identifiable, Hashable {
     var breaksLeft: Int? = nil
     /// A break out of the allowance: open until then, then it holds again.
     var breakUntil: String? = nil
+    /// A lock in two parts (since 2026-12-15): the only device this part holds on, "mac" or "phone", and the other
+    /// part's id. They share the name, hours, list and colour; each has its own strict, free time and way out. nil:
+    /// one lock on every device.
+    var device: String? = nil
+    var twin: Int? = nil
 
     var isStrict: Bool { strict == true }
     /// Turning it off, moving it or deleting it takes the friend's password (or waits for its hours).

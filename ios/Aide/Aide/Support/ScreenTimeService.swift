@@ -11,6 +11,8 @@ import Foundation
 final class ScreenTimeService: ObservableObject {
     @Published private(set) var authorization: AuthorizationStatus
     @Published private(set) var locks: [ScreenLock] = LockBook.locks
+    /// The Mac's part of each lock in two, by this phone's part's id.
+    @Published private(set) var macParts: [Int: ScreenLock] = [:]
     /// A break asked for on a lock with `breakMinutes`: the page it was asked on (`BreakButtons.host`) asks why.
     @Published var askingBreak: (lock: ScreenLock, host: String)?
     /// The apps and sites that stay open in a lock without its own apps (Lock now, the ones Coach sets).
@@ -195,10 +197,14 @@ final class ScreenTimeService: ObservableObject {
         await upload()
         do {
             let list = try await api.locks()
-            locks = list.locks
-            LockBook.locks = list.locks
+            // A lock in two parts: the Mac's part never holds here; the editor shows it beside this phone's.
+            let mine = list.locks.filter { $0.device != "mac" }
+            macParts = Dictionary(list.locks.compactMap { lock in lock.device == "mac" ? lock.twin.map { ($0, lock) } : nil },
+                                  uniquingKeysWith: { a, _ in a })
+            locks = mine
+            LockBook.locks = mine
             // What the server says is left of each free time, with what it had from here by then.
-            for lock in list.locks { LockBook.freeHeard(lock) }
+            for lock in mine { LockBook.freeHeard(lock) }
             passes = list.passes
             line = list.line
             if let got = list.lists {
@@ -553,8 +559,10 @@ final class ScreenTimeService: ObservableObject {
     /// a change that loosens a lock whose way out is one.
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
               strict: Bool, list: Int?, apps picked: LockApps, color: String? = nil, wayOut: WayOut = WayOut(),
-              warn: Int = 0, allowance: Int = 0, password: String? = nil) async -> Bool {
+              warn: Int = 0, allowance: Int = 0, password: String? = nil,
+              mac: MacChoice = .unchanged) async -> Bool {
         await change {
+            var phonePart = lock?.id
             if let lock {
                 let on = lock.locked
                 let listChange = on || list == lock.list ? nil : (list ?? 0)
@@ -575,6 +583,34 @@ final class ScreenTimeService: ObservableObject {
                                                                  warn: warn > 0 ? warn : nil,
                                                                  allowance: allowance > 0 ? allowance : nil))
                 if list == nil { self.setApps(picked, for: made.id) }
+                phonePart = made.id
+            }
+            guard let id = phonePart else { return }
+            try await self.saveMacPart(id, twin: lock.flatMap { self.macParts[$0.id] }, mac, password: password)
+        }
+    }
+
+    /// What a saved lock does on the Mac: as it was, the same as here (one lock), or its own strict and free time
+    /// (a lock in two parts).
+    enum MacChoice: Equatable {
+        case unchanged, same
+        case own(strict: Bool, allowance: Int)
+    }
+
+    private func saveMacPart(_ id: Int, twin: ScreenLock?, _ choice: MacChoice, password: String?) async throws {
+        switch choice {
+        case .unchanged:
+            return
+        case .same:
+            if twin != nil { _ = try await api.joinLock(id, password: password) }
+        case let .own(macStrict, macAllowance):
+            let part: ScreenLock
+            if let twin { part = twin } else { part = try await api.splitLock(id, device: "phone").twin }
+            // While it's on the Mac's part can only get stricter, as any lock.
+            let strict: Bool? = macStrict == part.isStrict || (part.locked && !macStrict) ? nil : macStrict
+            let allowance: Int? = macAllowance == (part.allowance ?? 0) ? nil : macAllowance
+            if strict != nil || allowance != nil {
+                _ = try await api.updateLock(part.id, LockPatch(strict: strict, allowance: allowance, password: password))
             }
         }
     }

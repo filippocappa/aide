@@ -649,3 +649,68 @@ def test_api_ways_out_and_breaks(client):
     assert listed["only"] and client.patch(f"/v1/lists/{listed['id']}", json={"only": False},
                                            headers=AUTH).json()["only"] is False
     assert client.patch(f"/v1/lists/{listed['id']}", json={"phone": False}, headers=AUTH).json()["phone"] is False
+
+
+def test_a_lock_in_two_parts(store):
+    """Macro: strict with 30 min of free time on the Mac, plain and always on on the phone."""
+    noon = at("2026-12-15T12:00")  # a Tuesday
+    lock = store.schedule("Macro", "14:00", "20:00", [2, 3, 4], now=noon, list_id=1)
+    phone = store.split(lock["id"], "phone", now=noon)
+    mac = store.get(phone["twin"])
+    assert (phone["device"], mac["device"], mac["twin"]) == ("phone", "mac", phone["id"])
+    assert store.on_phone(phone) and not store.on_phone(mac)
+    with pytest.raises(ValueError, match="already"):
+        store.split(mac["id"], "mac", now=noon)
+    # Each part its own strict and free time; what they share follows.
+    store.update(mac["id"], now=noon, strict=True, allowance=30)
+    store.update(phone["id"], now=noon, title="Exams", start_time="15:00", list_id=2)
+    mac, phone = store.get(mac["id"]), store.get(phone["id"])
+    assert (mac["title"], mac["start_time"], mac["list_id"]) == ("Exams", "15:00", 2)
+    assert mac["strict"] and mac["allowance"] == 30 and not phone["strict"] and not phone["allowance"]
+    store.set_color(phone["id"], "#112233")
+    assert store.get(mac["id"])["color"] == "#112233"
+    assert "Mac part only" in store.line(mac, noon) and store.as_json(mac, noon)["twin"] == phone["id"]
+
+    # On: the phone's part ends early alone; moving the hours is refused for both, since the Mac's still holds.
+    on = at("2026-12-15T16:00")
+    store.unlock(phone["id"], "a call", now=on)
+    assert store.locked_until(store.get(phone["id"]), on) is None and store.locked_until(store.get(mac["id"]), on)
+    with pytest.raises(ValueError, match="on now"):
+        store.update(phone["id"], now=on, end_time="19:00")
+    assert store.get(phone["id"])["end_time"] == "20:00"
+    with pytest.raises(ValueError, match="strict and on"):
+        store.delete(phone["id"], now=on)
+    assert len(store.all(on)) == 2
+    with pytest.raises(ValueError, match="strict and on"):
+        store.join(phone["id"], now=on)
+
+    # Over: one lock again, the part kept.
+    joined = store.join(phone["id"], now=at("2026-12-15T21:00"))
+    assert joined["device"] is None and joined["twin"] is None and [x["id"] for x in store.all()] == [phone["id"]]
+    store.split(joined["id"], "mac", now=noon)
+    store.delete(joined["id"], now=noon)
+    assert store.all(noon) == []
+
+
+def test_a_lock_split_while_on_keeps_its_free_time_used(store):
+    noon = at("2026-12-15T15:00")
+    lock = store.schedule("Macro", "14:00", "20:00", [], now=noon)
+    store.update(lock["id"], now=at("2026-12-15T10:00"), allowance=30)
+    store.spend(lock["id"], 10, now=noon)
+    part = store.split(lock["id"], "mac", now=noon)
+    twin = store.get(part["twin"])
+    assert store.locked_until(twin, noon) and store.allowance_left(twin, noon) == 20
+
+
+def test_api_split_and_join(client):
+    start = (datetime.now(ROME) + timedelta(hours=2)).strftime("%H:00")
+    end = (datetime.now(ROME) + timedelta(hours=3)).strftime("%H:00")
+    lock = client.post("/v1/locks", json={"title": "Macro", "start": start, "end": end, "days": []},
+                       headers=AUTH).json()
+    got = client.post(f"/v1/locks/{lock['id']}/split", json={"device": "phone"}, headers=AUTH).json()
+    assert got["lock"]["device"] == "phone" and got["twin"]["device"] == "mac"
+    assert client.patch(f"/v1/locks/{got['twin']['id']}", json={"strict": True, "allowance": 30},
+                        headers=AUTH).json()["strict"]
+    assert client.post(f"/v1/locks/{lock['id']}/split", json={"device": "tv"}, headers=AUTH).status_code == 400
+    joined = client.request("DELETE", f"/v1/locks/{lock['id']}/split", headers=AUTH).json()
+    assert joined["device"] is None and len(client.get("/v1/locks", headers=AUTH).json()["locks"]) == 1

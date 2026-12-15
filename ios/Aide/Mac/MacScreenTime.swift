@@ -14,6 +14,8 @@ import Foundation
 @MainActor
 final class ScreenTimeService: ObservableObject {
     @Published private(set) var locks: [ScreenLock] = []
+    /// The phone's part of each lock in two, by this Mac's part's id.
+    @Published private(set) var phoneParts: [Int: ScreenLock] = [:]
     @Published private(set) var passes: EmergencyPasses?
     @Published private(set) var lastError: String?
     /// The lock on now that ends last, recomputed at every start and end.
@@ -433,12 +435,20 @@ final class ScreenTimeService: ObservableObject {
         MacGuard.tell()
     }
 
+    /// The server's locks as this Mac holds them: a lock in two parts only by its Mac part (the phone's kept aside,
+    /// for the pages to say what it does there).
+    private func take(_ all: [ScreenLock]) {
+        locks = all.filter { $0.device != "phone" } + testLocks
+        phoneParts = Dictionary(all.compactMap { lock in lock.device == "phone" ? lock.twin.map { ($0, lock) } : nil },
+                                uniquingKeysWith: { a, _ in a })
+    }
+
     /// The server's locks, then what holds now.
     func sync() async {
         await sendOpens()
         do {
             let list = try await api.locks()
-            locks = list.locks + testLocks
+            take(list.locks)
             passes = list.passes
             lastError = nil
             limits = list.limits ?? []
@@ -460,7 +470,7 @@ final class ScreenTimeService: ObservableObject {
             await sendRestartUnlocks()
             if needsAnotherSync {
                 needsAnotherSync = false
-                if let again = try? await api.locks() { locks = again.locks + testLocks }
+                if let again = try? await api.locks() { take(again.locks) }
             }
             // A lock gone from the server takes its apps with it.
             let known = Set(list.locks.map(\.id))

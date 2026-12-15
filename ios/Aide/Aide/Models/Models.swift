@@ -3873,6 +3873,12 @@ struct UnlockReason: Encodable {
     var password: String? = nil
 }
 struct LockPasswordBody: Encodable { var password: String? }
+
+/// A lock in two parts, as `POST /v1/locks/{id}/split` gives them back.
+struct LockParts: Decodable {
+    let lock: ScreenLock
+    let twin: ScreenLock
+}
 struct BreakBody: Encodable {
     let minutes: Int
     /// Why, for a lock with `breakMinutes` (Coach sees it).

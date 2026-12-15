@@ -359,6 +359,11 @@ private struct MacLockCard: View {
             parts.append("Ended early, back after \(MacScreenTimeView.time(open))")
         }
         if let agent = lock.agent { parts.append("Set by \(agent.prefix(1).uppercased() + agent.dropFirst())") }
+        if let phone = screenTime.phoneParts[lock.id] {
+            // A lock in two parts: this is the Mac's; the iPhone's has its own strict and free time (set there).
+            let free = (phone.allowance ?? 0) > 0 ? ", \(phone.allowance ?? 0) min free" : ""
+            parts.append("iPhone: \(phone.isStrict ? "strict" : "not strict")\(free)")
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -521,6 +526,8 @@ private struct MacLockEditor: View {
                             Text("Strict").font(.headline)
                             Text(on && lock?.isStrict == false
                                  ? "It's on now: making it strict locks this page until it's over."
+                                 : lock.flatMap { screenTime.phoneParts[$0.id] } != nil
+                                 ? "On this Mac: no Open anyway once it's on. The iPhone has its own (set there)."
                                  : "No Open anyway: once it's on, it doesn't end early.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }

@@ -633,6 +633,10 @@ class LockPasswordIn(BaseModel):
     password: str | None = None
 
 
+class SplitIn(BaseModel):
+    device: str = "phone"  # the part this lock becomes; a copy of it becomes the other device's
+
+
 class BreakIn(BaseModel):
     minutes: int  # out of the allowance; 0 ends the break going
     reason: str | None = None  # why, for a lock with break_minutes (Coach sees it)
@@ -3718,6 +3722,19 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         lock_or_404(lock_id)
         locks.delete(lock_id, password=body.password if body else None)
         return {"ok": True}
+
+    @app.post("/v1/locks/{lock_id}/split", dependencies=[Depends(auth)])
+    async def split_lock(lock_id: int, body: SplitIn):
+        """The lock in two parts, one per device, each with its own strict and free time (PATCH each part)."""
+        lock_or_404(lock_id)
+        lock = locks.split(lock_id, body.device)
+        return {"lock": locks.as_json(lock), "twin": locks.as_json(locks.get(lock["twin"]))}
+
+    @app.delete("/v1/locks/{lock_id}/split", dependencies=[Depends(auth)])
+    async def join_lock(lock_id: int, body: LockPasswordIn | None = None):
+        """One lock on every device again: this part stays, the other goes (as deleting it would)."""
+        lock_or_404(lock_id)
+        return locks.as_json(locks.join(lock_id, password=body.password if body else None))
 
     @app.post("/v1/locks/{lock_id}/break", dependencies=[Depends(auth)])
     async def lock_break(lock_id: int, body: BreakIn):

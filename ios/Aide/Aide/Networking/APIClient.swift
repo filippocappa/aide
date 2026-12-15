@@ -448,6 +448,16 @@ final class APIClient {
         let _: OKResponse = try await send("DELETE", "/v1/locks/\(id)", body: LockPasswordBody(password: password))
     }
 
+    /// The lock in two parts, one per device: this one becomes `device`'s ("phone" or "mac"), a copy the other's.
+    func splitLock(_ id: Int, device: String) async throws -> LockParts {
+        try await send("POST", "/v1/locks/\(id)/split", body: ["device": device])
+    }
+
+    /// One lock on every device again: this part stays, the other goes.
+    func joinLock(_ id: Int, password: String? = nil) async throws -> ScreenLock {
+        try await send("DELETE", "/v1/locks/\(id)/split", body: LockPasswordBody(password: password))
+    }
+
     /// A break out of the lock's allowance; 0 ends the one going.
     func takeBreak(_ id: Int, minutes: Int, reason: String? = nil) async throws -> ScreenLock {
         try await send("POST", "/v1/locks/\(id)/break", body: BreakBody(minutes: minutes, reason: reason))

@@ -193,7 +193,7 @@ struct ScreenTimeView: View {
             NavigationLink { LocksWeekPage().macPageBack() } label: { WeekPreview() }
             // A lock whose list has nothing picked here is listed too (it vanished once saved, 2026-12-15), saying so.
             ForEach(screenTime.locks.filter { !$0.once }) { lock in
-                NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack() } label: { LockRow(lock: lock) }
+                NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock), mac: screenTime.macParts[lock.id]).macPageBack() } label: { LockRow(lock: lock) }
             }
             ForEach(screenTime.onceGroups, id: \.first!.id) { group in
                 LockRow(lock: group.first { $0.locked } ?? group[0], group: group)
@@ -340,6 +340,9 @@ private struct LockRow: View {
                 if let note {
                     Text(note).font(.caption).foregroundStyle(.secondary)
                 }
+                if let macLine {
+                    Text(macLine).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer()
             if !lock.once {
@@ -378,6 +381,19 @@ private struct LockRow: View {
                 : "Mac only: \(list.name) has no apps on this phone"
         }
         return "Locks nothing yet: pick its apps"
+    }
+
+    /// A lock in two parts: what the Mac's does, beside this phone's (the lines above).
+    private var macLine: String? {
+        guard let mac = screenTime.macParts[lock.id] else { return nil }
+        var parts = [mac.isStrict ? "strict" : "not strict"]
+        if let allowance = mac.allowance, allowance > 0 { parts.append("\(allowance) min of free time") }
+        if mac.locked, let until = LockClock.date(mac.until) {
+            parts.append("on until \(ScreenTimeView.time(until))")
+        } else if lock.locked {
+            parts.append("open there now")
+        }
+        return "On the Mac: " + parts.joined(separator: ", ")
     }
 
     private var note: String? {
@@ -425,13 +441,22 @@ private struct LockEditor: View {
     @State private var allowance: Int
     @State private var askingPassword = false
     @State private var askingDelete = false
+    /// The Mac's part, when the lock is in two: its own strict and free time.
+    let mac: ScreenLock?
+    @State private var macOwn: Bool
+    @State private var macStrict: Bool
+    @State private var macAllowance: Int
 
     static let warns = [0, 1, 5, 10, 15, 30]
     static let allowances = [0, 5, 10, 15, 20, 30, 60]
 
     /// `windows`: a new lock's week, drawn on the week page.
-    init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = []) {
+    init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = [], mac: ScreenLock? = nil) {
         self.lock = lock
+        self.mac = mac
+        _macOwn = State(initialValue: mac != nil)
+        _macStrict = State(initialValue: mac?.isStrict ?? lock?.isStrict ?? false)
+        _macAllowance = State(initialValue: mac?.allowance ?? lock?.allowance ?? 0)
         _way = State(initialValue: WayOut(lock?.unlock))
         _warn = State(initialValue: lock?.warn ?? 0)
         _allowance = State(initialValue: lock?.allowance ?? 0)
@@ -507,7 +532,7 @@ private struct LockEditor: View {
             .listRowBackground(Theme.row)
             .disabled(lock?.locked == true)
             Section {
-                Toggle("Strict", isOn: $strict).tint(Theme.toggle)
+                Toggle(macOwn ? "Strict on this iPhone" : "Strict", isOn: $strict).tint(Theme.toggle)
             } footer: {
                 Text(lock?.locked == true && lock?.isStrict == false
                      ? "It's on now: making it strict locks this page until it's over."
@@ -523,7 +548,7 @@ private struct LockEditor: View {
                         Text(m == 0 ? "Off" : "\(m) min").tag(m)
                     }
                 }
-                Picker("Allowance", selection: $allowance) {
+                Picker(macOwn ? "Free time on this iPhone" : "Allowance", selection: $allowance) {
                     ForEach(allowanceChoices, id: \.self) { m in
                         Text(m == 0 ? "None" : "\(m) min each time").tag(m)
                     }
@@ -537,6 +562,7 @@ private struct LockEditor: View {
                      + (lock?.locked == true ? "It's on now: the allowance can only get smaller until it's over." : ""))
             }
             .listRowBackground(Theme.row)
+            if lock?.once != true { macSection }
             if let lock {
                 Section {
                     Button("Delete lock", role: .destructive) {
@@ -583,6 +609,43 @@ private struct LockEditor: View {
 
     private var tint: Color { Theme.lockTint(color, title: title) }
 
+    /// The Mac's own strict and free time: the lock in two parts, sharing the name, hours and list.
+    private var macSection: some View {
+        Section {
+            Toggle("Different on the Mac", isOn: $macOwn).tint(Theme.toggle)
+                .disabled(mac?.locked == true && mac?.isStrict == true)
+            if macOwn {
+                Toggle("Strict on the Mac", isOn: $macStrict).tint(Theme.toggle)
+                    .disabled(mac?.locked == true && mac?.isStrict == true)
+                Picker("Free time on the Mac", selection: $macAllowance) {
+                    ForEach(macAllowanceChoices, id: \.self) { m in
+                        Text(m == 0 ? "None" : "\(m) min each time").tag(m)
+                    }
+                }
+            }
+        } header: {
+            Text("On the Mac")
+        } footer: {
+            Text(macOwn
+                 ? "The Mac holds it with its own strict and free time; the name, hours and list are the same. Ending it "
+                    + "early on one leaves the other on."
+                 : "The Mac holds it just as this iPhone does. Turn this on to make it strict there, or give it its "
+                    + "own free time.")
+        }
+        .listRowBackground(Theme.row)
+    }
+
+    private var macChoice: ScreenTimeService.MacChoice {
+        macOwn ? .own(strict: macStrict, allowance: macAllowance) : (mac == nil ? .unchanged : .same)
+    }
+
+    /// While the Mac's part is on its free time can only shrink.
+    private var macAllowanceChoices: [Int] {
+        let all = Set(Self.allowances + [macAllowance]).sorted()
+        guard let mac, mac.locked else { return all }
+        return all.filter { $0 <= (mac.allowance ?? 0) }
+    }
+
     private var appsValue: String {
         let text = apps.text
         return only ? text : text == "Everything" ? "Nothing" : text.replacingOccurrences(of: "Everything but ", with: "")
@@ -614,7 +677,7 @@ private struct LockEditor: View {
         }
         if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
                                  enabled: enabled, strict: strict, list: list, apps: apps, color: color, wayOut: way,
-                                 warn: warn, allowance: allowance, password: password) {
+                                 warn: warn, allowance: allowance, password: password, mac: macChoice) {
             dismiss()
         }
     }
@@ -1116,7 +1179,11 @@ private struct ListEditor: View {
             Section {
                 TextField("Name", text: $name)
             } footer: {
-                Text("Aide sees this name, not the apps.")
+                if let users = list.map({ screenTime.listUsers($0.id) }), !users.isEmpty {
+                    Text("Used by " + users.joined(separator: " · ") + ". Aide sees this name, not the apps.")
+                } else {
+                    Text("Aide sees this name, not the apps.")
+                }
             }
             .listRowBackground(Theme.row)
             Section {
@@ -1133,9 +1200,7 @@ private struct ListEditor: View {
                     }
                 }
             } header: {
-                if let users = list.map({ screenTime.listUsers($0.id) }), !users.isEmpty {
-                    Text("Used by " + users.joined(separator: " · "))
-                }
+                Text("On this iPhone")
             } footer: {
                 Text(removes ? (list?.isOnly == true
                                 ? "A strict lock or limit using it is on now: you can take apps off it, not add them or turn this off."
@@ -1146,16 +1211,19 @@ private struct ListEditor: View {
                         + "install later too, and Social holds Messages: keep that under Always open.")
             }
             .listRowBackground(Theme.row)
-            if let list, !list.mac.isEmpty {
+            if let list {
                 Section {
                     let mac = MacEntryNames(list.mac)
                     if !mac.apps.isEmpty { MacEntriesRow(title: "Apps", names: mac.apps) }
                     if !mac.sites.isEmpty { MacEntriesRow(title: "Websites", names: mac.sites) }
                     if !mac.allowed.isEmpty { MacEntriesRow(title: "Except", names: mac.allowed) }
+                    if mac.apps.isEmpty && mac.sites.isEmpty {
+                        Text("Nothing yet").foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text("On the Mac")
                 } footer: {
-                    Text("Change them in the Mac app's Settings → This Mac → Screen Time.")
+                    Text("The Mac's half of the list: change it in the Mac app, Screen → Locks → Lists.")
                 }
                 .listRowBackground(Theme.row)
             }
@@ -1544,7 +1612,7 @@ private struct LocksWeekPage: View {
         .navigationTitle("Week")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { lock in
-            LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack()
+            LockEditor(lock: lock, apps: screenTime.apps(for: lock), mac: screenTime.macParts[lock.id]).macPageBack()
         }
         .sheet(item: $drawn) { drawn in
             NavigationStack {
