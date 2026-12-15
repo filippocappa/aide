@@ -323,6 +323,7 @@ def _icloud(cals: dict):
     from aide.icloud import ICloudCalendar
     c = ICloudCalendar.__new__(ICloudCalendar)  # no client: _discover is replaced below
     c._calendars, c._colors, c._first, c._where, c._failing = None, {}, threading.Lock(), {}, set()
+    c._reads, c._reading, c._generation = {}, threading.Lock(), 0
     c.discovered = 0
 
     def discover():
@@ -361,6 +362,41 @@ def test_another_dav_error_skips_the_calendar_but_keeps_the_list():
     assert [e.title for e in c.events(at(20, 0), at(21, 0))] == ["Dentist"]
     c.events(at(20, 0), at(21, 0))
     assert c.discovered == 1
+
+
+class _SlowCal(_DavCal):
+    """Counts its searches, each taking a moment; takes new events."""
+
+    def __init__(self, events=()):
+        super().__init__(events)
+        self.searches = 0
+
+    def search(self, **kw):
+        import time
+        self.searches += 1
+        time.sleep(0.2)
+        return super().search(**kw)
+
+    def add_event(self, data):
+        return SimpleNamespace(url="https://x/new.ics")
+
+
+def test_reads_of_a_window_at_once_share_one_and_a_change_drops_it():
+    from concurrent.futures import ThreadPoolExecutor
+    home = _SlowCal([_vevent("h1", "Dentist")])
+    c = _icloud({"Home": home})
+    with ThreadPoolExecutor(8) as pool:  # the app opening: the same week asked for many times at once
+        found = list(pool.map(lambda _: c.events(at(20, 0), at(21, 0)), range(8)))
+    assert home.searches == 1
+    assert all([e.title for e in f] == ["Dentist"] for f in found)
+    assert found[0] is not found[1]  # each caller its own list
+    c.events(at(20, 0), at(21, 0))
+    assert home.searches == 1  # still fresh
+    c.events(at(20, 0), at(22, 0))
+    assert home.searches == 2  # another window
+    c.create("Home", "Gym", at(20, 18), at(20, 19))
+    c.events(at(20, 0), at(21, 0))
+    assert home.searches == 3  # Aide's own change: read again
 
 
 def test_every_calendar_failing_still_raises():

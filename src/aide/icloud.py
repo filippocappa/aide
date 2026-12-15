@@ -1,7 +1,9 @@
 """iCloud Calendar over CalDAV. Synchronous: tools call it through asyncio.to_thread."""
 
+import functools
 import logging
 import threading
+import time
 import uuid
 from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +19,10 @@ import icalendar
 log = logging.getLogger(__name__)
 
 ICLOUD_URL = "https://caldav.icloud.com/"
+# A listing is kept this long, and reads of the same window asked meanwhile share it: the apps ask for the same week a
+# dozen times as they open, and those reads took turns on the one iCloud session (13 at once: 13 s, 2026-12-16).
+# Aide's own changes drop them; one made in Calendar on a device shows within this.
+FRESH = 30.0
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,28 @@ def _hex(color) -> str:
     return s[:7].upper() if len(s) in (7, 9) and s.startswith("#") else ""
 
 
+class _Read:
+    """One listing of a window: being read (`ready` unset) or read at `at`."""
+
+    def __init__(self, generation: int):
+        self.generation = generation
+        self.ready = threading.Event()
+        self.at = 0.0
+        self.found: "Events | None" = None
+        self.error: BaseException | None = None
+
+
+def _changes(method):
+    """A write: the listings kept from before it are dropped once it's done (or failed half-way)."""
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._forget()
+    return write
+
+
 class ICloudCalendar:
     def __init__(self, email: str, app_password: str):
         self.client = caldav.DAVClient(url=ICLOUD_URL, username=email, password=app_password, features="icloud")
@@ -108,6 +136,9 @@ class ICloudCalendar:
         # (412 on the REPORT that event_by_uid sends), so events are fetched by URL instead.
         self._where: dict[str, tuple[str, str]] = {}
         self._failing: set[str] = set()  # calendars whose last read failed, logged once until they work again
+        self._reads: dict[tuple[datetime, datetime], _Read] = {}  # listings kept (FRESH) or under way, by window
+        self._reading = threading.Lock()
+        self._generation = 0  # one more at each write: a listing from before it isn't handed out again
 
     def _cals(self) -> dict[str, caldav.Calendar]:
         # Cached for the process lifetime; restart Aide after adding a calendar.
@@ -144,7 +175,39 @@ class ICloudCalendar:
         return _event_from_component(comp, calendar, self._colors.get(calendar, ""))
 
     def events(self, start: datetime, end: datetime) -> Events:
-        """Every calendar's events in the window. One calendar iCloud won't answer for (gone, moved: a 404) doesn't
+        """Every calendar's events in the window, read once for everyone asking for that window at the same time and
+        then kept FRESH seconds (until Aide changes an event; only when every calendar answered)."""
+        key = (start, end)
+        now = time.monotonic()
+        with self._reading:
+            self._reads = {k: r for k, r in self._reads.items() if not r.ready.is_set() or now - r.at < FRESH}
+            read = self._reads.get(key)
+            # Not kept: a read that failed, or left a calendar out (tried again next time).
+            mine = read is None or read.generation != self._generation or (
+                read.ready.is_set() and (read.error is not None or bool(read.found.unread)))
+            if mine:
+                read = self._reads[key] = _Read(self._generation)
+        if mine:
+            try:
+                read.found = self._listing(start, end)
+            except BaseException as e:
+                read.error = e
+            finally:
+                read.at = time.monotonic()
+                read.ready.set()
+        else:
+            read.ready.wait()
+        if read.error is not None:
+            raise read.error
+        return Events(read.found, unread=read.found.unread)
+
+    def _forget(self) -> None:
+        with self._reading:
+            self._generation += 1
+            self._reads.clear()
+
+    def _listing(self, start: datetime, end: datetime) -> Events:
+        """Every calendar's events in the window, from iCloud. One calendar iCloud won't answer for (gone, moved: a 404) doesn't
         fail the rest: it's left out and named in `unread`, and the calendar list is found again next time. Raises
         only when no calendar could be read."""
         def one(name: str, cal: caldav.Calendar) -> list[CalEvent] | caldav.error.DAVError:
@@ -213,6 +276,7 @@ class ICloudCalendar:
         found = self._find(uid)
         return self._ev(found[1].icalendar_component, found[0]) if found else None
 
+    @_changes
     def create(self, calendar, title, start, end, location="", notes="") -> CalEvent:
         cals = self._cals()
         if calendar not in cals:
@@ -237,6 +301,7 @@ class ICloudCalendar:
         self._where[created.uid] = (calendar, str(obj.url))
         return created
 
+    @_changes
     def update(self, uid, *, start=None, end=None, calendar=None, title=None, location=None, notes=None) -> CalEvent:
         """Change what's given and leave the rest. A new calendar moves the event there, keeping its UID."""
         found = self._find(uid)
@@ -278,6 +343,7 @@ class ICloudCalendar:
         self._where[uid] = (calendar, str(new.url))
         return self._ev(obj.icalendar_component, calendar)
 
+    @_changes
     def delete(self, uid) -> None:
         found = self._find(uid)
         if not found:
