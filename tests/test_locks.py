@@ -670,6 +670,7 @@ def test_a_lock_in_two_parts(store):
     store.set_color(phone["id"], "#112233")
     assert store.get(mac["id"])["color"] == "#112233"
     assert "Mac part only" in store.line(mac, noon) and store.as_json(mac, noon)["twin"] == phone["id"]
+    assert store.coach_line(at("2026-12-15T16:00")).startswith("Exams is on until 20:00. It's strict on the Mac")
 
     # On: the phone's part ends early alone; moving the hours is refused for both, since the Mac's still holds.
     on = at("2026-12-15T16:00")

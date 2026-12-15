@@ -1346,9 +1346,16 @@ class LockStore:
             out = f"{names} {'is' if len(off) == 1 else 'are'} switched off, so nothing locks for now."
         elif on := next(((lock, until) for lock in locks if (until := self.locked_until(lock, now))), None):
             lock, until = on
-            where = f" on the {PART_NAMES[lock['device']]}" if lock.get("device") else ""
-            out = f"{lock['title']} is on{where} until {self._when(until, now)}." + \
-                (" It's strict: only an emergency pass ends it early." if lock["strict"] else "")
+            parts = [x for x in locks if x["id"] in (lock["id"], lock.get("twin")) and self.locked_until(x, now)]
+            strict = [x for x in parts if x["strict"]]
+            if len(parts) == 1 and lock.get("device"):  # a lock in two parts, only this one on
+                out = f"{lock['title']} holds on the {PART_NAMES[lock['device']]} until {self._when(until, now)}."
+            else:
+                out = f"{lock['title']} is on until {self._when(until, now)}."
+            if len(strict) == 1 and len(parts) == 2:
+                out += f" It's strict on the {PART_NAMES[strict[0]['device']]}: only an emergency pass ends it early there."
+            elif strict:
+                out += " It's strict: only an emergency pass ends it early."
         elif used := [limit["title"] for limit in limits if self.reached(limit, now)]:
             names = " and ".join(used) if len(used) <= 2 else ", ".join(used[:-1]) + f" and {used[-1]}"
             out = f"{names} {'is' if len(used) == 1 else 'are'} used up for today; " + \
