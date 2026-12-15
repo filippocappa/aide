@@ -146,6 +146,50 @@ enum MacExtension {
         }
     }
 
+    // MARK: Stray copies of the Safari extension
+
+    /// When the last look for stray copies ran (`dropStraySafariCopies`).
+    nonisolated(unsafe) private static var strayLook = Date.distantPast
+
+    /// Builds of Aide outside /Applications (Xcode's, or one a session left in a temporary folder) register their own
+    /// copy of the Safari extension. Safari may then talk to one of them: its native messages fail ("Other version in
+    /// use"), the beats stop, and while websites are held Safari gets closed (2026-12-15). Aide Guard, run from the
+    /// installed Aide, unregisters every copy but its own: at start, then every 5 minutes at most.
+    static func dropStraySafariCopies() {
+        guard Date().timeIntervalSince(strayLook) > 300 else { return }
+        strayLook = Date()
+        // AideGuard.app sits in Aide.app/Contents/Library/LoginItems.
+        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        guard app.path.hasPrefix("/Applications/"), app.pathExtension == "app" else { return }
+        let ours = app.appending(path: "Contents/PlugIns/AideSafari.appex")
+        guard let id = Bundle(url: ours)?.bundleIdentifier else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let listing = pluginkit(["-m", "-v", "-A", "-D", "-i", id])
+            let paths = listing.split(separator: "\n").compactMap { line in
+                line.split(separator: "\t").last.map { String($0).trimmingCharacters(in: .whitespaces) }
+            }.filter { $0.hasSuffix(".appex") }
+            let own = ours.resolvingSymlinksInPath().path
+            for path in paths where URL(filePath: path).resolvingSymlinksInPath().path != own {
+                NSLog("Aide Guard: unregistering a stray Safari extension at \(path)")
+                _ = pluginkit(["-r", path])
+            }
+        }
+    }
+
+    private static func pluginkit(_ arguments: [String]) -> String {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/pluginkit")
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // MARK: The host (Chromium's native messaging)
 
     /// True when Chrome started this binary as its native messaging host (its first argument is the extension's

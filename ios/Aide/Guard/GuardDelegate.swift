@@ -31,8 +31,13 @@ final class GuardDelegate: NSObject, NSApplicationDelegate {
 
         // A new Aide installed over this one: launchd starts the new Guard once this one goes.
         binary = Stamp(Bundle.main.executableURL)
+        // Another build's Safari extension registered beside ours: Safari may talk to it, and then gets closed.
+        MacExtension.dropStraySafariCopies()
         let watch = Timer(timeInterval: 30, repeats: true) { _ in
-            Task { @MainActor [weak self] in self?.checkBinary() }
+            Task { @MainActor [weak self] in
+                self?.checkBinary()
+                MacExtension.dropStraySafariCopies()
+            }
         }
         RunLoop.main.add(watch, forMode: .common)
         self.watch = watch
