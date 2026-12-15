@@ -191,10 +191,11 @@ struct ScreenTimeView: View {
         }
         Section {
             NavigationLink { LocksWeekPage().macPageBack() } label: { WeekPreview() }
-            ForEach(screenTime.locks.filter { !$0.once && !screenTime.macOnly($0) }) { lock in
+            // A lock whose list has nothing picked here is listed too (it vanished once saved, 2026-12-15), saying so.
+            ForEach(screenTime.locks.filter { !$0.once }) { lock in
                 NavigationLink { LockEditor(lock: lock, apps: screenTime.apps(for: lock)).macPageBack() } label: { LockRow(lock: lock) }
             }
-            ForEach(screenTime.onceGroups.filter { !screenTime.macOnly($0[0]) }, id: \.first!.id) { group in
+            ForEach(screenTime.onceGroups, id: \.first!.id) { group in
                 LockRow(lock: group.first { $0.locked } ?? group[0], group: group)
             }
             Button { adding = true } label: { Label("Add a lock", systemImage: "plus") }
@@ -202,7 +203,7 @@ struct ScreenTimeView: View {
         } header: {
             Text("Locks")
         } footer: {
-            Text(macOnlyLine + "The week shows what locks this phone: tap it for the full size. Aide sets locks in chat too: "
+            Text("The week shows what locks this phone: tap it for the full size. Aide sets locks in chat too: "
                  + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one doesn't "
                  + "end early, and locks this page while it's on.")
         }
@@ -291,14 +292,6 @@ struct ScreenTimeView: View {
         }
     }
 
-    /// The locks that hold on the Mac alone (their list has nothing picked here), said once under the phone's.
-    private var macOnlyLine: String {
-        var names: [String] = []
-        for lock in screenTime.locks where screenTime.macOnly(lock) && !names.contains(lock.title) { names.append(lock.title) }
-        guard !names.isEmpty else { return "" }
-        return names.joined(separator: ", ") + (names.count == 1 ? " holds" : " hold") + " on the Mac only: it's in the Mac app. "
-    }
-
     /// Always open can't change while a strict limit holds: that would open its apps early.
     private var strictLimitHolds: Bool { screenTime.limits.contains { $0.strict && screenTime.holds($0) } }
 
@@ -380,11 +373,11 @@ private struct LockRow: View {
     private var appsLine: String {
         let text = screenTime.apps(for: lock).text
         guard text == "Nothing picked" else { return "Locks " + text.prefix(1).lowercased() + text.dropFirst() }
-        // A list filled only on the Mac isn't missing anything here: it's the Mac's lock.
-        if let mac = screenTime.list(lock.list)?.mac, !mac.isEmpty {
-            return "On the Mac only (\(mac.count) apps and sites)"
+        if let list = screenTime.list(lock.list) {
+            return list.mac.isEmpty ? "Locks nothing yet: \(list.name) has no apps picked"
+                : "Mac only: \(list.name) has no apps on this phone"
         }
-        return lock.list != nil ? "Locks nothing on this phone yet: pick its apps in App lists" : "Locks nothing yet: pick its apps"
+        return "Locks nothing yet: pick its apps"
     }
 
     private var note: String? {
@@ -423,6 +416,9 @@ private struct LockEditor: View {
     @State private var picking = false
     /// An app list instead of its own apps.
     @State private var list: Int?
+    /// This phone's pick for a list that has none here yet, saved in the list before the lock.
+    @State private var listPicked = FamilyActivitySelection()
+    @State private var listPicking = false
     @State private var color: String?
     @State private var way: WayOut
     @State private var warn: Int
@@ -483,6 +479,11 @@ private struct LockEditor: View {
             .disabled(closedHours)
             Section {
                 ListPicker(list: $list, allowOnly: true)
+                if let chosen = screenTime.list(list), listEmptyHere {
+                    PickRow(title: chosen.isOnly ? "Stays open on this phone" : "Apps it blocks on this phone",
+                            value: listPicked == FamilyActivitySelection() ? "Pick"
+                                : LockApps(only: true, selection: listPicked).text) { listPicking = true }
+                }
                 if list == nil {
                     Picker("Lock", selection: $only) {
                         Text("Everything except…").tag(false)
@@ -495,7 +496,8 @@ private struct LockEditor: View {
             } header: {
                 Text("Apps")
             } footer: {
-                Text(list != nil ? ListPicker.footer(screenTime, list)
+                Text(listEmptyHere ? listEmptyFooter
+                     : list != nil ? ListPicker.footer(screenTime, list)
                      : only ? (blocked == FamilyActivitySelection() ? "Pick what to lock: nothing is locked until you do."
                              : "Only these are locked; everything else stays open. Picking a category (Social) "
                                 + "covers apps you install later too.")
@@ -553,6 +555,8 @@ private struct LockEditor: View {
         .scrollContentBackground(.hidden)
         .background(Theme.grouped)
         .familyActivityPicker(isPresented: $picking, selection: only ? $blocked : $kept)
+        .familyActivityPicker(isPresented: $listPicking, selection: $listPicked)
+        .onChange(of: list) { listPicked = FamilyActivitySelection() }
         .passwordAlert("Save the changes", isPresented: $askingPassword) { password in
             Task { await save(password: password) }
         }
@@ -571,7 +575,7 @@ private struct LockEditor: View {
                         if loosens && lock?.unlock?.how == UnlockRule.password { askingPassword = true } else { Task { await save() } }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || windows.isEmpty
-                              || way.problem(from: lock?.unlock) != nil)
+                              || way.problem(from: lock?.unlock) != nil || needsListApps)
                 }
             }
         }
@@ -584,9 +588,30 @@ private struct LockEditor: View {
         return only ? text : text == "Everything" ? "Nothing" : text.replacingOccurrences(of: "Everything but ", with: "")
     }
 
+    /// The chosen list has nothing picked on this phone (only the Mac's, or nothing at all).
+    private var listEmptyHere: Bool { list != nil && screenTime.listPick(list) == nil }
+
+    /// A new lock on such a list would hold nothing here: its apps are picked first ("work work", 2026-12-15).
+    /// An old one may be the Mac's on purpose (Exams · Mac), so it can still be saved as it is.
+    private var needsListApps: Bool { lock == nil && listEmptyHere && listPicked == FamilyActivitySelection() }
+
+    private var listEmptyFooter: String {
+        let chosen = screenTime.list(list)
+        let name = chosen?.name ?? "The list"
+        let mac = (chosen?.mac.isEmpty ?? true) ? "" : " (it has \(chosen?.mac.count ?? 0) on the Mac)"
+        if listPicked != FamilyActivitySelection() {
+            return "Saved in \(name) for this phone, so every lock using it gets them. The Mac keeps its own pick."
+        }
+        return "\(name) has no apps on this phone yet\(mac): pick them here, or this lock holds nothing on the "
+            + "phone. They're saved in the list, for every lock that uses it."
+    }
+
     private func save(password: String? = nil) async {
         isBusy = true
         defer { isBusy = false }
+        if listEmptyHere, listPicked != FamilyActivitySelection(), let chosen = screenTime.list(list) {
+            guard await screenTime.saveList(chosen, name: chosen.name, only: chosen.isOnly, apps: listPicked) else { return }
+        }
         if await screenTime.save(lock, title: title.trimmingCharacters(in: .whitespaces), windows: windows,
                                  enabled: enabled, strict: strict, list: list, apps: apps, color: color, wayOut: way,
                                  warn: warn, allowance: allowance, password: password) {
@@ -1123,8 +1148,10 @@ private struct ListEditor: View {
             .listRowBackground(Theme.row)
             if let list, !list.mac.isEmpty {
                 Section {
-                    Text(list.mac.map { $0.hasPrefix("site:") ? String($0.dropFirst(5)) : $0 }.joined(separator: ", "))
-                        .font(.footnote).foregroundStyle(.secondary)
+                    let mac = MacEntryNames(list.mac)
+                    if !mac.apps.isEmpty { MacEntriesRow(title: "Apps", names: mac.apps) }
+                    if !mac.sites.isEmpty { MacEntriesRow(title: "Websites", names: mac.sites) }
+                    if !mac.allowed.isEmpty { MacEntriesRow(title: "Except", names: mac.allowed) }
                 } header: {
                     Text("On the Mac")
                 } footer: {
@@ -1188,6 +1215,75 @@ private struct ListEditor: View {
         apps.applicationTokens.formUnion(other.applicationTokens)
         apps.categoryTokens.formUnion(other.categoryTokens)
         apps.webDomainTokens.formUnion(other.webDomainTokens)
+    }
+}
+
+/// A list's Mac entries as people say them: "Discord, Steam" and "instagram.com, youtube.com/shorts", not
+/// "com.hnc.Discord, site:instagram.com" (the phone can't ask macOS for an app's name, so a few are known and the
+/// rest come from the bundle ID's last part).
+struct MacEntryNames {
+    var apps: [String] = []
+    var sites: [String] = []
+    var allowed: [String] = []
+
+    init(_ entries: [String]) {
+        for entry in entries where entry != MacSites.only {
+            if let site = MacSites.site(of: entry) {
+                sites.append(site)
+            } else if let allow = MacSites.allowed(of: entry) {
+                allowed.append(allow)
+            } else {
+                let name = Self.app(entry)
+                if !apps.contains(name) { apps.append(name) }
+            }
+        }
+        apps.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    static let known: [String: String] = [
+        "com.hnc.Discord": "Discord", "app.swiftcord": "Swiftcord", "com.valvesoftware.steam": "Steam",
+        "org.prismlauncher.PrismLauncher": "Prism Launcher", "com.dinopoloclub.minimotorways.macos": "Mini Motorways",
+        "com.apple.Chess": "Chess", "com.apple.games": "Games", "com.apple.TV": "TV", "com.apple.Music": "Music",
+        "com.apple.Safari": "Safari", "com.apple.MobileSMS": "Messages", "com.apple.mail": "Mail",
+        "com.teleparty.Teleparty-For-Safari": "Teleparty", "net.whatsapp.WhatsApp": "WhatsApp",
+        "desktop.WhatsApp": "WhatsApp", "one.ayugram.AyuGramDesktop": "AyuGram", "ru.keepcoder.Telegram": "Telegram",
+        "org.telegram.desktop": "Telegram", "BrawlhallaAir": "Brawlhalla", "com.google.Chrome": "Chrome",
+        "company.thebrowser.Browser": "Arc", "com.spotify.client": "Spotify", "com.tinyspeck.slackmacgap": "Slack",
+        "com.netflix.Netflix": "Netflix", "tv.twitch.studio": "Twitch Studio",
+    ]
+
+    /// "com.example.CoolApp" → "Cool App"; a platform word at the end ("macos", "desktop") is skipped.
+    static func app(_ id: String) -> String {
+        if let name = known[id] { return name }
+        let skip: Set<String> = ["mac", "macos", "osx", "desktop", "client", "app", "helper"]
+        let parts = id.split(separator: ".").map(String.init)
+        var last = parts.last { !skip.contains($0.lowercased()) } ?? id
+        for suffix in ["Desktop", "ForMac", "Mac", "Air"] where last.count > suffix.count && last.hasSuffix(suffix) {
+            last = String(last.dropLast(suffix.count))
+        }
+        // CamelCase and dashes to words; an all-lowercase id gets a capital.
+        var words = ""
+        for (i, c) in last.enumerated() {
+            if c == "-" || c == "_" { words.append(" "); continue }
+            let previous = i > 0 ? last[last.index(last.startIndex, offsetBy: i - 1)] : " "
+            if i > 0, c.isUppercase, previous.isLowercase { words.append(" ") }
+            words.append(c)
+        }
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+}
+
+/// One kind of a list's Mac entries: a small title over the names.
+private struct MacEntriesRow: View {
+    let title: String
+    let names: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("\(title) · \(names.count)").font(.subheadline.weight(.medium))
+            Text(names.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -1412,6 +1508,7 @@ private struct LockWeekPage: View {
                 .padding(.top, 8)
         }
         .background(Theme.grouped)
+        .tabCapsuleHidden() // the tab bar hid 21:00 to midnight
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1443,6 +1540,7 @@ private struct LocksWeekPage: View {
                 .padding(.top, 8)
         }
         .background(Theme.grouped)
+        .tabCapsuleHidden()
         .navigationTitle("Week")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { lock in
