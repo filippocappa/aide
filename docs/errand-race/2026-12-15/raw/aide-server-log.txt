@@ -1,0 +1,49 @@
+Dec 15 11:40:18 cappa aide[1171809]: ERROR aide.errands: errand 63 failed
+Dec 15 11:40:18 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/_internal/query.py", line 391, in _read_messages
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/_internal/transport/subprocess_cli.py", line 1162, in _read_messages_impl
+Dec 15 11:40:18 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/engine.py", line 227, in loop
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/query.py", line 129, in query
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/_internal/client.py", line 56, in process_query
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/_internal/client.py", line 204, in _process_query_inner
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/claude_agent_sdk/_internal/query.py", line 1144, in receive_messages
+Dec 15 11:40:18 cappa aide[1171809]: claude_agent_sdk._errors.ResultError: Claude Code returned an error result: Reached maximum number of turns (60) (exit code: 1)
+Dec 15 11:40:18 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 875, in _work
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 948, in _phase
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 1015, in _loop
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/engine.py", line 253, in run
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/asyncio/tasks.py", line 520, in wait_for
+Dec 15 11:40:18 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/engine.py", line 241, in loop
+Dec 15 11:40:18 cappa aide[1171809]: RuntimeError: Claude Code: Claude Code returned an error result: Reached maximum number of turns (60) (exit code: 1)
+Dec 15 11:40:24 cappa aide[1171809]: ERROR aide.errands: errand 63: open_page failed
+Dec 15 11:40:24 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 982, in call
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browsing.py", line 186, in open_page
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browser.py", line 1113, in open
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/async_api/_generated.py", line 2743, in new_page
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_browser_context.py", line 353, in new_page
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 78, in send
+Dec 15 11:40:24 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 636, in wrap_api_call
+Dec 15 11:40:24 cappa aide[1171809]: playwright._impl._errors.TargetClosedError: BrowserContext.new_page: Target page, context or browser has been closed
+Dec 15 11:40:25 cappa aide[1171809]: ERROR aide.errands: errand 63: open_page failed
+Dec 15 11:40:25 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 982, in call
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browsing.py", line 186, in open_page
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browser.py", line 1113, in open
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/async_api/_generated.py", line 2743, in new_page
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_browser_context.py", line 353, in new_page
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 78, in send
+Dec 15 11:40:25 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 636, in wrap_api_call
+Dec 15 11:40:25 cappa aide[1171809]: playwright._impl._errors.TargetClosedError: BrowserContext.new_page: Target page, context or browser has been closed
+Dec 15 11:41:26 cappa aide[1171809]: ERROR aide.errands: errand 63: open_page failed
+Dec 15 11:41:26 cappa aide[1171809]: Traceback (most recent call last):
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/errands.py", line 982, in call
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browsing.py", line 186, in open_page
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/src/aide/browser.py", line 1113, in open
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/async_api/_generated.py", line 2743, in new_page
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_browser_context.py", line 353, in new_page
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 78, in send
+Dec 15 11:41:26 cappa aide[1171809]:   File "/home/filippocappa/Developer/aide/.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 636, in wrap_api_call
+Dec 15 11:41:26 cappa aide[1171809]: playwright._impl._errors.TargetClosedError: BrowserContext.new_page: Target page, context or browser has been closed

@@ -1,0 +1,8 @@
+[
+ {"id": "train", "text": "Qual è il treno più economico da Torino a Milano venerdì 18 dicembre di mattina (partenza tra le 7 e le 11)? Confronta Trenitalia e Italo: prezzo, orario e su quale sito. Non comprare niente."},
+ {"id": "amazon", "text": "Trovami su amazon.it il miglior cavo USB-C 2 m da 100 W sotto 15 €, consegnato entro venerdì 18 dicembre: dimmi il migliore con prezzo e valutazione. Non comprare niente."},
+ {"id": "flight", "text": "Trovami il volo andata e ritorno più economico da Torino a Londra (qualsiasi aeroporto di Londra) per il weekend 15–17 gennaio 2027, andata venerdì e ritorno domenica: compagnia, orari e prezzo totale. Non prenotare."},
+ {"id": "restaurant", "text": "Trovami un ristorante di sushi a Torino con un tavolo libero per 2 persone sabato 19 dicembre alle 20:30 su TheFork: nome, voto e prezzo medio. Non prenotare."},
+ {"id": "subito", "text": "Cerca su Subito.it un iPhone 15 usato a Torino sotto 450 €: dammi i 3 annunci migliori con prezzo, memoria, condizioni e link."},
+ {"id": "hotel", "text": "Cerca su Booking.com un hotel a Roma per 2 persone, 2 notti dal 22 al 24 gennaio 2027, sotto 120 € a notte e voto almeno 8,5: dammi i 3 migliori con prezzo totale, voto e zona. Non prenotare."}
+]
