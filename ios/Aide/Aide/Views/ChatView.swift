@@ -43,6 +43,15 @@ struct ChatView: View {
     /// launch and made every redraw of the chat longer (2026-12-14). Earlier messages adds a page more.
     @State private var shownCount = Self.page
     private static let page = 30
+    /// The messages as last drawn. A message or two added at the end slides in; a whole history arriving (a chat
+    /// opened, the server's copy replacing the one shown) is just there, at the bottom: each row slid in and the page
+    /// scrolled after them, so it all flew down (2026-12-16).
+    @State private var drawn: [UUID] = []
+
+    /// Only a message or two added after the ones already drawn.
+    private static func added(_ old: [UUID], _ new: [UUID]) -> Bool {
+        new.count > old.count && new.count - old.count <= 2 && Array(new.prefix(old.count)) == old
+    }
     /// Photos to go with the next message, shrunk and ready.
     @State private var photos: [PickedPhoto] = []
     /// PDFs to go with it (#78), dropped or chosen in Files.
@@ -509,7 +518,8 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .pageColumn(MessageBoxGlass.column + 16)
-                .animation(chat.messages.last.map(Self.isWeather) == true ? .spring(response: 0.5, dampingFraction: 0.68)
+                .animation(!Self.added(drawn, chat.messages.map(\.id)) ? nil
+                           : chat.messages.last.map(Self.isWeather) == true ? .spring(response: 0.5, dampingFraction: 0.68)
                            : .easeOut(duration: 0.28), value: chat.messages)
                 .animation(.easeOut(duration: 0.2), value: chat.queued)
             }
@@ -521,7 +531,18 @@ struct ChatView: View {
             #endif
             .defaultScrollAnchor(isEmpty ? (greets ? .top : .center) : .bottom)
             .onTapGesture { composerFocused = false }
-            .onChange(of: chat.messages) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: chat.messages) { old, new in
+                let ids = new.map(\.id)
+                if Self.added(old.map(\.id), ids) {
+                    scrollToBottom(proxy)
+                } else {
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    withTransaction(still) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                drawn = ids
+            }
+            .onAppear { drawn = chat.messages.map(\.id) }
             .onChange(of: chat.conversationID) { _, _ in shownCount = Self.page }
             .onChange(of: chat.pending) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.queued.count) { _, _ in scrollToBottom(proxy) }
