@@ -151,6 +151,7 @@ struct MacScreenTimeView: View {
         .sheet(item: $editing) { item in
             NavigationStack {
                 MacLockEditor(lock: item.lock, apps: item.lock.map { screenTime.lockApps[$0.id] } ?? nil,
+                              phone: item.lock.flatMap { screenTime.phoneParts[$0.id] },
                               draft: item.draft)
             }
         }
@@ -430,10 +431,21 @@ private struct MacLockEditor: View {
     @State private var allowance: Int
     /// The friend's current password, to loosen a lock that has one.
     @State private var friendPassword = ""
+    /// The iPhone's part, when the lock is in two: its own strict and free time. Until they're changed the
+    /// iPhone's rows follow this Mac's.
+    let phone: ScreenLock?
+    @State private var phoneTouched: Bool
+    @State private var phoneStrict: Bool
+    @State private var phoneAllowance: Int
+    @State private var more = false
 
     /// `draft`: a new lock as the week's popover had it.
-    init(lock: ScreenLock?, apps: Set<String>?, draft: MacLockDraft = MacLockDraft(windows: [])) {
+    init(lock: ScreenLock?, apps: Set<String>?, phone: ScreenLock? = nil, draft: MacLockDraft = MacLockDraft(windows: [])) {
         self.lock = lock
+        self.phone = phone
+        _phoneTouched = State(initialValue: phone != nil)
+        _phoneStrict = State(initialValue: phone?.isStrict ?? false)
+        _phoneAllowance = State(initialValue: phone?.allowance ?? 0)
         let rule = lock?.unlock
         _wayOut = State(initialValue: rule?.how ?? "reason")
         _textLength = State(initialValue: rule?.length ?? 300)
@@ -506,9 +518,10 @@ private struct MacLockEditor: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 if on, let live { holdingNow(live) }
+                closesCard
                 MacCard {
                     HStack {
-                        Text("When").font(.headline)
+                        Text("2 · When").font(.headline)
                         Spacer()
                         if !windows.isEmpty && !on {
                             Button("Clear") { windows = [] }.buttonStyle(.borderless)
@@ -519,27 +532,11 @@ private struct MacLockEditor: View {
                                 .map(WeekGrid.Layer.init),
                              editing: $windows, tint: tint, hourHeight: 26, disabled: on)
                 }
-                closesCard
-                MacCard {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Strict").font(.headline)
-                            Text(on && lock?.isStrict == false
-                                 ? "It's on now: making it strict locks this page until it's over."
-                                 : lock.flatMap { screenTime.phoneParts[$0.id] } != nil
-                                 ? "On this Mac: no Open anyway once it's on. The iPhone has its own (set there)."
-                                 : "No Open anyway: once it's on, it doesn't end early.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("Strict", isOn: $strict)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .disabled(on && lock?.isStrict == true)
-                    }
+                hardCard
+                moreCard
+                if more {
+                    wayOutCard
                 }
-                wayOutCard
-                extrasCard
                 if hasPassword {
                     MacCard {
                         Text("Friend's password").font(.headline)
@@ -617,7 +614,7 @@ private struct MacLockEditor: View {
     /// What it closes: Distractions, a list, or apps of its own.
     private var closesCard: some View {
         MacCard {
-            Text("Closes").font(.headline)
+            Text("1 · What it closes").font(.headline)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     chip("Distractions", selected: list == nil && !ownApps) { list = nil; ownApps = false }
@@ -718,7 +715,7 @@ private struct MacLockEditor: View {
         defer { isBusy = false }
         if await screenTime.save(live, title: name, windows: windows, enabled: enabled, strict: strict, list: list,
                                  apps: list == nil && ownApps ? apps : nil, color: color, unlock: rule,
-                                 warn: warn, allowance: allowance, password: friendPassword) {
+                                 warn: warn, allowance: allowance, password: friendPassword, phone: phoneChoice) {
             dismiss()
         }
     }
@@ -795,40 +792,108 @@ private struct MacLockEditor: View {
         .disabled(ruleLocked)
     }
 
-    /// A heads-up before it starts, and minutes of breaks each time it holds.
-    private var extrasCard: some View {
-        MacCard {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Heads-up").font(.headline)
-                    Text("Pebble says so before it starts.").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Picker("Heads-up", selection: $warn) {
-                    Text("None").tag(0)
-                    ForEach([1, 5, 10, 15, 30, 60], id: \.self) { Text("\($0) min before").tag($0) }
-                }
-                .labelsHidden().fixedSize()
-            }
+    /// 3: how hard, on this Mac and on the iPhone: strict, and free time.
+    private var hardCard: some View {
+        let phoneOn = phone?.locked == true
+        return MacCard {
+            Text("3 · How hard").font(.headline)
+            hardRow("This Mac", strict: $strict, allowance: $allowance,
+                    strictLocked: on && lock?.isStrict == true, most: on ? (live?.allowance ?? 0) : nil)
             Divider()
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Breaks").font(.headline)
-                    Text(on ? "It's on now: the allowance can only shrink until it's over."
-                         : "Minutes you can take out of it each time it holds, a few at a time, no reason asked.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            hardRow("iPhone",
+                    strict: Binding(get: { phoneTouched ? phoneStrict : strict },
+                                    set: { touchPhone(); phoneStrict = $0 }),
+                    allowance: Binding(get: { phoneTouched ? phoneAllowance : allowance },
+                                       set: { touchPhone(); phoneAllowance = $0 }),
+                    strictLocked: phoneOn && phone?.isStrict == true,
+                    most: phoneOn ? (phone?.allowance ?? 0) : nil)
+            Text("Strict: no Open anyway, it doesn't end early. Free time: minutes you can take out of it each time "
+                 + "it holds, a few at a time. The iPhone follows this Mac unless you change it.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func hardRow(_ device: String, strict: Binding<Bool>, allowance: Binding<Int>, strictLocked: Bool,
+                         most: Int?) -> some View {
+        HStack(spacing: 16) {
+            Text(device).font(.subheadline.weight(.semibold)).frame(width: 80, alignment: .leading)
+            Toggle("Strict", isOn: strict).toggleStyle(.switch).disabled(strictLocked)
+            Spacer()
+            Text("Free time").font(.subheadline).foregroundStyle(.secondary)
+            Picker("Free time", selection: allowance) {
+                Text("None").tag(0)
+                ForEach(Set([5, 10, 15, 20, 30, 45, 60, 90, 120, allowance.wrappedValue]).sorted()
+                            .filter { $0 > 0 && (most == nil || $0 <= most!) }, id: \.self) {
+                    Text("\($0) min").tag($0)
                 }
-                Spacer()
-                Picker("Breaks", selection: $allowance) {
-                    Text("None").tag(0)
-                    ForEach([5, 10, 15, 20, 30, 45, 60, 90, 120].filter { !on || $0 <= (live?.allowance ?? 0) }, id: \.self) {
-                        Text("\($0) min").tag($0)
+            }
+            .labelsHidden().fixedSize()
+        }
+    }
+
+    /// The first change on the iPhone's row starts it from what this Mac has.
+    private func touchPhone() {
+        guard !phoneTouched else { return }
+        phoneStrict = strict
+        phoneAllowance = allowance
+        phoneTouched = true
+    }
+
+    private var phoneChoice: ScreenTimeService.PhoneChoice {
+        let mine = phoneTouched ? (phoneStrict, phoneAllowance) : (strict, allowance)
+        if lock?.once == true { return .unchanged }
+        if mine == (strict, allowance) { return phone == nil ? .unchanged : .same }
+        return .own(strict: mine.0, allowance: mine.1)
+    }
+
+    /// The rest, folded: a heads-up, and the way out.
+    private var moreCard: some View {
+        MacCard {
+            Button {
+                withAnimation(.snappy) { more.toggle() }
+            } label: {
+                HStack {
+                    Text("More").font(.headline)
+                    Spacer()
+                    if !more {
+                        Text(moreLine).font(.subheadline).foregroundStyle(.secondary)
                     }
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(more ? 180 : 0))
+                        .foregroundStyle(.secondary)
                 }
-                .labelsHidden().fixedSize()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if more {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Heads-up").font(.subheadline.weight(.semibold))
+                        Text("Pebble says so before it starts.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Heads-up", selection: $warn) {
+                        Text("None").tag(0)
+                        ForEach(Set([1, 5, 10, 15, 30, 60, warn]).sorted().filter { $0 > 0 }, id: \.self) {
+                            Text("\($0) min before").tag($0)
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
             }
         }
+    }
+
+    private var moreLine: String {
+        let heads = warn > 0 ? "Heads-up \(warn) min" : "No heads-up"
+        let way = switch wayOut {
+        case UnlockRule.text: "type a text"
+        case UnlockRule.restart: "restart first"
+        case UnlockRule.password: "a friend's password"
+        case UnlockRule.hours: "only at set hours"
+        default: "a reason"
+        }
+        return "\(heads) · way out: \(way)"
     }
 }
 

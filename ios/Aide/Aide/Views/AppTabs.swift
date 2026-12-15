@@ -83,6 +83,9 @@ struct TabCapsule: View {
     let tab: AppTab
     let waiting: Int
     let pick: (AppTab) -> Void
+    #if os(iOS)
+    @State private var scroller = BarScroller()
+    #endif
 
     var body: some View {
         let _ = PerfLog.body("TabCapsule")
@@ -113,6 +116,10 @@ struct TabCapsule: View {
         .padding(5)
         .glass(in: Capsule())
         #if os(iOS)
+        // A swipe that starts on the bar scrolls the page under it; a tap is still a tab (a drag starts at 8 pt).
+        .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { scroller.move($0) }
+            .onEnded { scroller.end($0) })
         .padding(.horizontal, 22)
         .padding(.bottom, -6)
         .sensoryFeedback(.selection, trigger: tab)
@@ -123,6 +130,62 @@ struct TabCapsule: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// The page's scrolling for a swipe that began on the tab bar (2026-12-15: the bar floats over the page's last rows,
+/// and a swipe started on it did nothing). The page is the scroll view just above the bar, found once per swipe in
+/// UIKit (a List is one too), and moved as the finger moves, then on by the swipe's speed.
+@MainActor
+final class BarScroller {
+    private weak var target: UIScrollView?
+    private var startOffset: CGFloat = 0
+    /// Points of content per point of finger: -1 for a flipped scroll view (a chat drawn bottom up).
+    private var factor: CGFloat = 1
+    private var vertical: Bool?
+
+    func move(_ drag: DragGesture.Value) {
+        if vertical == nil {
+            vertical = abs(drag.translation.height) > abs(drag.translation.width)
+            if vertical == true { begin(at: drag.startLocation) }
+        }
+        guard vertical == true, let target else { return }
+        target.contentOffset.y = clamped(startOffset - factor * drag.translation.height, in: target)
+    }
+
+    func end(_ drag: DragGesture.Value) {
+        defer { vertical = nil; target = nil }
+        guard vertical == true, let target else { return }
+        let to = clamped(startOffset - factor * drag.predictedEndTranslation.height, in: target)
+        UIView.animate(withDuration: 0.45, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            target.contentOffset.y = to
+        }
+    }
+
+    private func begin(at point: CGPoint) {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+        // Just above the bar (its room is 62 pt): what's there is the page, not the bar.
+        var view = window?.hitTest(CGPoint(x: point.x, y: point.y - TabCapsule.room - 8), with: nil)
+        while let v = view, !(v is UIScrollView && Self.scrollsUpAndDown(v as! UIScrollView)) { view = v.superview }
+        guard let scroll = view as? UIScrollView else { return }
+        target = scroll
+        startOffset = scroll.contentOffset.y
+        let a = scroll.convert(CGPoint(x: 0, y: 0), from: nil), b = scroll.convert(CGPoint(x: 0, y: 1), from: nil)
+        factor = b.y - a.y < 0 ? -1 : 1
+    }
+
+    private static func scrollsUpAndDown(_ scroll: UIScrollView) -> Bool {
+        scroll.isScrollEnabled && scroll.contentSize.height + scroll.adjustedContentInset.top
+            + scroll.adjustedContentInset.bottom > scroll.bounds.height + 1
+    }
+
+    private func clamped(_ y: CGFloat, in scroll: UIScrollView) -> CGFloat {
+        let top = -scroll.adjustedContentInset.top
+        let bottom = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        return min(max(y, top), max(bottom, top))
+    }
+}
+#endif
 
 /// How many things wait for your OK: a small red count.
 struct WaitingBadge: View {

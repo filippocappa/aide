@@ -443,7 +443,9 @@ private struct LockEditor: View {
     @State private var askingDelete = false
     /// The Mac's part, when the lock is in two: its own strict and free time.
     let mac: ScreenLock?
-    @State private var macOwn: Bool
+    /// The Mac's rules follow this iPhone's until they're changed.
+    @State private var macTouched: Bool
+    @State private var more = false
     @State private var macStrict: Bool
     @State private var macAllowance: Int
 
@@ -454,7 +456,7 @@ private struct LockEditor: View {
     init(lock: ScreenLock?, apps: LockApps, windows: [LockWindow] = [], mac: ScreenLock? = nil) {
         self.lock = lock
         self.mac = mac
-        _macOwn = State(initialValue: mac != nil)
+        _macTouched = State(initialValue: mac != nil)
         _macStrict = State(initialValue: mac?.isStrict ?? lock?.isStrict ?? false)
         _macAllowance = State(initialValue: mac?.allowance ?? lock?.allowance ?? 0)
         _way = State(initialValue: WayOut(lock?.unlock))
@@ -473,96 +475,20 @@ private struct LockEditor: View {
 
     private var apps: LockApps { LockApps(only: only, selection: only ? blocked : kept) }
 
+    /// Three steps (2026-12-15, "I don't understand how making a lock works"): what it blocks (a list), when (the
+    /// week), how hard on each device (strict, free time). The colour, the heads-up and the way out are under More.
     var body: some View {
         Form {
             Section {
                 TextField("Name", text: $title)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LockColorSwatches(color: $color, title: title, size: 26)
-                }
             }
             .listRowBackground(Theme.row)
-            Section {
-                NavigationLink {
-                    LockWeekPage(title: title.isEmpty ? "When" : title, windows: $windows,
-                                 others: screenTime.locks.filter { !$0.once && $0.id != lock?.id }.map(WeekGrid.Layer.init),
-                                 tint: tint, disabled: lock?.locked == true)
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(windows.isEmpty ? "Paint when it holds" : "When")
-                        WeekGrid(editing: .constant(windows), tint: tint, hourHeight: 5, interactive: false)
-                    }
-                    .padding(.vertical, 4)
-                }
-                if lock != nil { Toggle("On", isOn: $enabled).tint(Theme.toggle).disabled(lock?.locked == true) }
-            } footer: {
-                Text(lock?.locked == true ? "It's on now: change it once it's over, or end it early."
-                     : "Paint the hours on the week. Blocks that touch, across midnight too, hold as one: Sunday "
-                        + "23:00 to Monday 07:00 is one night.")
-            }
-            .listRowBackground(Theme.row)
-            .disabled(closedHours)
-            Section {
-                ListPicker(list: $list, allowOnly: true)
-                if let chosen = screenTime.list(list), listEmptyHere {
-                    PickRow(title: chosen.isOnly ? "Stays open on this phone" : "Apps it blocks on this phone",
-                            value: listPicked == FamilyActivitySelection() ? "Pick"
-                                : LockApps(only: true, selection: listPicked).text) { listPicking = true }
-                }
-                if list == nil {
-                    Picker("Lock", selection: $only) {
-                        Text("Everything except…").tag(false)
-                        Text("Only some apps").tag(true)
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    PickRow(title: only ? "Apps to lock" : "Stays open", value: appsValue) { picking = true }
-                }
-            } header: {
-                Text("Apps")
-            } footer: {
-                Text(listEmptyHere ? listEmptyFooter
-                     : list != nil ? ListPicker.footer(screenTime, list)
-                     : only ? (blocked == FamilyActivitySelection() ? "Pick what to lock: nothing is locked until you do."
-                             : "Only these are locked; everything else stays open. Picking a category (Social) "
-                                + "covers apps you install later too.")
-                     : "Everything else is locked. Pick Aide too, so you can still end the lock early. Calls always "
-                        + "work. Pick single apps here: a whole category can't be kept open.")
-            }
-            .listRowBackground(Theme.row)
-            .disabled(lock?.locked == true)
-            Section {
-                Toggle(macOwn ? "Strict on this iPhone" : "Strict", isOn: $strict).tint(Theme.toggle)
-            } footer: {
-                Text(lock?.locked == true && lock?.isStrict == false
-                     ? "It's on now: making it strict locks this page until it's over."
-                     : "Once it's on, it doesn't end early, not with a reason or through Aide, and this page is "
-                        + "locked until it's over.")
-            }
-            .listRowBackground(Theme.row)
-            .disabled(lock?.locked == true && lock?.isStrict == true)
-            wayOutSection
-            Section {
-                Picker("Heads-up before it starts", selection: $warn) {
-                    ForEach(Set(Self.warns + [warn]).sorted(), id: \.self) { m in
-                        Text(m == 0 ? "Off" : "\(m) min").tag(m)
-                    }
-                }
-                Picker(macOwn ? "Free time on this iPhone" : "Allowance", selection: $allowance) {
-                    ForEach(allowanceChoices, id: \.self) { m in
-                        Text(m == 0 ? "None" : "\(m) min each time").tag(m)
-                    }
-                }
-                .disabled(closedHours)
-            } footer: {
-                Text("A heads-up is a notification before the lock starts. An allowance is free time while it holds: "
-                     + "its apps stay open until you've used them that long (real use, not the clock), then they "
-                     + "lock until it's over. A lock that keeps only some "
-                     + "apps open takes it as breaks instead. "
-                     + (lock?.locked == true ? "It's on now: the allowance can only get smaller until it's over." : ""))
-            }
-            .listRowBackground(Theme.row)
-            if lock?.once != true { macSection }
+            whatSection
+            whenSection
+            hardSection(phone: true)
+            if lock?.once != true { hardSection(phone: false) }
+            moreSection
+            if more { wayOutSection }
             if let lock {
                 Section {
                     Button("Delete lock", role: .destructive) {
@@ -576,6 +502,12 @@ private struct LockEditor: View {
             }
             if let error = screenTime.lastError {
                 Text(error).foregroundStyle(.red).listRowBackground(Theme.row)
+            }
+        }
+        .onAppear {
+            // A new lock starts on a list: the first with apps on this phone.
+            if lock == nil, list == nil {
+                list = (screenTime.lists.first { screenTime.listPick($0.id) != nil } ?? screenTime.lists.first)?.id
             }
         }
         .scrollContentBackground(.hidden)
@@ -609,39 +541,149 @@ private struct LockEditor: View {
 
     private var tint: Color { Theme.lockTint(color, title: title) }
 
-    /// The Mac's own strict and free time: the lock in two parts, sharing the name, hours and list.
-    private var macSection: some View {
+    /// 1: what it blocks. A list, which has its iPhone and Mac halves; a lock with its own apps (Coach's, older
+    /// ones) keeps them.
+    private var whatSection: some View {
         Section {
-            Toggle("Different on the Mac", isOn: $macOwn).tint(Theme.toggle)
-                .disabled(mac?.locked == true && mac?.isStrict == true)
-            if macOwn {
-                Toggle("Strict on the Mac", isOn: $macStrict).tint(Theme.toggle)
-                    .disabled(mac?.locked == true && mac?.isStrict == true)
-                Picker("Free time on the Mac", selection: $macAllowance) {
-                    ForEach(macAllowanceChoices, id: \.self) { m in
-                        Text(m == 0 ? "None" : "\(m) min each time").tag(m)
-                    }
+            ListPicker(list: $list, allowOnly: true, ownApps: lock != nil && lock?.list == nil)
+            if let chosen = screenTime.list(list), listEmptyHere {
+                PickRow(title: chosen.isOnly ? "Stays open on this phone" : "Apps it blocks on this phone",
+                        value: listPicked == FamilyActivitySelection() ? "Pick"
+                            : LockApps(only: true, selection: listPicked).text) { listPicking = true }
+            }
+            if list == nil {
+                Picker("Lock", selection: $only) {
+                    Text("Everything except…").tag(false)
+                    Text("Only some apps").tag(true)
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                PickRow(title: only ? "Apps to lock" : "Stays open", value: appsValue) { picking = true }
+            }
+            NavigationLink { ListEditor(list: nil) } label: {
+                Label("New list", systemImage: "plus")
             }
         } header: {
-            Text("On the Mac")
+            Text("1 · What it blocks")
         } footer: {
-            Text(macOwn
-                 ? "The Mac holds it with its own strict and free time; the name, hours and list are the same. Ending it "
-                    + "early on one leaves the other on."
-                 : "The Mac holds it just as this iPhone does. Turn this on to make it strict there, or give it its "
-                    + "own free time.")
+            Text(listEmptyHere ? listEmptyFooter
+                 : list != nil ? (screenTime.list(list).map(listLine) ?? "")
+                 : "Its own apps, on this iPhone only. A list is easier: it has the iPhone's and the Mac's apps.")
+        }
+        .listRowBackground(Theme.row)
+        .disabled(lock?.locked == true)
+    }
+
+    /// "Blocks 8 apps and 1 category here, 38 apps and websites on the Mac."
+    private func listLine(_ chosen: ScreenList) -> String {
+        let here = screenTime.listPick(chosen.id).map { LockApps(only: true, selection: $0).text.lowercased() }
+        let verb = chosen.isOnly ? "Keeps open" : "Blocks"
+        let phone = here.map { "\(verb) \($0) on this iPhone" } ?? "Nothing on this iPhone yet"
+        let mac = chosen.mac.isEmpty ? "nothing on the Mac yet" : "\(chosen.mac.count) apps and sites on the Mac"
+        return "\(phone), \(mac). Change them under App lists."
+    }
+
+    /// 2: when.
+    private var whenSection: some View {
+        Section {
+            NavigationLink {
+                LockWeekPage(title: title.isEmpty ? "When" : title, windows: $windows,
+                             others: screenTime.locks.filter { !$0.once && $0.id != lock?.id }.map(WeekGrid.Layer.init),
+                             tint: tint, disabled: lock?.locked == true)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(windows.isEmpty ? "Paint when it holds" : "Change the hours")
+                    WeekGrid(editing: .constant(windows), tint: tint, hourHeight: 5, interactive: false)
+                }
+                .padding(.vertical, 4)
+            }
+            if lock != nil { Toggle("On", isOn: $enabled).tint(Theme.toggle).disabled(lock?.locked == true) }
+        } header: {
+            Text("2 · When")
+        } footer: {
+            if lock?.locked == true { Text("It's on now: change it once it's over, or end it early.") }
+        }
+        .listRowBackground(Theme.row)
+        .disabled(closedHours)
+    }
+
+    /// 3: how hard, on this iPhone or on the Mac: strict, and free time.
+    private func hardSection(phone: Bool) -> some View {
+        let part = phone ? lock : (mac ?? lock)
+        let on = part?.locked == true
+        let strictOn = Binding(get: { phone || !macTouched ? strict : macStrict },
+                               set: { if phone { strict = $0 } else { touchMac(); macStrict = $0 } })
+        let free = Binding(get: { phone || !macTouched ? allowance : macAllowance },
+                           set: { if phone { allowance = $0 } else { touchMac(); macAllowance = $0 } })
+        let choices = phone ? allowanceChoices : macAllowanceChoices
+        return Section {
+            Toggle("Strict", isOn: strictOn).tint(Theme.toggle)
+                .disabled(on && part?.isStrict == true)
+            Picker("Free time", selection: free) {
+                ForEach(choices, id: \.self) { m in Text(m == 0 ? "None" : "\(m) min").tag(m) }
+            }
+            .disabled(closedHours)
+        } header: {
+            Text(phone ? "3 · How hard · this iPhone" : "How hard · the Mac")
+        } footer: {
+            if phone {
+                Text("Strict: it can't be ended early, and this page stays locked while it's on. Free time: minutes "
+                     + "you can use its apps each time before it really locks.")
+            } else {
+                Text(macTouched && (macStrict, macAllowance) != (strict, allowance)
+                     ? "The Mac has its own: the name, the hours and the list are the same. Ending it early on one "
+                        + "leaves the other on."
+                     : "The Mac follows this iPhone unless you change it here.")
+            }
         }
         .listRowBackground(Theme.row)
     }
 
+    /// The rest, folded: the colour, a heads-up, the way out.
+    private var moreSection: some View {
+        Section {
+            Button {
+                withAnimation { more.toggle() }
+            } label: {
+                HStack {
+                    Text("More").foregroundStyle(.primary)
+                    Spacer()
+                    Text(more ? "" : "Colour, heads-up, way out").foregroundStyle(.secondary)
+                    Image(systemName: more ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
+                }
+            }
+            if more {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LockColorSwatches(color: $color, title: title, size: 26)
+                }
+                Picker("Heads-up before it starts", selection: $warn) {
+                    ForEach(Set(Self.warns + [warn]).sorted(), id: \.self) { m in
+                        Text(m == 0 ? "Off" : "\(m) min").tag(m)
+                    }
+                }
+            }
+        }
+        .listRowBackground(Theme.row)
+    }
+
+    /// The Mac's own strict and free time: the lock in two parts, sharing the name, hours and list.
+    /// The first change on the Mac's rows starts them from what this iPhone has.
+    private func touchMac() {
+        guard !macTouched else { return }
+        macStrict = strict
+        macAllowance = allowance
+        macTouched = true
+    }
+
     private var macChoice: ScreenTimeService.MacChoice {
-        macOwn ? .own(strict: macStrict, allowance: macAllowance) : (mac == nil ? .unchanged : .same)
+        let mine = macTouched ? (macStrict, macAllowance) : (strict, allowance)
+        if mine == (strict, allowance) { return mac == nil ? .unchanged : .same }
+        return .own(strict: mine.0, allowance: mine.1)
     }
 
     /// While the Mac's part is on its free time can only shrink.
     private var macAllowanceChoices: [Int] {
-        let all = Set(Self.allowances + [macAllowance]).sorted()
+        let all = Set(Self.allowances + [macAllowance, allowance]).sorted()
         guard let mac, mac.locked else { return all }
         return all.filter { $0 <= (mac.allowance ?? 0) }
     }
@@ -1093,10 +1135,12 @@ private struct ListPicker: View {
     @Binding var list: Int?
     /// Allow lists ("only these stay open") work in locks; limits and rations count what's on a list, so not those.
     var allowOnly = false
+    /// "Its own apps": limits and rations, and a lock that already has them. A new lock takes a list.
+    var ownApps = true
 
     var body: some View {
         Picker("List", selection: $list) {
-            Text("Its own apps").tag(Int?.none)
+            if ownApps || list == nil { Text("Its own apps").tag(Int?.none) }
             ForEach(screenTime.lists.filter { allowOnly || !$0.isOnly || $0.id == list }) { list in
                 Text(list.isOnly ? "\(list.name) (only these open)" : list.name).tag(Int?.some(list.id))
             }

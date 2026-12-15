@@ -546,8 +546,9 @@ final class ScreenTimeService: ObservableObject {
     func save(_ lock: ScreenLock?, title: String, windows: [LockWindow], enabled: Bool,
               strict: Bool, list: Int? = nil, apps: Set<String>?,
               color: String? = nil, unlock: UnlockRule? = nil, warn: Int? = nil, allowance: Int? = nil,
-              password: String? = nil) async -> Bool {
+              password: String? = nil, phone: PhoneChoice = .unchanged) async -> Bool {
         await change {
+            var macPart = lock?.id
             if let lock {
                 let on = lock.locked
                 let moved = !on && windows != LockClock.pieces(lock)
@@ -570,6 +571,35 @@ final class ScreenTimeService: ObservableObject {
                                                                  warn: warn, allowance: allowance))
                 self.lockApps[made.id] = apps == self.usualApps ? nil : apps
                 MacLockApps.perLock = self.lockApps
+                macPart = made.id
+            }
+            guard let id = macPart else { return }
+            try await self.savePhonePart(id, twin: lock.flatMap { self.phoneParts[$0.id] }, phone,
+                                         password: password?.isEmpty == false ? password : nil)
+        }
+    }
+
+    /// What a saved lock does on the iPhone: as it was, the same as here (one lock), or its own strict and free time
+    /// (a lock in two parts).
+    enum PhoneChoice: Equatable {
+        case unchanged, same
+        case own(strict: Bool, allowance: Int)
+    }
+
+    private func savePhonePart(_ id: Int, twin: ScreenLock?, _ choice: PhoneChoice, password: String?) async throws {
+        switch choice {
+        case .unchanged:
+            return
+        case .same:
+            if twin != nil { _ = try await api.joinLock(id, password: password) }
+        case let .own(phoneStrict, phoneAllowance):
+            let part: ScreenLock
+            if let twin { part = twin } else { part = try await api.splitLock(id, device: "mac").twin }
+            // While it's on the iPhone's part can only get stricter, as any lock.
+            let strict: Bool? = phoneStrict == part.isStrict || (part.locked && !phoneStrict) ? nil : phoneStrict
+            let allowance: Int? = phoneAllowance == (part.allowance ?? 0) ? nil : phoneAllowance
+            if strict != nil || allowance != nil {
+                _ = try await api.updateLock(part.id, LockPatch(strict: strict, allowance: allowance, password: password))
             }
         }
     }
