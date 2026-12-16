@@ -1873,7 +1873,11 @@ Questions in the exam's format (below), from the material's level up to the exam
 > [!success]- Answer
 > **C**. Why it's right, and why the tempting wrong option is wrong (named by what it says, not its letter).
 The right answers' letters spread evenly over the options. Each wrong option is as long, specific and well-made as \
-the right one: a student must never be able to pick the right one for being the longest or the most careful.
+the right one: a student must never be able to pick the right one for being the longest or the most careful. \
+Ask what the material teaches, not what a slide happens to show: never a question whose answer is a number, \
+a row or a detail of a slide's table, chart or figure that the student would have to remember ("According to the \
+data on p. 42…", "In Figure 14.10…"). A question that uses data gives its numbers in the question and asks what \
+they mean or what follows from them, as the course's exercises do.
 
 Figures: where a graph or diagram on one of the pages shown to you as images explains something better than \
 words (a curve shifting, a model's diagram, a chart of data), put it in the explanation where it belongs, on a line \
@@ -2058,7 +2062,10 @@ penalty). Then the questions, numbered from 1, multiple choice first, each exact
 
 An open question's points are in brackets after its number, and its marking adds up to them. Exactly one option is \
 right in each multiple-choice question, and the wrong ones are plausible and as long and specific as the right one \
-(never pickable for being the longest); the right answers' letters spread evenly over the options. Topic: names the \
+(never pickable for being the longest); the right answers' letters spread evenly over the options. Ask what the \
+material teaches, not what a slide happens to show: never a question whose answer is a number, a row or a detail of \
+a slide's table, chart or figure that the student would have to remember. A question that uses data gives its \
+numbers in the question and asks what they mean or what follows from them, as the course's exercises do. Topic: names the \
 one topic the question is mostly on, by its title as listed. No headings, no text before the first question or after \
 the last; every line of \
 an answer starts with "> ". Work each answer out before you write the question down: the paper is final as written, \
