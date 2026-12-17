@@ -97,6 +97,7 @@
 		341C05338838D65A3020EBDC /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D443D985D7B7DABE315411B /* HomeView.swift */; };
 		37C256159F3B5D5EBF6B2A03 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 6E1B259BBCE24A81EE5735B1 /* AppIcon.icon */; };
 		37E7FDC4F3AD9DD0671521BB /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */; };
+		3911D56046D22C163161E758 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = E3C7F21CA56244D910E60987 /* AppIcon.icon */; };
 		39C0A442C2389D3F0DDD10C7 /* ExtensionFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0928182D21C8097D7F33B00 /* ExtensionFiles.swift */; };
 		3A26A74703E9EFEF7ADCD4DB /* Drops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97DA5F380FF3736EA25D8301 /* Drops.swift */; };
 		3A5B21289142C95A31CC24F3 /* StudySessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F052E49EFFBA77932E41460B /* StudySessionView.swift */; };
@@ -713,6 +714,7 @@
 		E18F516CEE4E57ACE6B7713F /* MacFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFonts.swift; sourceTree = "<group>"; };
 		E271A9C084A21D473B7EAFD9 /* icon-16.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-16.png"; sourceTree = "<group>"; };
 		E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyPlanView.swift; sourceTree = "<group>"; };
+		E3C7F21CA56244D910E60987 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		E52653CC414F86E6DB77A032 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		E5D42096136F2F92641EAC10 /* MealIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealIntents.swift; sourceTree = "<group>"; };
 		E5EB8695757560B5E023263D /* AideMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AideMacApp.swift; sourceTree = "<group>"; };
@@ -1161,6 +1163,7 @@
 			isa = PBXGroup;
 			children = (
 				6A147F7C9D2F45BFBBA85FCD /* AideGuard.entitlements */,
+				E3C7F21CA56244D910E60987 /* AppIcon.icon */,
 				7C464F08A7716AB55667B694 /* GuardDelegate.swift */,
 				16516C5C551D1E9678BABF8D /* Info.plist */,
 				BA63D7E72288B4B8B9EF3A35 /* main.swift */,
@@ -1489,6 +1492,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3911D56046D22C163161E758 /* AppIcon.icon in Resources */,
 				70A35821E9F0A7EDD13822DD /* Extension in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

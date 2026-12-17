@@ -16,6 +16,9 @@ from pathlib import Path
 OUT = Path(__file__).parent.parent / "logo"
 # The app icon is an Icon Composer document: its colours per appearance live in its icon.json.
 APP_ICON = Path(__file__).parent.parent.parent / "ios" / "Aide" / "Aide" / "AppIcon.icon" / "Assets"
+# Aide Guard's icon (the Mac's Login Items, its permission prompts): the same icon with Pebble asleep, as it shows
+# over an app a lock holds. Its icon.json is a copy of the app's.
+GUARD_ICON = Path(__file__).parent.parent.parent / "ios" / "Aide" / "Guard" / "AppIcon.icon" / "Assets"
 SUPPORT = Path(__file__).parent.parent.parent / "ios" / "Aide" / "Aide" / "Support"
 
 SLATE = "#34413F"  # Pebble
@@ -335,11 +338,13 @@ def write_svgs() -> None:
     write_swift()
     # The app icon's layers on Icon Composer's 1024 canvas, no tile: Pebble, and over it the light as the app draws
     # it (Figure.swift's `shaded`, 2026-12-10): a glossy spot up and left, the lower half in shade.
-    APP_ICON.mkdir(parents=True, exist_ok=True)
     size = '<svg width="1024" height="1024" '
-    (APP_ICON / "pebble.svg").write_text(svg(EXPRESSIONS["calm"], fill=SLATE, scale=1.2).replace("<svg ", size, 1))
-    (APP_ICON / "shine.svg").write_text(lit(EXPRESSIONS["calm"], shine=True).replace("<svg ", size, 1))
-    (APP_ICON / "shade.svg").write_text(lit(EXPRESSIONS["calm"], shine=False).replace("<svg ", size, 1))
+    for folder, face in ((APP_ICON, "calm"), (GUARD_ICON, "sleeping")):
+        folder.mkdir(parents=True, exist_ok=True)
+        eyes = EXPRESSIONS[face]
+        (folder / "pebble.svg").write_text(svg(eyes, fill=SLATE, scale=1.2).replace("<svg ", size, 1))
+        (folder / "shine.svg").write_text(lit(eyes, shine=True).replace("<svg ", size, 1))
+        (folder / "shade.svg").write_text(lit(eyes, shine=False).replace("<svg ", size, 1))
 
 
 # -- idle animation: slow breathing, a blink every few seconds ------------------
