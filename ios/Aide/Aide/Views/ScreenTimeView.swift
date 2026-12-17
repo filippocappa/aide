@@ -186,6 +186,9 @@ struct ScreenTimeView: View {
                     LimitRow(limit: limit) { unlockingLimit = limit }
                 }
             }
+            if screenTime.limits.isEmpty {
+                Text("None yet").foregroundStyle(.secondary)
+            }
         } header: {
             SectionAdd(title: "Daily limits", add: "New limit") { addingLimit = true }
                 .disabled(!screenTime.isAuthorized)
@@ -340,7 +343,8 @@ private struct LockRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(lock.title)
-                Text(group.isEmpty ? lock.summary : LockClock.span(group)).font(.subheadline).foregroundStyle(.secondary)
+                Text(Self.unbroken(group.isEmpty ? lock.summary : LockClock.span(group)))
+                    .font(.subheadline).foregroundStyle(.secondary)
                 if let status {
                     Text(status).font(.caption.weight(.semibold))
                 }
@@ -376,6 +380,12 @@ private struct LockRow: View {
         } else {
             Task { await screenTime.setEnabled(lock, on) }
         }
+    }
+
+    /// "Fri 08:00–11:00" kept on one line (#93: it broke after the dash): a line may break only after a comma.
+    static func unbroken(_ text: String) -> String {
+        text.replacingOccurrences(of: "–", with: "\u{2060}–\u{2060}")
+            .replacingOccurrences(of: #" (?=\d)"#, with: "\u{00A0}", options: .regularExpression)
     }
 
     /// What this phone's pick leaves it locking, when that's nothing.
