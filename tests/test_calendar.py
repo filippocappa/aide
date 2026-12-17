@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -397,6 +397,43 @@ def test_reads_of_a_window_at_once_share_one_and_a_change_drops_it():
     c.create("Home", "Gym", at(20, 18), at(20, 19))
     c.events(at(20, 0), at(21, 0))
     assert home.searches == 3  # Aide's own change: read again
+
+
+def _on(day: date, hour: int, uid: str, title: str, all_day: bool = False):
+    ev = icalendar.Event()
+    ev.add("uid", uid)
+    ev.add("summary", title)
+    if all_day:
+        ev.add("dtstart", day)
+        ev.add("dtend", day + timedelta(days=1))
+    else:
+        ev.add("dtstart", datetime.combine(day, time(hour), ROME))
+        ev.add("dtend", datetime.combine(day, time(hour + 1), ROME))
+    return ev
+
+
+def test_weeks_come_from_shared_blocks_each_event_once():
+    """The app's week cards each ask for a week: those in one block share a read, and each gets only its own week."""
+    from aide.icloud import BLOCK, BLOCK_EPOCH
+    block = BLOCK_EPOCH + timedelta(days=BLOCK * 12)  # a Monday, a block's first day
+    home = _SlowCal([_on(block, 9, "a", "First week"), _on(block + timedelta(days=8), 9, "b", "Second week"),
+                     _on(block + timedelta(days=27), 9, "c", "Block's last day"),
+                     _on(block + timedelta(days=28), 0, "d", "Next block", all_day=True)])
+    c = _icloud({"Home": home})
+
+    def week(monday: date) -> list[str]:
+        begin = datetime.combine(monday, time.min, ROME)
+        return [e.title for e in c.events(begin, begin + timedelta(days=7))]
+
+    assert week(block) == ["First week"]
+    assert week(block + timedelta(days=7)) == ["Second week"]
+    assert week(block + timedelta(days=21)) == ["Block's last day"]
+    assert home.searches == 1  # one block for the three
+    # Across two blocks (the fake answers every search with everything, so both have each event): each once.
+    assert week(block + timedelta(days=25)) == ["Block's last day", "Next block"]
+    assert home.searches == 2
+    c.events(datetime.combine(block, time(8), ROME), datetime.combine(block, time(10), ROME))
+    assert home.searches == 3  # a short window is read as it is
 
 
 def test_every_calendar_failing_still_raises():

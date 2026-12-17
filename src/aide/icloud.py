@@ -23,6 +23,15 @@ ICLOUD_URL = "https://caldav.icloud.com/"
 # dozen times as they open, and those reads took turns on the one iCloud session (13 at once: 13 s, 2026-12-16).
 # Aide's own changes drop them; one made in Calendar on a device shows within this.
 FRESH = 30.0
+# A window of a week or more is read as the blocks of BLOCK days it falls in (Mondays from BLOCK_EPOCH, local time),
+# each kept as a window is: the app's week cards each ask for another week, and seven reads at once took 5 s
+# (2026-12-17). Shorter windows (a day's agenda, a digest's day) are read as they are.
+BLOCK = 28
+BLOCK_EPOCH = date(2026, 1, 5)
+# Every listing's per-calendar requests go through these threads. A pool per listing made seven reads at once 56
+# threads unrolling repeating events in Python, and the API's event loop barely got the GIL: every request, a chat's
+# history too, waited 1-2 s (2026-12-17).
+_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="icloud")
 
 
 @dataclass(frozen=True)
@@ -97,6 +106,34 @@ def _hex(color) -> str:
     """iCloud's calendar-color (#RRGGBBAA) as #RRGGBB; "" when it isn't one."""
     s = str(color or "").strip()
     return s[:7].upper() if len(s) in (7, 9) and s.startswith("#") else ""
+
+
+def _blocks(start: datetime, end: datetime) -> list[datetime]:
+    """The starts of the BLOCK-day blocks that cover [start, end), at local midnight in start's time zone."""
+    tz = start.tzinfo
+    first = (start.date() - BLOCK_EPOCH).days // BLOCK
+    out = []
+    n = first
+    while True:
+        day = BLOCK_EPOCH + timedelta(days=n * BLOCK)
+        b = datetime.combine(day, datetime.min.time(), tz)
+        if b >= end:
+            return out
+        out.append(b)
+        n += 1
+
+
+def _overlaps(ev: CalEvent, start: datetime, end: datetime) -> bool:
+    """Whether the event falls in [start, end), as CalDAV's time range has it: an all-day day at local midnight, an
+    event with no length when it starts in the window."""
+    def moment(v: date | datetime) -> datetime:
+        if isinstance(v, datetime):
+            return v if v.tzinfo else v.replace(tzinfo=start.tzinfo)
+        return datetime.combine(v, datetime.min.time(), start.tzinfo)
+    s, e = moment(ev.start), moment(ev.end)
+    if e <= s:
+        return start <= s < end
+    return s < end and e > start
 
 
 class _Read:
@@ -175,6 +212,22 @@ class ICloudCalendar:
         return _event_from_component(comp, calendar, self._colors.get(calendar, ""))
 
     def events(self, start: datetime, end: datetime) -> Events:
+        """Every calendar's events in the window. A week or more comes from the BLOCK-day blocks it falls in."""
+        if end - start < timedelta(days=7):
+            return self._window(start, end)
+        blocks = _blocks(start, end)
+        found = [self._window(b, b + timedelta(days=BLOCK)) for b in blocks]
+        seen: set[tuple] = set()
+        out = []
+        for listing in found:
+            for ev in listing:
+                key = (ev.uid, ev.start, ev.calendar)
+                if key not in seen and _overlaps(ev, start, end):
+                    seen.add(key)
+                    out.append(ev)
+        return Events(out, unread=frozenset().union(*(unread(f) for f in found)))
+
+    def _window(self, start: datetime, end: datetime) -> Events:
         """Every calendar's events in the window, read once for everyone asking for that window at the same time and
         then kept FRESH seconds (until Aide changes an event; only when every calendar answered)."""
         key = (start, end)
@@ -221,9 +274,8 @@ class ICloudCalendar:
             return events
 
         cals = self._cals()
-        # One request per calendar; in parallel, since iCloud users often have a dozen.
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = dict(zip(cals, pool.map(lambda item: one(*item), cals.items())))
+        # One request per calendar; in parallel, since iCloud users often have a dozen (on the shared threads).
+        results = dict(zip(cals, _POOL.map(lambda item: one(*item), cals.items())))
         failed = {name: r for name, r in results.items() if isinstance(r, caldav.error.DAVError)}
         for name, err in failed.items():
             if name not in self._failing:
