@@ -76,6 +76,10 @@ enum AppTab: String, CaseIterable, Hashable {
 /// The tabs as Muse has them (2026-12-09): one glass capsule of big, bold icons with no labels, the one showing
 /// bright on a soft pill, the others dimmed. Today carries how many things wait for your OK. On the Mac it shows
 /// while the sidebar is hidden (#89).
+///
+/// Press and slide along it as along the system's Liquid Glass bar (#92): the pill grows into a lens that follows the
+/// finger (or the pointer), a tick at each tab it passes, and the tab under it opens on release; a tap is a tap. On the
+/// phone a swipe up or down that starts on it scrolls the page under it instead (`BarScroller`).
 struct TabCapsule: View {
     /// The height kept for it at the bottom of each tab.
     static let room: CGFloat = 62
@@ -86,48 +90,142 @@ struct TabCapsule: View {
     #if os(iOS)
     @State private var scroller = BarScroller()
     #endif
+    /// The bar on the screen, to place the lens and read where the finger is.
+    @State private var frame: CGRect = .zero
+    /// Where the finger is along the bar while it slides (or presses), else nil: the lens sits on the tab showing.
+    @State private var finger: CGFloat?
+    @State private var swipe: Swipe?
+    @GestureState private var held = false
+
+    private enum Swipe { case undecided, sliding, scrolling }
+
+    private static let inset: CGFloat = 5
+    private static let spacing: CGFloat = 2
+    private var tabs: [AppTab] { AppTab.shown }
+    private var slot: CGFloat {
+        max(0, (frame.width - 2 * Self.inset - Self.spacing * CGFloat(tabs.count - 1)) / CGFloat(tabs.count))
+    }
+    private func center(_ i: Int) -> CGFloat { Self.inset + CGFloat(i) * (slot + Self.spacing) + slot / 2 }
+    private func index(at x: CGFloat) -> Int {
+        guard slot > 0 else { return 0 }
+        return min(max(Int((x - Self.inset) / (slot + Self.spacing)), 0), tabs.count - 1)
+    }
+    private var selected: Int { tabs.firstIndex(of: tab) ?? 0 }
+    private var pressed: Bool { held && finger != nil }
+    /// The tab under the lens: the finger's while pressed, else the one showing.
+    private var under: Int { pressed ? index(at: finger ?? 0) : selected }
 
     var body: some View {
         let _ = PerfLog.body("TabCapsule")
-        HStack(spacing: 2) {
-            ForEach(AppTab.shown, id: \.self) { item in
-                let selected = tab == item
-                Button { pick(item) } label: {
-                    Image(systemName: item.capsuleIcon)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .overlay(alignment: .topTrailing) {
-                            if item == .today, waiting > 0 { WaitingBadge(count: waiting).offset(x: 10, y: -8) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background {
-                            if selected { Capsule().fill(Color.white.opacity(0.1)) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item == .today && waiting > 0 ? "\(item.title), \(waiting) waiting" : item.title)
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                #if os(macOS)
-                .help(item.title)
-                #endif
+        HStack(spacing: Self.spacing) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { i, item in
+                Image(systemName: item.capsuleIcon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(i == under ? Color.primary : Color.secondary)
+                    .scaleEffect(pressed && i == under ? 1.18 : 1)
+                    .overlay(alignment: .topTrailing) {
+                        if item == .today, waiting > 0 { WaitingBadge(count: waiting).offset(x: 10, y: -8) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Capsule())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item == .today && waiting > 0 ? "\(item.title), \(waiting) waiting" : item.title)
+                    .accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { pick(item) }
+                    #if os(macOS)
+                    .help(item.title)
+                    #endif
             }
         }
-        .padding(5)
+        .padding(Self.inset)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .background(alignment: .leading) { lens }
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: pressed)
+        .animation(.interactiveSpring(response: 0.22, dampingFraction: 0.86), value: finger)
+        .animation(.spring(response: 0.32, dampingFraction: 0.8), value: tab)
         .glass(in: Capsule())
+        .contentShape(Capsule())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($held) { _, held, _ in held = true }
+            .onChanged(moved)
+            .onEnded(ended))
+        .onChange(of: held) { _, now in
+            if !now, swipe != nil { swipe = nil; finger = nil } // cancelled, not ended: no tab picked
+        }
         #if os(iOS)
-        // A swipe that starts on the bar scrolls the page under it; a tap is still a tab (a drag starts at 8 pt).
-        .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { scroller.move($0) }
-            .onEnded { scroller.end($0) })
         .padding(.horizontal, 22)
         .padding(.bottom, -6)
-        .sensoryFeedback(.selection, trigger: tab)
+        .sensoryFeedback(.selection, trigger: under)
         #else
         .frame(maxWidth: CGFloat(AppTab.shown.count) * 56)
         .padding(.horizontal, 22)
         .padding(.bottom, 10)
         #endif
+    }
+
+    /// The pill on the tab showing; pressed, a bigger glass lens under the finger.
+    private var lens: some View {
+        let width = pressed ? slot * 1.3 : slot
+        let x = pressed ? min(max(finger ?? 0, center(0)), center(tabs.count - 1)) : center(selected)
+        return Capsule()
+            .fill(Color.white.opacity(pressed ? 0.14 : 0.1))
+            .modifier(LensGlass(on: pressed))
+            .frame(width: width, height: pressed ? 62 : 50)
+            .offset(x: x - width / 2)
+            .opacity(slot > 0 ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
+    private func moved(_ drag: DragGesture.Value) {
+        let x = drag.location.x - frame.minX
+        switch swipe {
+        case nil:
+            swipe = .undecided
+            finger = x
+        case .undecided:
+            let dx = drag.translation.width, dy = drag.translation.height
+            guard dx * dx + dy * dy > 64 else { finger = x; return }
+            #if os(iOS)
+            if abs(dy) > abs(dx) {
+                swipe = .scrolling
+                finger = nil
+                scroller.move(drag)
+                return
+            }
+            #endif
+            swipe = .sliding
+            finger = x
+        case .sliding:
+            finger = x
+        case .scrolling:
+            #if os(iOS)
+            scroller.move(drag)
+            #endif
+        }
+    }
+
+    private func ended(_ drag: DragGesture.Value) {
+        defer { swipe = nil; finger = nil }
+        if swipe == .scrolling {
+            #if os(iOS)
+            scroller.end(drag)
+            #endif
+            return
+        }
+        pick(tabs[index(at: drag.location.x - frame.minX)])
+    }
+}
+
+/// The lens's glass while it's pressed, where the system has Liquid Glass.
+private struct LensGlass: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on, #available(iOS 26, macOS 26, *) {
+            content.glassEffect(.clear.interactive(), in: Capsule())
+        } else {
+            content.shadow(color: .black.opacity(on ? 0.18 : 0), radius: 6, y: 2)
+        }
     }
 }
 
