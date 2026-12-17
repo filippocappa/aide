@@ -40,8 +40,11 @@ struct ChatView: View {
     @State private var studying: StudyTarget?
     @State private var justReplied = false
     /// How many of the latest messages the chat builds: all of a long chat at once froze the phone half a second at
-    /// launch and made every redraw of the chat longer (2026-12-14). Earlier messages adds a page more.
-    @State private var shownCount = Self.page
+    /// launch and made every redraw of the chat longer (2026-12-14); 30 still froze the Mac 300 ms, each message's
+    /// selectable text measured at once (2026-12-17; a LazyVStack left the Mac's chat short of its end, as it once did
+    /// the phone's). Earlier messages adds a page more.
+    @State private var shownCount = Self.first
+    private static let first = 15
     private static let page = 30
     /// The messages as last drawn. A message or two added at the end slides in; a whole history arriving (a chat
     /// opened, the server's copy replacing the one shown) is just there, at the bottom: each row slid in and the page
@@ -543,7 +546,7 @@ struct ChatView: View {
                 drawn = ids
             }
             .onAppear { drawn = chat.messages.map(\.id) }
-            .onChange(of: chat.conversationID) { _, _ in shownCount = Self.page }
+            .onChange(of: chat.conversationID) { _, _ in shownCount = Self.first }
             .onChange(of: chat.pending) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.queued.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: chat.liveTeam) { _, _ in scrollToBottom(proxy) }

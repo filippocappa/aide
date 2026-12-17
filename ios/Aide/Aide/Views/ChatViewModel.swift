@@ -5,7 +5,8 @@ import Foundation
 final class ChatViewModel: ObservableObject {
     struct Message: Identifiable, Equatable {
         enum Role { case user, assistant }
-        let id = UUID()
+        /// New for a message made here; one the chat already shows keeps its own (`keepingIDs`).
+        var id = UUID()
         let role: Role
         let text: String
         var isError = false
@@ -632,7 +633,8 @@ final class ChatViewModel: ObservableObject {
     }
 
     func open(id: String) async {
-        if id != conversationID { openedDigest = nil; smart = false } // the chat's own, once its history comes
+        let again = id == conversationID
+        if !again { openedDigest = nil; smart = false } // the chat's own, once its history comes
         let listed = conversations.contains { $0.id == id }
         agentID = conversations.first { $0.id == id }?.agent ?? orchestrator.id
         conversationID = id
@@ -640,7 +642,7 @@ final class ChatViewModel: ObservableObject {
         // behind slow calls opened blank for seconds (#95). Nothing kept: blank until then.
         if let (kept, _) = api.cached(APIClient.historyKey(id), as: HistoryResponse.self) {
             smart = kept.smart ?? smart
-            messages = Self.messages(kept)
+            messages = Self.keepingIDs(Self.messages(kept), from: again ? messages : [])
         } else {
             messages = []
         }
@@ -796,7 +798,7 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             if content(loaded) != content(messages.filter { !$0.isError }) {
-                messages = loaded
+                messages = Self.keepingIDs(loaded, from: messages)
             }
             loadError = nil
             cameOnline()
@@ -814,6 +816,32 @@ final class ChatViewModel: ObservableObject {
             wentOffline()
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    /// `loaded` with the ids of the rows already shown that it repeats (the same reply on the server, else the same
+    /// words in order), so the chat keeps those rows and their laid-out text and builds only what changed. With new ids
+    /// for all, the server's copy replacing the one kept here laid out every message again: a 300-400 ms freeze at
+    /// launch (#95, 2026-12-17).
+    static func keepingIDs(_ loaded: [Message], from shown: [Message]) -> [Message] {
+        guard !shown.isEmpty else { return loaded }
+        func words(_ m: Message) -> String { "\(m.role == .user ? "u" : "a")|\(m.call?.id ?? 0)|\(m.text)" }
+        var byServer: [Int: UUID] = [:]
+        var byWords: [String: [UUID]] = [:]
+        for m in shown {
+            if let s = m.serverID { byServer[s] = m.id }
+            byWords[words(m), default: []].append(m.id)
+        }
+        var used = Set<UUID>()
+        return loaded.map { m in
+            var m = m
+            if let s = m.serverID, let id = byServer[s], !used.contains(id) {
+                m.id = id
+            } else if let id = byWords[words(m)]?.first(where: { !used.contains($0) }) {
+                m.id = id
+            }
+            used.insert(m.id)
+            return m
         }
     }
 

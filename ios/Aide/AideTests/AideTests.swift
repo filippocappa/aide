@@ -2744,6 +2744,20 @@ final class LiveCallTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder.api.decode(HistoryResponse.self, from: Data(#"{"messages":[]}"#.utf8)).calls, nil)
     }
 
+    /// The server's copy replacing the one kept here keeps the rows it repeats, so only new ones are laid out (#95).
+    func testAReloadedHistoryKeepsTheRowsItRepeats() {
+        typealias M = ChatViewModel.Message
+        let shown = [M(role: .user, text: "ok"), M(role: .assistant, text: "Done", serverID: 7), M(role: .user, text: "ok")]
+        let loaded = [M(role: .user, text: "ok"), M(role: .assistant, text: "Done, edited", serverID: 7),
+                      M(role: .user, text: "ok"), M(role: .user, text: "ok"), M(role: .assistant, text: "New", serverID: 8)]
+        let kept = ChatViewModel.keepingIDs(loaded, from: shown)
+        XCTAssertEqual(Array(kept.prefix(3).map(\.id)), shown.map(\.id))
+        XCTAssertEqual(kept[1].text, "Done, edited") // the same reply, its new words
+        XCTAssertEqual(kept[3].id, loaded[3].id)
+        XCTAssertEqual(Set(kept.map(\.id)).count, kept.count)
+        XCTAssertEqual(ChatViewModel.keepingIDs(loaded, from: []).map(\.id), loaded.map(\.id))
+    }
+
     func testATurnAndASpokenYesShowAsTyped() throws {
         let chat = ChatViewModel(api: APIClient(config: { nil }), cache: ChatCache(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
         let json = #"{"text":"delete bins","reply":"Shall I?","pending":[{"id":12,"summary":"Delete Bins"},{"id":13,"summary":"Other"}],"attachments":[]}"#
