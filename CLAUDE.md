@@ -51,7 +51,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   `options.py` (multiple choices that don't give the answer away: a page's keys dealt over the letters, a right
   option that stands out by its length rewritten, in pages and lessons; `python -m aide.options "<course>"` evens
   out a course as it stands: done for business law 2026-12-01).
-- `tools/`: everything that touches the outside world (`calendar.py` uses `icloud.py`, CalDAV).
+- `tools/`: everything that touches the outside world (`calendar.py` uses `icloud.py`, CalDAV; its listings are read
+  and parsed in two `aide.calworker` processes, since parsing in Aide's own held the GIL and stalled every request,
+  and a week or more comes from shared 28-day blocks).
 - `channels/api.py` (FastAPI): the app's API, the only way in since the Discord bot was removed (2026-10-21).
 - `reminders.py`: reminders store and the sync rules. `scheduler.py`: background jobs (a push for reminders not yet on the phone).
 - `push.py`: APNs sender and the devices table (off without `APNS_*` in `.env`; then nothing is pushed). Every alert
