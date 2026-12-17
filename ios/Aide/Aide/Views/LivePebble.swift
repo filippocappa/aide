@@ -26,8 +26,11 @@ struct LivePebble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// In a tab or sidebar out of sight: no frames drawn for it (`offscreen`).
     @Environment(\.offscreen) private var offscreen
-    @State private var squash: CGFloat = 0
-    @State private var kick: Double = 0
+    /// The last squash (a touch, a poke, a new face): when, how deep, which way it tips. Worked out per frame from
+    /// the timeline, not animated: in Pebble's own graph a `withAnimation` moved only at the timeline's ticks.
+    @State private var bounced = Bounce()
+    /// Until when every frame is drawn (60 a second): a squash, a face changing.
+    @State private var quickUntil = Date.distantPast
     /// The expression on screen. It trails `mood` while the lids close for a change.
     @State private var shown: String?
     /// 0 closed … 1 open, for open-eyed expressions.
@@ -79,8 +82,10 @@ struct LivePebble: View {
         let face = poked ? "happy" : shown ?? mood
         let motion = figure.motion
         TimelineView(PebbleSchedule(tempo: motion.tempo, phase: motion.phase, face: face, topRate: Self.topRate,
+                                    slowRate: size > 60 ? 30 : 15, quickUntil: quickUntil,
                                     paused: reduceMotion || offscreen)) { context in
             let t = context.date.timeIntervalSinceReferenceDate * motion.tempo + motion.phase
+            let (squash, kick) = bounced.at(context.date)
             let still = reduceMotion
             let thinking = face == "thinking"
             let breath = still ? 0 : sin(t * 2.4) * 0.045
@@ -348,23 +353,50 @@ struct LivePebble: View {
 
     private func bounce(_ amount: CGFloat) {
         guard !reduceMotion else { return }
-        withAnimation(.easeOut(duration: 0.07)) { squash = amount; kick = Bool.random() ? 9 : -9 }
-        Task {
-            try? await Task.sleep(for: .milliseconds(70))
-            withAnimation(.interpolatingSpring(stiffness: 170, damping: 5)) { squash = 0; kick = 0 }
+        let now = Date()
+        bounced = Bounce(at: now, amount: amount, tip: Bool.random() ? 9 : -9)
+        quickUntil = now.addingTimeInterval(Bounce.length)
+    }
+}
+
+/// A squash and the wobble after it, as a function of time: down for 0.1 s, then a soft spring back that rocks a
+/// few times and settles in 1.4 s (the old `withAnimation` springs' feel: stiffness ~130, damping ~5).
+private struct Bounce {
+    var at = Date.distantPast
+    var amount: CGFloat = 0
+    var tip: Double = 0
+
+    static let length: TimeInterval = 1.4
+    private static let down = 0.1
+
+    /// How squashed (+ wider, − taller) and how tipped (degrees) it is at `date`.
+    func at(_ date: Date) -> (CGFloat, Double) {
+        let d = date.timeIntervalSince(at)
+        guard d >= 0, d < Self.length, amount != 0 else { return (0, 0) }
+        let shape: Double
+        if d < Self.down {
+            shape = sin(d / Self.down * .pi / 2) // eased into the squash
+        } else {
+            let s = d - Self.down
+            shape = exp(-2.6 * s) * cos(s * 11.5) // ω 11.5: a rock every ~0.55 s
         }
+        return (amount * shape, tip * shape)
     }
 }
 
 /// When Pebble needs a frame (2026-12-14). Its breath, bob and sway are so slow that 15 a second look the same as
-/// 60, so it ticks at 15 and goes fast only for what's quick: a blink or a glance (60), the trick every 6 s and a face
-/// at work (30). Each frame makes SwiftUI go over the window's whole graph: at 60 throughout, the phone's main thread
+/// 60 (30 for a big Pebble, whose breath moves further), so it ticks at that and goes fast only for what's quick: a
+/// blink, a glance, the trick every 6 s, a squash (60), a face at work (30). Each frame makes SwiftUI go over the window's whole graph: at 60 throughout, the phone's main thread
 /// was 38% busy with nothing happening, 1% with Pebble still. The times here are `LivePebble`'s.
 private struct PebbleSchedule: TimelineSchedule {
     var tempo: Double
     var phase: Double
     var face: String
     var topRate: Double
+    /// Between the quick parts.
+    var slowRate: Double
+    /// Every frame until then (`LivePebble.quickUntil`).
+    var quickUntil: Date
     var paused: Bool
 
     func entries(from start: Date, mode: TimelineScheduleMode) -> Entries {
@@ -385,6 +417,7 @@ private struct PebbleSchedule: TimelineSchedule {
 
     func gap(after date: Date) -> TimeInterval {
         func rate(_ fps: Double) -> TimeInterval { 1 / min(fps, topRate) }
+        if date < quickUntil { return rate(60) }
         let calm = ["awake", "calm", "sleeping"].contains(face)
         guard calm else { return rate(30) } // at work, thinking, hopping with joy
         let t = date.timeIntervalSinceReferenceDate * tempo + phase
@@ -392,13 +425,13 @@ private struct PebbleSchedule: TimelineSchedule {
         // A blink (a double one too), 0.52 s of every 4.3; a glance, the first 7% of every 3.1 s.
         if open && t.truncatingRemainder(dividingBy: 4.3) < 0.55 { return rate(60) }
         if face == "awake" && (t / 3.1 - floor(t / 3.1)) < 0.08 { return rate(60) }
-        if face != "sleeping" && t.truncatingRemainder(dividingBy: 6) < 1.7 { return rate(30) }
+        if face != "sleeping" && t.truncatingRemainder(dividingBy: 6) < 1.7 { return rate(60) }
         // Slow: but never past the start of the next quick part.
         var starts = [face != "sleeping" ? ceil(t / 6) * 6 : .infinity]
         if open { starts.append(ceil(t / 4.3) * 4.3) }
         if face == "awake" { starts.append(ceil(t / 3.1) * 3.1) }
         let untilQuick = ((starts.min() ?? .infinity) - t) / tempo
-        return max(min(1 / 15, untilQuick), 0.002)
+        return max(min(1 / slowRate, untilQuick), 0.002)
     }
 }
 

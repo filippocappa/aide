@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import os
 import QuartzCore
@@ -46,6 +47,7 @@ final class PerfLog {
     private var lastFrame: CFTimeInterval = 0
     private var marked: Set<String> = []
     private var bodies: [String: Int] = [:]
+    private var watches: [AnyCancellable] = []
     private var lastCPU = PerfLog.cpuTimes()
     private var lastWall = CACurrentMediaTime()
     private var active = true
@@ -128,6 +130,23 @@ final class PerfLog {
     static func body(_ name: String) {
         guard isOn else { return }
         shared.bodies[name, default: 0] += 1
+    }
+
+    /// Counts each change `object` announces, as `~name` among the second's bodies: every view that observes it
+    /// is worked out again at each, so one changing several times a second redraws all of them.
+    static func watch<O: ObservableObject>(_ name: String, _ object: O) where O.ObjectWillChangePublisher == ObservableObjectPublisher {
+        guard isOn else { return }
+        shared.watches.append(object.objectWillChange.receive(on: DispatchQueue.main).sink { _ in
+            MainActor.assumeIsolated { body("~" + name) }
+        })
+    }
+
+    /// The same for named values (`ChatViewModel.changes`), which say which of an object's values it was.
+    static func watch(_ name: String, values: some Publisher<String, Never>) {
+        guard isOn else { return }
+        shared.watches.append(values.receive(on: DispatchQueue.main).sink { value in
+            MainActor.assumeIsolated { body("~\(name).\(value)") }
+        })
     }
 
     /// Times `work` as an interval (a signpost too) and writes it when it took 30 ms or more, or always with `always`.

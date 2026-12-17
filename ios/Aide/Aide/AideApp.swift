@@ -33,6 +33,12 @@ struct AideApp: App {
                 .dynamicTypeSize(.medium...)
                 #endif
                 .task {
+                    PerfLog.watch("env", env)
+                    PerfLog.watch("chat", values: env.chat.changes)
+                    PerfLog.watch("digest", env.digest)
+                    PerfLog.watch("push", env.push)
+                    PerfLog.watch("settings", env.settings)
+                    PerfLog.watch("recorder", LectureRecorder.shared)
                     await PerfLog.measure("first refreshAll", always: true) { await env.refreshAll() }
                     await LectureRecorder.shared.recover() // a recording the app was ended in the middle of
                     await LectureUploads.shared.flush()
@@ -187,7 +193,9 @@ struct ContentView: View {
     @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
     /// Things waiting for your OK, on the Today tab's badge.
     @State private var waiting = 0
-    @EnvironmentObject private var chat: ChatViewModel
+    /// Not observed: every change in the chat (a word of a streamed reply, a step) worked out this view again, and
+    /// with it every tab, the sidebar and each tab's header (2026-12-14). It's only told what to do here.
+    private var chat: ChatViewModel { env.chat }
     /// The sidebar (2026-12-09, after Meta's Muse): ☰ on the chat slides the whole app aside for it.
     @State private var drawer = false
     /// Our tab bar, and whether a page has hidden it.
@@ -211,7 +219,7 @@ struct ContentView: View {
             tabs.environment(\.openDrawer, openDrawer)
         }
         // Something picked in the sidebar opened a chat: the app comes back on it.
-        .onChange(of: chat.isChatOpen) { _, open in
+        .onReceive(chat.$chatOpen.removeDuplicates()) { open in
             if open, drawer { tab = .chat; closeDrawer() }
         }
         // Settings asked for (a link, Siri, onboarding): its page.
@@ -298,7 +306,9 @@ struct ContentView: View {
                 if visited.contains(t) {
                     page(t)
                         // The chat keeps its box above the bar itself (`tabRoom`); lists scroll clear of it.
-                        .contentMargins(.bottom, t == .chat ? 0 : capsuleRoom, for: .scrollContent)
+                        // A tab out of sight keeps its room while the keyboard is up: changing it laid out every
+                        // tab made so far, frame by frame, as the keyboard came (a 300 ms freeze, 2026-12-14).
+                        .contentMargins(.bottom, t == .chat ? 0 : tab == t ? capsuleRoom : shelfRoom, for: .scrollContent)
                         .environment(\.tabActive, tab == t)
                         // Behind the open sidebar too: Pebble in the header holds still meanwhile.
                         .environment(\.offscreen, tab != t || drawer)
@@ -315,15 +325,18 @@ struct ContentView: View {
         }
         .environment(\.tabRoom, capsuleRoom)
         .overlay(alignment: .bottom) {
-            if capsuleRoom > 0 {
-                TabCapsule(tab: tab, waiting: waiting) { picked in
-                    if picked == tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
-                    tab = picked
+            // Animated here alone, not over the tabs: the pages under it needn't move frame by frame.
+            ZStack {
+                if capsuleRoom > 0 {
+                    TabCapsule(tab: tab, waiting: waiting) { picked in
+                        if picked == tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
+                        tab = picked
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            .animation(.easeInOut(duration: 0.2), value: capsuleRoom)
         }
-        .animation(.easeInOut(duration: 0.2), value: capsuleRoom)
         .environment(\.tabCapsule, capsule)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
@@ -342,6 +355,8 @@ struct ContentView: View {
     }
 
     private var capsuleRoom: CGFloat { capsule.hidden || keyboard ? 0 : TabCapsule.room }
+    /// The room a tab out of sight keeps: the keyboard is the shown tab's.
+    private var shelfRoom: CGFloat { capsule.hidden ? 0 : TabCapsule.room }
 
     private var drawerItems: ChatsView.Drawer {
         ChatsView.Drawer(

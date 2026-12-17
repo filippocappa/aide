@@ -5,7 +5,6 @@ import SwiftUI
 /// and the tab's own button on the right. Laid out as the chat's header (`ChatView.header`), so switching tabs
 /// leaves Pebble where it was.
 struct PebbleHeader<Trailing: View>: View {
-    @EnvironmentObject private var chat: ChatViewModel
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var push: PushService
     @EnvironmentObject private var env: AppEnvironment
@@ -17,6 +16,9 @@ struct PebbleHeader<Trailing: View>: View {
     private static var pebble: CGFloat { 66 }
     private static var height: CGFloat { 90 }
 
+    /// Not observed here: a reply streaming in any chat redrew every tab's header, its button and all, many times a
+    /// second (2026-12-14). `HeaderFace` watches the chat for Pebble alone.
+    private var chat: ChatViewModel { env.chat }
     private var aide: Agent { chat.orchestrator }
 
     var body: some View {
@@ -33,17 +35,7 @@ struct PebbleHeader<Trailing: View>: View {
             .padding(.horizontal, 14)
             .padding(.top, 6)
             // Pebble takes a tap itself (a poke, it bounces), so the sheet opens alongside it, as in the chat.
-            ZStack(alignment: .top) {
-                PebbleFrame(agent: aide, mood: !settings.isConfigured ? "sleeping" : chat.working.isEmpty ? "awake" : "thinking",
-                            size: Self.pebble) // at work on a reply in some chat: thinking here too
-                Text(aide.name)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .glass(in: Capsule())
-                    .padding(.top, Self.pebble - 9) // over the frame's foot, as in the chat
-            }
+            HeaderFace(configured: settings.isConfigured, size: Self.pebble)
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { if settings.isConfigured { showSheet = true } })
             .accessibilityElement(children: .ignore)
@@ -66,6 +58,40 @@ struct PebbleHeader<Trailing: View>: View {
         switch id {
         case "main": Task { await chat.talk(to: chat.orchestrator) }
         default: Task { await chat.open(id: id) }
+        }
+    }
+}
+
+/// Pebble and its name in a tab's header: the only part that follows the chat (thinking while a reply comes in any
+/// chat), and worked out again only when what it shows changes.
+private struct HeaderFace: View {
+    @EnvironmentObject private var chat: ChatViewModel
+    let configured: Bool
+    let size: CGFloat
+
+    var body: some View {
+        // At work on a reply in some chat: thinking here too.
+        Face(agent: chat.orchestrator, mood: !configured ? "sleeping" : chat.working.isEmpty ? "awake" : "thinking",
+             size: size)
+            .equatable()
+    }
+
+    struct Face: View, Equatable {
+        let agent: Agent
+        let mood: String
+        let size: CGFloat
+
+        var body: some View {
+            ZStack(alignment: .top) {
+                PebbleFrame(agent: agent, mood: mood, size: size)
+                Text(agent.name)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .glass(in: Capsule())
+                    .padding(.top, size - 9) // over the frame's foot, as in the chat
+            }
         }
     }
 }

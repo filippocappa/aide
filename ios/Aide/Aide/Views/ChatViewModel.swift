@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @MainActor
@@ -139,7 +140,12 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var openedDigest: String?
     @Published private(set) var loadError: String?
     /// A chat is on screen, pushed over the chat list. Opening or starting a chat sets it.
-    @Published var isChatOpen = false
+    var isChatOpen: Bool {
+        get { chatOpen }
+        set { if chatOpen != newValue { chatOpen = newValue } }
+    }
+    /// `isChatOpen`, published only when it changes: set again to what it was, it redrew every view observing the chat.
+    @Published private(set) var chatOpen = false
     /// Photos and PDFs dropped on another page (the Mac, #78), for the composer of the chat that opens next.
     @Published var composerDrop: Dropped?
     /// The next chat to open starts with the keyboard up ("Ask Aide anything" on the Team tab).
@@ -212,6 +218,46 @@ final class ChatViewModel: ObservableObject {
 
     private let api: APIClient
     private let cache: ChatCache
+
+    /// Which of the published values changed (the perf log's `~chat.messages` and the like): everything observing the
+    /// chat is worked out again at each, the whole app's frame included.
+    var changes: some Publisher<String, Never> {
+        Publishers.MergeMany([
+            $homeID.dropFirst().map { _ in "homeID" }.eraseToAnyPublisher(),
+            $messages.dropFirst().map { _ in "messages" }.eraseToAnyPublisher(),
+            $pending.dropFirst().map { _ in "pending" }.eraseToAnyPublisher(),
+            $conversations.dropFirst().map { _ in "conversations" }.eraseToAnyPublisher(),
+            $conversationID.dropFirst().map { _ in "conversationID" }.eraseToAnyPublisher(),
+            $agents.dropFirst().map { _ in "agents" }.eraseToAnyPublisher(),
+            $everyone.dropFirst().map { _ in "everyone" }.eraseToAnyPublisher(),
+            $agentsLoaded.dropFirst().map { _ in "agentsLoaded" }.eraseToAnyPublisher(),
+            $conversationsLoaded.dropFirst().map { _ in "conversationsLoaded" }.eraseToAnyPublisher(),
+            $agentID.dropFirst().map { _ in "agentID" }.eraseToAnyPublisher(),
+            $isSending.dropFirst().map { _ in "isSending" }.eraseToAnyPublisher(),
+            $queue.dropFirst().map { _ in "queue" }.eraseToAnyPublisher(),
+            $isOffline.dropFirst().map { _ in "isOffline" }.eraseToAnyPublisher(),
+            $shownFrom.dropFirst().map { _ in "shownFrom" }.eraseToAnyPublisher(),
+            $working.dropFirst().map { _ in "working" }.eraseToAnyPublisher(),
+            $smart.dropFirst().map { _ in "smart" }.eraseToAnyPublisher(),
+            $isActing.dropFirst().map { _ in "isActing" }.eraseToAnyPublisher(),
+            $isOpening.dropFirst().map { _ in "isOpening" }.eraseToAnyPublisher(),
+            $isLoadingHistory.dropFirst().map { _ in "isLoadingHistory" }.eraseToAnyPublisher(),
+            $openedDigest.dropFirst().map { _ in "openedDigest" }.eraseToAnyPublisher(),
+            $loadError.dropFirst().map { _ in "loadError" }.eraseToAnyPublisher(),
+            $chatOpen.dropFirst().map { _ in "chatOpen" }.eraseToAnyPublisher(),
+            $composerDrop.dropFirst().map { _ in "composerDrop" }.eraseToAnyPublisher(),
+            $liveTeam.dropFirst().map { _ in "liveTeam" }.eraseToAnyPublisher(),
+            $liveReply.dropFirst().map { _ in "liveReply" }.eraseToAnyPublisher(),
+            $liveHolds.dropFirst().map { _ in "liveHolds" }.eraseToAnyPublisher(),
+            $weatherShow.dropFirst().map { _ in "weatherShow" }.eraseToAnyPublisher(),
+            $liveStep.dropFirst().map { _ in "liveStep" }.eraseToAnyPublisher(),
+            $liveStepKind.dropFirst().map { _ in "liveStepKind" }.eraseToAnyPublisher(),
+            $livePage.dropFirst().map { _ in "livePage" }.eraseToAnyPublisher(),
+            $routines.dropFirst().map { _ in "routines" }.eraseToAnyPublisher(),
+            $writing.dropFirst().map { _ in "writing" }.eraseToAnyPublisher(),
+            $writingStep.dropFirst().map { _ in "writingStep" }.eraseToAnyPublisher()
+        ])
+    }
 
     init(api: APIClient, cache: ChatCache? = nil) {
         self.api = api
