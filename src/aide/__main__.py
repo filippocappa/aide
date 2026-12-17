@@ -227,7 +227,7 @@ def main() -> None:
              *weight_tools(weights), *lock_tools(locks, settings.timezone)]
     cal = agenda = None
     if settings.icloud_email and settings.icloud_app_password:
-        icloud = ICloudCalendar(settings.icloud_email, settings.icloud_app_password)
+        icloud = ICloudCalendar(settings.icloud_email, settings.icloud_app_password, elsewhere=True)
         # Today's and tomorrow's events for a spoken turn (#71), dropped on every write through Aide.
         agenda = Agenda(icloud, settings.timezone, settings.default_calendar)
         cal = WatchedCalendar(icloud, agenda.changed)

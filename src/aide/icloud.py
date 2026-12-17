@@ -2,6 +2,10 @@
 
 import functools
 import logging
+import pickle
+import queue
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -158,8 +162,76 @@ def _changes(method):
     return write
 
 
+class _Elsewhere:
+    """Listings read in processes of their own (`python -m aide.calworker`), each logged in to iCloud itself: parsing
+    the events (icalendar, all Python) took the GIL from the API's event loop, so every request waited while the app's
+    week cards loaded, 1-2 s (2026-12-17). Each process does one listing at a time and hands back plain CalEvents."""
+
+    def __init__(self, email: str, app_password: str, size: int = 2):
+        self._auth = (email, app_password)
+        self._idle: queue.Queue[subprocess.Popen | None] = queue.Queue()
+        for _ in range(size):
+            self._idle.put(self._start())  # started now: each finds the calendars while Aide starts
+
+    def _start(self) -> subprocess.Popen:
+        proc = subprocess.Popen([sys.executable, "-m", "aide.calworker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        pickle.dump(self._auth, proc.stdin)
+        proc.stdin.flush()
+        return proc
+
+    def listing(self, start: datetime, end: datetime) -> tuple[list, frozenset, dict, bool]:
+        """(events, calendars not read, uid -> where, whether the calendar list was lost). Raises what the listing
+        raised there; OSError or EOFError when the process failed (it's started again next time)."""
+        proc = self._idle.get()
+        try:
+            if proc is None or proc.poll() is not None:
+                proc = self._start()
+            pickle.dump((start, end), proc.stdin)
+            proc.stdin.flush()
+            ok, *answer = pickle.load(proc.stdout)
+        except BaseException:
+            if proc is not None:
+                proc.kill()
+            proc = None
+            raise
+        finally:
+            self._idle.put(proc)
+        if not ok:
+            raise answer[0]
+        return tuple(answer)
+
+
+def serve_listings(inp, out) -> None:
+    """The worker's side of `_Elsewhere`: the login, then a listing for each window asked for, until stdin closes."""
+    email, password = pickle.load(inp)
+    cal = ICloudCalendar(email, password)
+    try:
+        cal.calendars()
+    except Exception:
+        log.exception("calendar worker: couldn't list the calendars yet")
+    while True:
+        try:
+            start, end = pickle.load(inp)
+        except EOFError:
+            return
+        try:
+            found = cal._listing(start, end)
+            reply = (True, list(found), found.unread, {e.uid: cal._where[e.uid] for e in found if e.uid in cal._where},
+                     cal._calendars is None)
+            data = pickle.dumps(reply)
+        except Exception as e:
+            try:
+                data = pickle.dumps((False, e))
+            except Exception:
+                data = pickle.dumps((False, RuntimeError(f"{type(e).__name__}: {e}")))
+        out.write(data)
+        out.flush()
+
+
 class ICloudCalendar:
-    def __init__(self, email: str, app_password: str):
+    def __init__(self, email: str, app_password: str, elsewhere: bool = False):
+        """`elsewhere`: listings are read and parsed in worker processes (`_Elsewhere`), not this one."""
+        self._elsewhere = _Elsewhere(email, app_password) if elsewhere else None
         self.client = caldav.DAVClient(url=ICLOUD_URL, username=email, password=app_password, features="icloud")
         # niquests tries HTTP/3 (QUIC over UDP) with iCloud, and receiving fails on this host with
         # "OSError: [Errno 90] Message too long". Plain HTTPS over TCP works everywhere.
@@ -242,7 +314,8 @@ class ICloudCalendar:
                 read = self._reads[key] = _Read(self._generation)
         if mine:
             try:
-                read.found = self._listing(start, end)
+                read.found = self._listing_elsewhere(start, end) if getattr(self, "_elsewhere", None) \
+                    else self._listing(start, end)
             except BaseException as e:
                 read.error = e
             finally:
@@ -253,6 +326,19 @@ class ICloudCalendar:
         if read.error is not None:
             raise read.error
         return Events(read.found, unread=read.found.unread)
+
+    def _listing_elsewhere(self, start: datetime, end: datetime) -> Events:
+        """`_listing` in a worker process; here when the worker itself failed."""
+        try:
+            events, missing, where, lost = self._elsewhere.listing(start, end)
+        except (OSError, EOFError, pickle.UnpicklingError) as e:
+            log.warning("calendar worker failed (%s: %s); reading here", type(e).__name__, e)
+            return self._listing(start, end)
+        self._where.update(where)
+        if lost:  # a calendar gone or moved in iCloud: this process finds them again too, before its next write
+            with self._first:
+                self._calendars = None
+        return Events(events, unread=missing)
 
     def _forget(self) -> None:
         with self._reading:

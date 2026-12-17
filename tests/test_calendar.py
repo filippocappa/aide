@@ -436,6 +436,31 @@ def test_weeks_come_from_shared_blocks_each_event_once():
     assert home.searches == 3  # a short window is read as it is
 
 
+def test_a_listing_read_in_the_worker_comes_back_whole(monkeypatch):
+    """The worker's side (`serve_listings`), through pipes: the events, what wasn't read, and where each event is."""
+    import io
+    import pickle
+    import caldav
+    import aide.icloud as icloud
+    fake = _icloud({"Home": _DavCal([_vevent("h1", "Dentist")]),
+                    "Flaky": _DavCal(error=caldav.lib.error.ReportError("500"))})
+    monkeypatch.setattr(icloud, "ICloudCalendar", lambda email, password: fake)
+    inp = io.BytesIO(pickle.dumps(("me@x", "pw")) + pickle.dumps((at(20, 0), at(21, 0))))
+    out = io.BytesIO()
+    icloud.serve_listings(inp, out)
+    ok, events, missing, where, lost = pickle.loads(out.getvalue())
+    assert ok and [e.title for e in events] == ["Dentist"] and missing == {"Flaky"} and not lost
+    assert where == {"h1": ("Home", "https://x/h1.ics")}
+
+
+def test_a_failed_worker_reads_here():
+    def broken(start, end):
+        raise EOFError("the worker went away")
+    c = _icloud({"Home": _DavCal([_vevent("h1", "Dentist")])})
+    c._elsewhere = SimpleNamespace(listing=broken)
+    assert [e.title for e in c.events(at(20, 0), at(21, 0))] == ["Dentist"]
+
+
 def test_every_calendar_failing_still_raises():
     import caldav
     c = _icloud({"Home": _DavCal(error=caldav.lib.error.NotFoundError("404"))})
