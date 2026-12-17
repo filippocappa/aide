@@ -633,15 +633,27 @@ final class ChatViewModel: ObservableObject {
 
     func open(id: String) async {
         if id != conversationID { openedDigest = nil; smart = false } // the chat's own, once its history comes
-        if !conversations.contains(where: { $0.id == id }) { await loadConversations() } // e.g. from a notification
+        let listed = conversations.contains { $0.id == id }
         agentID = conversations.first { $0.id == id }?.agent ?? orchestrator.id
         conversationID = id
-        messages = []
+        // The chat as it was last kept here (#79) at once, the server's in its place when it answers: a chat waiting
+        // behind slow calls opened blank for seconds (#95). Nothing kept: blank until then.
+        if let (kept, _) = api.cached(APIClient.historyKey(id), as: HistoryResponse.self) {
+            smart = kept.smart ?? smart
+            messages = Self.messages(kept)
+        } else {
+            messages = []
+        }
         pending = []
         leaveTurn()
         isChatOpen = true
         isLoadingHistory = true
         defer { isLoadingHistory = false }
+        if !listed { // e.g. from a notification
+            await loadConversations()
+            guard conversationID == id else { return } // another chat opened meanwhile
+            agentID = conversations.first { $0.id == id }?.agent ?? orchestrator.id
+        }
         await loadHistory()
         watchNotebook()
         sendNextQueued()
@@ -791,10 +803,12 @@ final class ChatViewModel: ObservableObject {
             await loadPending(id)
         } catch APIError.transport(let reason) {
             // Offline: the chat as it was last seen here (#79), or why there's nothing.
-            if messages.isEmpty, let (kept, saved) = api.cached(APIClient.historyKey(id), as: HistoryResponse.self) {
-                smart = kept.smart ?? false
-                messages = Self.messages(kept)
-                lastLoaded = lastLoaded ?? saved
+            if let (kept, saved) = api.cached(APIClient.historyKey(id), as: HistoryResponse.self) {
+                if messages.isEmpty {
+                    smart = kept.smart ?? false
+                    messages = Self.messages(kept)
+                }
+                lastLoaded = lastLoaded ?? saved // shown since it opened (`open`): from then
             }
             loadError = messages.isEmpty ? reason : nil
             wentOffline()
