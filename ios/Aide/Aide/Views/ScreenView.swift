@@ -14,8 +14,6 @@ enum ScreenPart: Hashable { case usage, rules }
 struct ScreenView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var screenTime: ScreenTimeService
-    @EnvironmentObject private var chat: ChatViewModel
-    @EnvironmentObject private var push: PushService
     @AppStorage("screenKind") private var kind = UsageKind.day
     @State private var date = Calendar.current.startOfDay(for: Date())
     /// The way the last arrow went, which the title slides.
@@ -61,11 +59,11 @@ struct ScreenView: View {
                 Text("Rules").tag(ScreenPart.rules)
             }
             .pickerStyle(.segmented)
-            // Coach's line, as on Body and Food: what holds now or comes next, so in Usage only on the period with
-            // today in it.
-            if part == .rules || isCurrent, let line = screenTime.line {
-                let coach = chat.agent("coach")
-                AgentLine(agent: coach, text: line) { push.route = .agent(coach.id) }
+            // Aide's line on what holds now or comes next: plain text, only in Usage on the period with today in it.
+            // Rules says it in its own Right now, a line per device (#93: a chat bubble here looked out of place).
+            if part == .usage, isCurrent, let line = screenTime.line {
+                Text(line).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if part == .usage { dateRow }
         }

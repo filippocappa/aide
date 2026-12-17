@@ -7,17 +7,11 @@ import SwiftUI
 /// on, the page is locked until it's over.
 struct ScreenTimeView: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
-    @State private var picking = false
-    @State private var focusPicking = false
-    @State private var alwaysPicking = false
     @State private var unlocking: Unlocking?
     @State private var adding = false
 
-    @State private var countingPicker = false
     @State private var addingLimit = false
     @State private var unlockingLimit: ScreenLimit?
-    @State private var addingList = false
-    @State private var addingRation = false
 
     /// The sheet that ends a lock early: with a reason, or for a strict one an emergency pass.
     struct Unlocking: Identifiable {
@@ -45,9 +39,6 @@ struct ScreenTimeView: View {
         .background(Theme.grouped)
         .navigationTitle("Locks")
         .navigationBarTitleDisplayMode(.inline)
-        .familyActivityPicker(isPresented: $picking, selection: $screenTime.allowed)
-        .familyActivityPicker(isPresented: $focusPicking, selection: $screenTime.focusAllowed)
-        .familyActivityPicker(isPresented: $alwaysPicking, selection: $screenTime.alwaysOpen)
         .sheet(item: $unlocking) { item in
             UnlockSheet(name: item.lock.title, pass: item.pass,
                         after: item.lock.once ? "It ends for good." : "It's back next time, as usual.",
@@ -63,9 +54,6 @@ struct ScreenTimeView: View {
             }
         }
         .sheet(isPresented: $addingLimit) { NavigationStack { LimitEditor(limit: nil, apps: FamilyActivitySelection()) } }
-        .sheet(isPresented: $addingList) { NavigationStack { ListEditor(list: nil) } }
-        .sheet(isPresented: $addingRation) { NavigationStack { RationEditor(ration: nil) } }
-        .familyActivityPicker(isPresented: $countingPicker, selection: $screenTime.counted)
         .sheet(isPresented: $adding) { NavigationStack { LockEditor(lock: nil, apps: LockApps(only: false, selection: screenTime.allowed)) } }
         .refreshable { await screenTime.sync() }
         .task { await screenTime.sync() }
@@ -88,6 +76,11 @@ struct ScreenTimeView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
+        }
+        Section {
+            ForEach(screenTime.deviceNow) { DeviceNowRow(now: $0) }
+        } header: {
+            Text("Right now")
         }
         if let left = LockBook.freeLeft(lock) {
             Section {
@@ -131,35 +124,16 @@ struct ScreenTimeView: View {
                         + "after 23:00. iOS asks for Face ID or your passcode once.")
             }
         }
+        // Right now (#93): a sentence per device, what's locked and until when, then the one thing to do about it.
         Section {
-            if let (lock, until) = screenTime.current {
-                LabeledContent {
-                    Button("End early…") { unlocking = Unlocking(lock: lock, pass: false) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Locked until \(Self.time(until))")
-                        Text(lock.title).font(.subheadline).foregroundStyle(.secondary)
-                    }
+            ForEach(screenTime.deviceNow) { DeviceNowRow(now: $0) }
+            if let (lock, _) = screenTime.current {
+                if (lock.allowanceLeft ?? 0) > 0 && LockBook.freeLeft(lock) == nil {
+                    Menu { BreakButtons(lock: lock, host: "locks") } label: { Label("Take a break", systemImage: "pause.circle") }
                 }
-                if let left = LockBook.freeLeft(lock) {
-                    Text(left > 0 ? "\(left) min of free time left: its apps are open until it's used"
-                         : "Free time used up").font(.subheadline).foregroundStyle(.secondary)
-                } else if (lock.allowanceLeft ?? 0) > 0 {
-                    LabeledContent {
-                        Menu("Take a break") { BreakButtons(lock: lock, host: "locks") }
-                    } label: {
-                        Text(Self.breaksLeft(lock)).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-            } else if let (lock, until) = screenTime.onBreak {
-                LabeledContent {
-                    Menu("Break") { BreakButtons(lock: lock, host: "locks") }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open until \(Self.time(until))")
-                        Text("\(lock.title) locks again then").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
+                Button { unlocking = Unlocking(lock: lock, pass: false) } label: { Label("End early…", systemImage: "lock.open") }
+            } else if let (lock, _) = screenTime.onBreak {
+                Menu { BreakButtons(lock: lock, host: "locks") } label: { Label("Break", systemImage: "pause.circle") }
             } else {
                 Menu {
                     ForEach([15, 30, 60, 120], id: \.self) { minutes in
@@ -187,7 +161,7 @@ struct ScreenTimeView: View {
                 .disabled(!screenTime.isAuthorized)
             }
         } header: {
-            Text("Now")
+            Text("Right now")
         }
         Section {
             NavigationLink { LocksWeekPage().macPageBack() } label: { WeekPreview() }
@@ -198,14 +172,11 @@ struct ScreenTimeView: View {
             ForEach(screenTime.onceGroups, id: \.first!.id) { group in
                 LockRow(lock: group.first { $0.locked } ?? group[0], group: group)
             }
-            Button { adding = true } label: { Label("Add a lock", systemImage: "plus") }
-                .disabled(!screenTime.isAuthorized)
         } header: {
-            Text("Locks")
+            SectionAdd(title: "Locks", add: "New lock") { adding = true }
+                .disabled(!screenTime.isAuthorized)
         } footer: {
-            Text("The week shows what locks this phone: tap it for the full size. Aide sets locks in chat too: "
-                 + "\"lock my phone from 23:00 to 7:00 on weeknights\", \"no phone until 16:00\". A strict one doesn't "
-                 + "end early, and locks this page while it's on.")
+            Text("Set times when apps lock, on the iPhone, the Mac or both. Aide makes them in chat too: \"no phone until 16:00\".")
         }
         Section {
             ForEach(screenTime.limits) { limit in
@@ -215,14 +186,42 @@ struct ScreenTimeView: View {
                     LimitRow(limit: limit) { unlockingLimit = limit }
                 }
             }
-            Button { addingLimit = true } label: { Label("Add a limit", systemImage: "plus") }
-                .disabled(!screenTime.isAuthorized)
         } header: {
-            Text("Daily limits")
+            SectionAdd(title: "Daily limits", add: "New limit") { addingLimit = true }
+                .disabled(!screenTime.isAuthorized)
         } footer: {
-            Text("Some apps get so much time a day, then they lock until midnight: Social, 30 minutes. Ending one "
-                 + "early for the day takes a reason (a strict one doesn't end early). Aide sees them.")
+            Text("So much time a day for some apps, then they lock until midnight.")
         }
+        Section {
+            NavigationLink { ScreenMoreRules().macPageBack() } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("More")
+                    Text("App lists, rations, apps always open, focus").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    static func length(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) minutes" : "\(minutes / 60) hour\(minutes > 60 ? "s" : "")"
+    }
+
+    static func time(_ date: Date) -> String { LockClock.when(date) }
+}
+
+/// What the Rules page keeps behind More (#93): set up once, rarely changed. App lists, rations, the apps that are
+/// always open, the usual ones a lock leaves open, the focus rounds' apps, and what Aide may see.
+private struct ScreenMoreRules: View {
+    @EnvironmentObject private var screenTime: ScreenTimeService
+    @State private var picking = false
+    @State private var focusPicking = false
+    @State private var alwaysPicking = false
+    @State private var countingPicker = false
+    @State private var addingList = false
+    @State private var addingRation = false
+
+    var body: some View {
+        List {
         Section {
             ForEach(screenTime.rations) { ration in
                 NavigationLink { RationEditor(ration: ration).macPageBack() } label: { RationRow(ration: ration) }
@@ -290,16 +289,21 @@ struct ScreenTimeView: View {
             Text("Pick every category (the top row in the picker) and Aide sees how long you were on your "
                  + "phone each day, to the nearest 15 minutes. Which apps stays on this phone.")
         }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.grouped)
+        .navigationTitle("More")
+        .navigationBarTitleDisplayMode(.inline)
+        .familyActivityPicker(isPresented: $picking, selection: $screenTime.allowed)
+        .familyActivityPicker(isPresented: $focusPicking, selection: $screenTime.focusAllowed)
+        .familyActivityPicker(isPresented: $alwaysPicking, selection: $screenTime.alwaysOpen)
+        .familyActivityPicker(isPresented: $countingPicker, selection: $screenTime.counted)
+        .sheet(isPresented: $addingList) { NavigationStack { ListEditor(list: nil) } }
+        .sheet(isPresented: $addingRation) { NavigationStack { RationEditor(ration: nil) } }
     }
 
     /// Always open can't change while a strict limit holds: that would open its apps early.
     private var strictLimitHolds: Bool { screenTime.limits.contains { $0.strict && screenTime.holds($0) } }
-
-    static func length(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes) minutes" : "\(minutes / 60) hour\(minutes > 60 ? "s" : "")"
-    }
-
-    static func time(_ date: Date) -> String { LockClock.when(date) }
 }
 
 /// A row that opens something: its value and a chevron, so it reads as tappable.
@@ -321,7 +325,8 @@ private struct PickRow: View {
     }
 }
 
-/// Title, when, which apps, and who set it, with a switch for a weekly lock.
+/// A lock in three lines (#93): its name, when, and where it holds (or that it's on now), with a switch for a weekly
+/// lock. Its apps, way out and who set it are in its editor.
 private struct LockRow: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let lock: ScreenLock
@@ -336,12 +341,13 @@ private struct LockRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lock.title)
                 Text(group.isEmpty ? lock.summary : LockClock.span(group)).font(.subheadline).foregroundStyle(.secondary)
-                Text(appsLine).font(.caption).foregroundStyle(.secondary)
-                if let note {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                if let status {
+                    Text(status).font(.caption.weight(.semibold))
                 }
-                if let macLine {
-                    Text(macLine).font(.caption).foregroundStyle(.secondary)
+                if let nothing {
+                    Text(nothing).font(.caption).foregroundStyle(.orange)
+                } else {
+                    Text(devices).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -372,45 +378,44 @@ private struct LockRow: View {
         }
     }
 
-    /// "Locks everything but 3 apps", "Locks 4 apps".
-    private var appsLine: String {
-        let text = screenTime.apps(for: lock).text
-        guard text == "Nothing picked" else { return "Locks " + text.prefix(1).lowercased() + text.dropFirst() }
+    /// What this phone's pick leaves it locking, when that's nothing.
+    private var nothing: String? {
+        guard screenTime.apps(for: lock).text == "Nothing picked" else { return nil }
         if let list = screenTime.list(lock.list) {
-            return list.mac.isEmpty ? "Locks nothing yet: \(list.name) has no apps picked"
-                : "Mac only: \(list.name) has no apps on this phone"
+            return list.mac.isEmpty ? "Locks nothing yet: \(list.name) has no apps picked" : nil
         }
         return "Locks nothing yet: pick its apps"
     }
 
-    /// A lock in two parts: what the Mac's does, beside this phone's (the lines above).
-    private var macLine: String? {
-        guard let mac = screenTime.macParts[lock.id] else { return nil }
-        var parts = [mac.isStrict ? "strict" : "not strict"]
-        if let allowance = mac.allowance, allowance > 0 { parts.append("\(allowance) min of free time") }
-        if mac.locked, let until = LockClock.date(mac.until) {
-            parts.append("on until \(ScreenTimeView.time(until))")
-        } else if lock.locked {
-            parts.append("open there now")
+    /// "iPhone and Mac · strict", "iPhone · Mac strict, 30 min free", "Mac only".
+    private var devices: String {
+        func how(_ part: ScreenLock) -> String {
+            var bits: [String] = part.isStrict ? ["strict"] : []
+            if let allowance = part.allowance, allowance > 0 { bits.append("\(allowance) min free") }
+            return bits.joined(separator: ", ")
         }
-        return "On the Mac: " + parts.joined(separator: ", ")
+        func said(_ device: String, _ part: ScreenLock) -> String {
+            let h = how(part)
+            return h.isEmpty ? device : "\(device) \(h)"
+        }
+        if let mac = screenTime.macParts[lock.id] { return said("iPhone", lock) + " · " + said("Mac", mac) }
+        let list = screenTime.list(lock.list)
+        let phone = screenTime.apps(for: lock).text != "Nothing picked"
+        let onMac = list.map { !$0.mac.isEmpty } ?? true
+        let place = phone && onMac ? "iPhone and Mac" : phone ? "iPhone only" : "Mac only"
+        let h = how(lock)
+        return h.isEmpty ? place : "\(place) · \(h)"
     }
 
-    private var note: String? {
-        var parts: [String] = lock.isStrict ? ["Strict"] : []
-        if lock.locked, let until = LockClock.date(lock.until) {
-            parts.append("On now, until \(ScreenTimeView.time(until))")
-        } else if let broke = LockClock.date(lock.breakUntil), broke > Date() {
-            parts.append("On a break until \(ScreenTimeView.time(broke))")
-        } else if let open = LockClock.date(lock.openUntil) {
-            parts.append("Ended early, back after \(ScreenTimeView.time(open))")
+    /// On now, on a break or ended early, said first.
+    private var status: String? {
+        if lock.locked, let until = LockClock.date(lock.until) { return "On now, until \(ScreenTimeView.time(until))" }
+        if let broke = LockClock.date(lock.breakUntil), broke > Date() { return "On a break until \(ScreenTimeView.time(broke))" }
+        if let open = LockClock.date(lock.openUntil) { return "Ended early, back after \(ScreenTimeView.time(open))" }
+        if let mac = screenTime.macParts[lock.id], mac.locked, let until = LockClock.date(mac.until) {
+            return "On the Mac now, until \(ScreenTimeView.time(until))"
         }
-        if let allowance = lock.allowance, allowance > 0 {
-            parts.append(LockBook.countsFree(lock) ? "\(allowance) min of free time each time" : "\(allowance) min of breaks each time")
-        }
-        if let unlock = lock.unlock { parts.append(unlock.summary) }
-        if let agent = lock.agent { parts.append("Set by \(agent.prefix(1).uppercased() + agent.dropFirst())") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return nil
     }
 }
 
@@ -1663,5 +1668,133 @@ private struct LocksWeekPage: View {
                 LockEditor(lock: nil, apps: LockApps(only: false, selection: screenTime.allowed), windows: drawn.windows)
             }
         }
+    }
+}
+
+/// What holds right now on one device, in a plain sentence (#93): what's locked, until when, what's left.
+struct DeviceNow: Identifiable {
+    let id: String
+    let symbol: String
+    let name: String
+    let state: String
+    let detail: String?
+    let held: Bool
+}
+
+extension ScreenTimeService {
+    /// The iPhone, then the Mac: the Rules page's first lines.
+    var deviceNow: [DeviceNow] { [phoneNow, macNow] }
+
+    private var phoneNow: DeviceNow {
+        let used = limits.filter { holds($0) }.map(\.title)
+        let usedLine = used.isEmpty ? nil : "\(Self.names(used)) used up for today"
+        if let (lock, until) = current {
+            var parts = [lock.title, apps(for: lock).text.lowercased()]
+            if lock.isStrict { parts.append("strict") }
+            if let left = LockBook.freeLeft(lock) {
+                parts.append(left > 0 ? "\(left) min of free time left" : "free time used up")
+            } else if (lock.allowanceLeft ?? 0) > 0 {
+                parts.append(ScreenTimeView.breaksLeft(lock))
+            }
+            return DeviceNow(id: "phone", symbol: "iphone", name: "iPhone",
+                             state: "Locked until \(ScreenTimeView.time(until))",
+                             detail: ([parts.joined(separator: " · ")] + [usedLine].compactMap { $0 }).joined(separator: "\n"),
+                             held: true)
+        }
+        if let (lock, until) = onBreak {
+            return DeviceNow(id: "phone", symbol: "iphone", name: "iPhone",
+                             state: "On a break until \(ScreenTimeView.time(until))",
+                             detail: "\(lock.title) locks again then", held: false)
+        }
+        if let usedLine {
+            return DeviceNow(id: "phone", symbol: "iphone", name: "iPhone", state: usedLine,
+                             detail: "Those apps open again at midnight", held: true)
+        }
+        return DeviceNow(id: "phone", symbol: "iphone", name: "iPhone", state: "Nothing locked",
+                         detail: Self.next(phoneLocks), held: false)
+    }
+
+    /// Each lock as the Mac holds it: its Mac part for a lock in two parts, else the lock itself when the Mac has
+    /// something to close for it (a list with no Mac apps closes nothing there).
+    private var macLocks: [ScreenLock] {
+        locks.compactMap { lock in
+            if lock.device == "phone" { return macParts[lock.id] }
+            if let list = list(lock.list), list.mac.isEmpty { return nil }
+            return lock
+        }
+    }
+
+    private var macNow: DeviceNow {
+        let mine = macLocks
+        if let (lock, until) = mine.compactMap({ lock in LockClock.until(lock).map { (lock, $0) } }).max(by: { $0.1 < $1.1 }) {
+            var parts = [lock.title]
+            if let list = list(lock.list) { parts.append(list.isOnly ? "all but \(list.name)" : list.name) }
+            if lock.isStrict { parts.append("strict") }
+            if let allowance = lock.allowance, allowance > 0 {
+                let left = lock.allowanceLeft ?? allowance
+                parts.append(left > 0 ? "\(left) min of free time left" : "free time used up")
+            }
+            return DeviceNow(id: "mac", symbol: "laptopcomputer", name: "Mac",
+                             state: "Locked until \(ScreenTimeView.time(until))",
+                             detail: parts.joined(separator: " · "), held: true)
+        }
+        if let (lock, until) = mine.compactMap({ lock in LockClock.date(lock.breakUntil).flatMap { $0 > Date() ? (lock, $0) : nil } })
+            .max(by: { $0.1 < $1.1 }) {
+            return DeviceNow(id: "mac", symbol: "laptopcomputer", name: "Mac",
+                             state: "On a break until \(ScreenTimeView.time(until))",
+                             detail: "\(lock.title) locks again then", held: false)
+        }
+        return DeviceNow(id: "mac", symbol: "laptopcomputer", name: "Mac", state: "Nothing locked",
+                         detail: Self.next(mine), held: false)
+    }
+
+    /// "Next: Bedtime, Thu 23:00", the soonest start of a lock that's on.
+    private static func next(_ locks: [ScreenLock]) -> String? {
+        guard let (lock, at) = locks.filter(\.enabled)
+            .compactMap({ lock in LockClock.date(lock.next).flatMap { $0 > Date() ? (lock, $0) : nil } })
+            .min(by: { $0.1 < $1.1 }) else { return nil }
+        return "Next: \(lock.title), \(ScreenTimeView.time(at))"
+    }
+
+    private static func names(_ names: [String]) -> String {
+        names.count <= 1 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names.last!
+    }
+}
+
+/// A section's title with its New button at the end, as Opal's Rules (#93).
+private struct SectionAdd: View {
+    let title: String
+    let add: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(action: action) { Label("New", systemImage: "plus").font(.subheadline.weight(.semibold)) }
+                .textCase(nil)
+                .accessibilityLabel(add)
+        }
+    }
+}
+
+/// One device's line in Right now: its icon, the state in a sentence, what's left under it.
+struct DeviceNowRow: View {
+    let now: DeviceNow
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: now.symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(now.held ? Color.primary : .secondary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(Text(now.name).foregroundStyle(.secondary))  \(Text(now.state).fontWeight(.semibold))")
+                if let detail = now.detail {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
