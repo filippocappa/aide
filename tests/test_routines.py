@@ -207,8 +207,9 @@ class FakePlan:
     def plan_now(self) -> bool:  # the notes are on the plan too (Professor's chat follows them)
         return True
 
-    async def run(self, system, prompt, tools, call, fast=True, max_turns=12, effort=None):
-        self.runs.append({"system": system, "prompt": prompt, "tools": [t.name for t in tools], "fast": fast})
+    async def run(self, system, prompt, tools, call, fast=True, max_turns=12, effort=None, images=None):
+        self.runs.append({"system": system, "prompt": prompt, "tools": [t.name for t in tools], "fast": fast,
+                          "images": len(images or [])})
         for name, args in self.script:
             self.results.append(await call(name, args))
         if self.fail:

@@ -15,7 +15,8 @@ Two switches, set apart in the app:
   words. The plan only when OpenRouter refuses (the key's spending cap) and the plan can be used now.
 
 Typed chat turns run on the plan with Sonnet whenever the notes do (`plan_now`; agent.py), through `Engine.run`, the
-reply in one piece; else on OpenRouter's usual model. Voice turns, and turns with photos or files, stay on OpenRouter.
+reply in one piece, photos and files in the message as the API would have them; else on OpenRouter's usual model.
+Voice turns stay on OpenRouter.
 """
 
 import asyncio
@@ -185,7 +186,7 @@ class Engine:
 
     async def run(self, system: str, prompt: str, tools: "list[Tool]",
                   call: Callable[[str, dict], Awaitable[tuple[str, bool]]], fast: bool = True, max_turns: int = 12,
-                  effort: str | None = None) -> str:
+                  effort: str | None = None, images: list[dict] | None = None) -> str:
         """A tool loop on the plan: Claude Code through the Claude Agent SDK, with `tools` served in this process
         (an in-process MCP server) and each call run by `call(name, args)` -> (text, is_error), so the queue for
         confirmation and a watch's read-only rule stay in Aide's code. Claude Code's own tools are off. Returns the
@@ -215,8 +216,11 @@ class Engine:
                  "DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1"},
             stderr=lambda line: log.debug("claude: %s", line))
 
+        # `images`: the message's pictures (photos, a scan's pages) as the API's image blocks, before its text.
+        content = [*images, {"type": "text", "text": prompt}] if images else prompt
+
         async def prompt_stream():  # in-process tools need the streaming input mode
-            yield {"type": "user", "message": {"role": "user", "content": prompt}}
+            yield {"type": "user", "message": {"role": "user", "content": content}}
 
         started = time.monotonic()
 

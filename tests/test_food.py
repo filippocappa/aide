@@ -381,3 +381,16 @@ def test_a_food_day_runs_from_four_to_four_and_coach_is_told_after_midnight(monk
     morning = food_context(food, nutrition, Clock.now_is)
     assert morning.startswith("food today: Thu 19 Nov so far: 420") and "after midnight" not in morning
     db.close()
+
+
+def test_a_photo_in_a_chat_on_the_plan_goes_to_claude_code_as_an_image(env):
+    from test_routines import FakePlan
+    api, agent, _, _, client = env()
+    agent.engine = FakePlan(reply="A supply curve.")
+    photo = upload(api).json()["id"]
+    cid = api.post("/v1/conversations", json={"agent": "professor"}, headers=AUTH).json()["id"]
+    body = api.post("/v1/chat", json={"text": "what is this?", "photos": [photo], "conversation_id": cid},
+                    headers=AUTH).json()
+    assert body["reply"] == "A supply curve." and client.requests == []  # nothing on OpenRouter
+    run = agent.engine.runs[0]
+    assert run["images"] == 1 and f"[Photo {photo}]" in run["prompt"] and run["fast"] is False

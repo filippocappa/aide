@@ -100,8 +100,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `engine.py`: OpenRouter or the Claude plan through Claude Code, for the notes and (its own switch) background work:
   routines and watches (Claude Agent SDK, Aide's tools in-process), digests, drafts, titles, objectives.
   Every typed chat turn runs on the plan too, with Sonnet, whenever the notes do (2026-12-20; only Professor's before):
-  while the plan is at its limit, and for voice turns and turns with photos or files (the plan reads the chat as text),
-  OpenRouter's Haiku answers, as it does when the plan fails before a tool ran. Never Sonnet on the key.
+  a turn's photos and files go to Claude Code with the message, as image blocks and text, as on OpenRouter. While the
+  plan is at its limit, and for voice turns, OpenRouter's Haiku answers, as it does when the plan fails before a tool
+  ran. Never Sonnet on the key.
 - `notebook.py`: course notebooks (an Introduction on the exam, a page per topic with questions and flashcards),
   built and grown from the study material, each change proposed in the course chat first; the worker that writes them.
   Practice rounds (2026-12-01): a mock on a few topics only (`write_mock_exam` with `topics`, `count`, `title`),

@@ -70,9 +70,9 @@ OLD_RESULT = 1500  # a tool result from an earlier turn longer than this is repl
 OLD_RESULT_KEPT = 300  # characters of it kept
 PLAN_CONTEXT = 20  # earlier messages a turn on the Claude plan reads, as text (tool results ride along)
 # Every typed chat turn runs on the Claude plan with the smart model (Sonnet) whenever the notes do (Engine.plan_now;
-# 2026-12-20, only Professor's before), else on OpenRouter with the usual model (never Sonnet on the key). Not on the
-# plan: voice turns (they stream, and are read aloud as they're written), and turns with photos or files (Claude Code
-# reads the chat as text, so it wouldn't see them).
+# 2026-12-20, only Professor's before), else on OpenRouter with the usual model (never Sonnet on the key). Photos and
+# files go with the message as on OpenRouter (_run_on_plan). Not on the plan: voice turns (they stream, and are read
+# aloud as they're written).
 SEEN_PHOTOS = MAX_PHOTOS  # the model sees the turn's photos as images, up to this many; earlier ones only as [Photo id] lines
 READ_TOKENS = 1500  # what the photo reader writes for an agent that reads photos (AgentDef.reads_photos)
 READ_TOKENS_MORE = 500  # and for each photo after the first: 15 meals at once need their own lines
@@ -543,8 +543,7 @@ class Agent:
                                                                               written_at)}]
             picked = await route if route else None
             times["stamp"] = time.monotonic()
-            self._plan = self._plan_tools = (not voice and not photos and not files and self.engine is not None
-                                             and self.engine.plan_now())
+            self._plan = self._plan_tools = (not voice and self.engine is not None and self.engine.plan_now())
             try:
                 # A spoken answer to a voice quiz's question is marked in code, with no model call (#34).
                 reply = (await self._quiz_answer(agent, conversation, history, text, turn)
@@ -1086,9 +1085,12 @@ class Agent:
         the chat so far as text (tool results included). A routine's turn is stored as its note and the final reply.
         A chat turn (_plan_tools) also keeps each tool call and its result, as an OpenRouter turn would: a chat quiz's
         id and hidden answer are in them, and the next turn needs them. The reply comes in one piece, not streamed."""
-        content = turn[0]["content"]
+        # The message with its photos and files, as an OpenRouter turn has them (_loop); earlier turns as text.
+        first = turn[:1] if AGENTS[agent].reads_photos else self._with_photos(turn[:1])
+        content = self._with_files(first)[0]["content"]
         note = content if isinstance(content, str) else \
             "\n".join(b["text"] for b in content if b.get("type") == "text")
+        images = [] if isinstance(content, str) else [b for b in content if b.get("type") == "image"]
         earlier = _transcript(history[-PLAN_CONTEXT * 3:])
         if len(history) > PLAN_CONTEXT * 3 and isinstance(history[0]["content"], str):
             earlier = f"{history[0]['content']}\n\n{earlier}"  # _window's note, with the summary of older turns
@@ -1108,7 +1110,7 @@ class Agent:
 
         reply = await self.engine.run("\n\n".join(b["text"] for b in self._system(agent)), prompt,
                                       self._offered(agent), call, fast=model != self.smart_model,
-                                      max_turns=MAX_TOOL_ROUNDS, effort=self.effort)
+                                      max_turns=MAX_TOOL_ROUNDS, effort=self.effort, images=images)
         turn.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
         if on_text:
             on_text(reply, False)
