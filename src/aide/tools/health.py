@@ -10,6 +10,19 @@ from . import Tool
 MAX_RANGE = 366  # days
 
 
+def stages(sleep: dict) -> str:
+    """The night's stages, time awake and efficiency (asleep over in bed), as the model says them. Apple Health
+    gives no count of awakenings, so none is made up."""
+    bits = [f"{label} {hours(sleep[key])}" for key, label in (("deep_min", "deep"), ("rem_min", "REM"),
+                                                               ("core_min", "core/light"))
+            if sleep.get(key) is not None]
+    if sleep.get("awake_min") is not None:
+        bits.append(f"awake {sleep['awake_min']} min")
+    if sleep.get("in_bed_min") and sleep.get("asleep_min"):
+        bits.append(f"efficiency {round(100 * sleep['asleep_min'] / sleep['in_bed_min'])}%")
+    return "stages: " + ", ".join(bits) if bits else ""
+
+
 def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
     def day_line(d: dict, scored: dict) -> str:
         parts = [f"{date.fromisoformat(d['date']):%a %d %b}"]
@@ -23,6 +36,12 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
                 when = (f" ({datetime.fromisoformat(sleep['bedtime']).astimezone(tz):%H:%M}–"
                         f"{datetime.fromisoformat(sleep['wake']).astimezone(tz):%H:%M})")
             parts.append(f"slept {hours(sleep.get('asleep_min'))}{when}")
+            if detail := stages(sleep):
+                parts.append(detail)
+            before = store.get(date.fromisoformat(d["date"]) - timedelta(days=1))
+            if before and (prev := (before.get("sleep") or {}).get("asleep_min")) and sleep.get("asleep_min"):
+                diff = sleep["asleep_min"] - prev
+                parts.append(f"night before {hours(prev)} ({'+' if diff >= 0 else '-'}{hours(abs(diff))})")
         for nap in d.get("naps", []):
             parts.append(f"nap {hours(nap.get('asleep_min'))} ({datetime.fromisoformat(nap['start']).astimezone(tz):%H:%M}–"
                          f"{datetime.fromisoformat(nap['end']).astimezone(tz):%H:%M})")
@@ -76,7 +95,7 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
     return [
         Tool("health", "Read the user's Apple Health summaries for a date range: the day's scores (recovery, sleep "
              "and strain, 0–100%, the same numbers the app shows; strain's target comes from recovery), sleep (time "
-             "asleep, bedtime, wake), naps, resting heart rate, HRV, steps, exercise minutes, workouts and Inhaler Usage (where the user "
+             "asleep, bedtime, wake, stages deep/REM/core, time awake, efficiency, the night before), naps, resting heart rate, HRV, steps, exercise minutes, workouts and Inhaler Usage (where the user "
              "logs a limit habit; the days with nothing logged are listed), per day and on average. "
              "Default: the last 7 days. Data arrives from the phone, so the latest day may be partial. Compare with "
              "the user's own numbers; don't make medical claims.",
