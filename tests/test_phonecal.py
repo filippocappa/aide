@@ -148,3 +148,14 @@ def test_api_put_and_today(parts):
     r = client.put("/v1/calendar/phone", json=dict(body, calendars=[], events=[]), headers=AUTH)
     assert r.json()["events"] == 0
     assert client.get("/v1/today", params={"date": "2026-12-21"}, headers=AUTH).json()["events"][0]["title"] == "Dentist"
+
+
+def test_the_same_holiday_from_two_calendars_shows_once(parts):
+    store, merged, _ = parts
+    other = {**HOLIDAYS, "id": "h2", "title": "Festività italiane"}
+    gesu = {**XMAS, "id": "e9", "calendar_id": "h2", "title": "Christmas Day"}
+    twin = {**DOME, "id": "e8", "title": "Dome’s 19th Birthday party"}
+    put(store, [BIRTHDAYS, HOLIDAYS, other], [DOME, twin, XMAS, gesu])
+    titles = [e.title for e in merged.events(day(20), day(27))]
+    assert titles.count("Christmas") == 1 and "Christmas Day" not in titles
+    assert "Dome’s 19th Birthday party" in titles  # birthdays are never folded

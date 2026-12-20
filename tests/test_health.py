@@ -503,4 +503,8 @@ async def test_the_health_tool_gives_sleep_stages_efficiency_and_the_night_befor
     [tool] = health_tools(w.health, ROME)
     out = await tool.handler(from_date=TODAY.isoformat(), to_date=TODAY.isoformat())
     assert "stages: deep 0h47, REM 1h57, core/light 5h35, awake 7 min, efficiency 99%" in out
+    last["sleep"]["awakenings"] = 5
+    w.health.save([last])
+    out = await tool.handler(from_date=TODAY.isoformat(), to_date=TODAY.isoformat())
+    assert "awake 7 min over 5 awakenings" in out
     assert "night before 6h20 (+2h00)" in out

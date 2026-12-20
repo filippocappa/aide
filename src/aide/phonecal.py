@@ -53,6 +53,21 @@ def _day(value: str) -> date:
     return date.fromisoformat(value[:10])
 
 
+def _one_holiday_each(events: list[CalEvent], foldable: set[str]) -> list[CalEvent]:
+    """Two holiday calendars on the phone give Christmas twice ("Natale", "Natale di Gesù"): an all-day event, not a
+    birthday, whose title starts with another's on the same day is left out, the shorter title kept."""
+    def key(ev: CalEvent) -> str:
+        return " ".join(ev.title.casefold().split())
+    kept: list[CalEvent] = []
+    for ev in sorted(events, key=lambda e: len(e.title)):
+        if ev.uid in foldable and ev.all_day and any(
+                k.uid in foldable and k.all_day and k.start == ev.start and key(ev).startswith(key(k)) for k in kept):
+            continue
+        kept.append(ev)
+    order = {id(e): i for i, e in enumerate(events)}
+    return sorted(kept, key=lambda e: order[id(e)])
+
+
 class PhoneCalendarStore:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo):
         self.conn, self.tz = conn, tz
@@ -119,14 +134,14 @@ class PhoneCalendarStore:
         return CalEvent(r["uid"], r["title_cal"], r["title"], s, e, r["location"] or "", notes, False,
                         r["color"] or "")
 
-    _SELECT = ("SELECT e.*, c.title AS title_cal, c.color AS color FROM phone_events e "
+    _SELECT = ("SELECT e.*, c.title AS title_cal, c.color AS color, c.kind AS kind FROM phone_events e "
                "JOIN phone_calendars c ON c.id = e.calendar_id ")
 
     def events(self, start: datetime, end: datetime) -> list[CalEvent]:
         lo, hi = _utc(start), _utc(end)
         rows = self.conn.execute(self._SELECT + "WHERE e.lo < ? AND (e.hi > ? OR e.lo >= ?) ORDER BY e.lo",
                                  (hi, lo, lo)).fetchall()
-        return [self._event(r) for r in rows]
+        return _one_holiday_each([self._event(r) for r in rows], {r["uid"] for r in rows if r["kind"] != "birthdays"})
 
     def get(self, uid: str) -> CalEvent | None:
         r = self.conn.execute(self._SELECT + "WHERE e.uid = ?", (uid,)).fetchone()

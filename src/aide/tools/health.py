@@ -11,13 +11,14 @@ MAX_RANGE = 366  # days
 
 
 def stages(sleep: dict) -> str:
-    """The night's stages, time awake and efficiency (asleep over in bed), as the model says them. Apple Health
-    gives no count of awakenings, so none is made up."""
+    """The night's stages, time awake (and how many times, when the app counted them) and efficiency (asleep
+    over in bed), as the model says them."""
     bits = [f"{label} {hours(sleep[key])}" for key, label in (("deep_min", "deep"), ("rem_min", "REM"),
                                                                ("core_min", "core/light"))
             if sleep.get(key) is not None]
     if sleep.get("awake_min") is not None:
-        bits.append(f"awake {sleep['awake_min']} min")
+        times = sleep.get("awakenings")
+        bits.append(f"awake {sleep['awake_min']} min" + (f" over {times} awakenings" if times else ""))
     if sleep.get("in_bed_min") and sleep.get("asleep_min"):
         bits.append(f"efficiency {round(100 * sleep['asleep_min'] / sleep['in_bed_min'])}%")
     return "stages: " + ", ".join(bits) if bits else ""

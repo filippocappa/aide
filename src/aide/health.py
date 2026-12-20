@@ -60,6 +60,8 @@ def _sleep(sleep: dict) -> dict | None:
                 del out[key]
             else:
                 out[key] = n
+    if "awakenings" in out and not (isinstance(out["awakenings"], int) and out["awakenings"] >= 0):
+        del out["awakenings"]  # times awake in the night, from the app (2026-12-20)
     if "asleep_min" not in out:
         return None
     out.setdefault("in_bed_min", max(0, round((wake - bedtime).total_seconds() / 60)))
