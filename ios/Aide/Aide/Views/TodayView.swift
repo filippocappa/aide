@@ -5,11 +5,15 @@ enum TodayFocus: Equatable {
     case top, digest, habits, notes
 }
 
-/// The Today tab (#21): one page for the day instead of a digest in the chat, the bell and the Objectives tab. From
-/// the top (opened from the strip on the Team tab): the latest digest as a card, everything waiting for your OK (a
-/// period's proposals as one plan card), the week's goals (each with its days and today's step), today's other
-/// objectives, habits, the month as a strip, then the team's notes from routines and watches, with the whole
-/// activity feed behind them. Each part loads on its own (docs/API.md, "Today", "Objectives").
+/// Today's two halves, on the switch under its title (#94): the day, and the week's and month's goals.
+enum TodayHalf: String { case day, week }
+
+/// The Today tab (#21; Goals folded in as its Week, #94, 2026-12-20), on the phone and the Mac. Day: the latest
+/// digest as a card, everything waiting for your OK (a period's proposals as one plan card), today's goals (a week
+/// goal's step for today among them), habits, and parcels on the way. Week: the week's goals by area (each with its
+/// days and today's step), the month's under them, and a period's proposals on top. What the routines and watches
+/// found is in Aide's sheet (Activity), what's due to recall on Study. Each part loads on its own (docs/API.md,
+/// "Today", "Objectives"). The tab opens on the half used last; `aide://objectives` opens Week.
 struct TodayView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var chat: ChatViewModel
@@ -21,25 +25,14 @@ struct TodayView: View {
     @Environment(\.dismiss) private var dismiss
     /// Things waiting for your OK, for the tab's badge.
     @Binding var waiting: Int
-    /// Which part of the page: all of it, the day (the Today tab: the digest, what's waiting, what's due, the
-    /// team's notes), the goals (the phone's Goals tab: objectives and habits), or on the Mac, where each has its
-    /// own row in the sidebar (#89), the objectives and the habits apart.
-    var part: Part = .all
-    enum Part { case all, day, goals, objectives, habits }
-    private var objectivesOnly: Bool { part == .goals || part == .objectives }
-    private var showsDay: Bool { part == .all || part == .day }
-    private var showsGoals: Bool { part != .day }
-    private var showsObjectives: Bool { showsGoals && part != .habits }
-    private var showsHabits: Bool { showsGoals && part != .objectives }
+    /// Day or Week; `AppTab.goals` turns it to Week.
+    @AppStorage("todayHalf") private var half = TodayHalf.day
+    private var showsDay: Bool { half == .day }
 
     @State private var approvals: Approvals?
     @State private var habits: [Habit] = []
     @State private var habitsLoaded = false
     @State private var overview: ObjectivesOverview?
-    @State private var notes: [ActivityItem] = []
-    @State private var notesLoaded = false
-    /// Courses with spaced repetition's deck for today (docs/API.md, "Practice exams").
-    @State private var dueCourses: [StudyCourse] = []
     @State private var deliveries: [Delivery] = [] // parcels the mail told of (#55)
     @State private var error: String?
     /// The period being planned now.
@@ -60,16 +53,17 @@ struct TodayView: View {
                 page
                 .scrollContentBackground(.hidden)
                 .pageGlow(Theme.accent)
-                .navigationTitle(title)
-                .pebbleHeader { if showsGoals { addMenu } }
+                .navigationTitle("Today")
+                .pebbleHeader { addMenu }
                 .navigationDestination(isPresented: $showHabits) { HabitsScreen(habits: $habits).macPageBack() }
                 .onChange(of: env.todayFocus, initial: true) { _, focus in
-                    // The habits are on Goals (the Mac: Habits), the rest on Today.
-                    guard let focus, focus == .habits ? showsHabits : showsDay else { return }
+                    // All on Day; the routines' and watches' notes are Activity's, in its sheet.
+                    guard let focus else { return }
                     env.todayFocus = nil
+                    if focus == .notes { showActivity = true; return }
+                    half = .day
                     Task {
                         if focus == .digest { await digest.loadLatest() }
-                        if focus == .notes { await loadNotes() }
                         try? await Task.sleep(for: .milliseconds(150)) // let the tab switch first
                         withAnimation { proxy.scrollTo(focus == .top ? TodayFocus.digest : focus, anchor: .top) }
                     }
@@ -83,6 +77,7 @@ struct TodayView: View {
                 switch settings.isPreview ? UserDefaults.standard.string(forKey: "previewFocus") : nil {
                 case "habits": env.todayFocus = .habits
                 case "notes": env.todayFocus = .notes
+                case "week": half = .week
                 default: break
                 }
                 if settings.isPreview, let n = UserDefaults.standard.string(forKey: "previewObjective"),
@@ -91,6 +86,7 @@ struct TodayView: View {
             }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
             .onChange(of: tabActive) { _, shown in if shown { Task { await load() } } }
+            .onChange(of: half) { _, _ in Task { await load() } }
             .sheet(isPresented: $addingObjective) {
                 NewObjectiveSheet(period: "week") { await add($0) }
             }
@@ -118,29 +114,45 @@ struct TodayView: View {
         .onChange(of: approvals?.waiting) { _, n in if let n { waiting = n } }
     }
 
-    /// One list from the digest down, on the phone and the Mac (#89): Today the day, Goals the objectives and habits.
+    /// One list, on the phone and the Mac (#89): the title and the Day · Week switch, then the half.
     @ViewBuilder private var page: some View {
         List {
-            // The page's title under Pebble's header, as Muse's tabs have theirs.
+            // The page's title under Pebble's header, as Muse's tabs have theirs, and the switch under it.
             Section {} header: {
-                Text(title)
-                    .font(.title2.bold())
-                    .foregroundStyle(Color.primary) // a colour: `.primary` here is the header's grey
-                    .textCase(nil)
-                    .padding(.leading, -17) // in line with the cards' edge, as Study's title
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Today")
+                        .font(.title2.bold())
+                        .foregroundStyle(Color.primary) // a colour: `.primary` here is the header's grey
+                        .accessibilityAddTraits(.isHeader)
+                    Picker("Show", selection: Binding(get: { half }, set: { h in withAnimation(.snappy) { half = h } })) {
+                        Text("Day").tag(TodayHalf.day)
+                        Text("Week").tag(TodayHalf.week)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                .textCase(nil)
+                .padding(.horizontal, -17) // in line with the cards' edge, as Study's title
             }
             if !settings.isConfigured {
                 Section { Text("Add your server token in Settings to start.").foregroundStyle(.secondary) }
             }
+            if let error {
+                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
+            }
             if showsDay {
                 digestSection.id(TodayFocus.digest)
                 WaitingSection(approvals: approvals, agent: nil, reload: { await loadApprovals() }) { open($0) }
-                dueSection
+                if let overview { todaySection(overview) }
+                habitsSection.id(TodayFocus.habits)
                 DeliveriesSection(deliveries: $deliveries)
+            } else if let overview {
+                plansSection(overview)
+                weekSections(overview)
+                monthSection(overview)
+            } else if settings.isConfigured && error == nil {
+                SkeletonSections(sections: 1, rows: 2)
             }
-            if part == .habits { habitsSection.id(TodayFocus.habits) } else if showsGoals { objectivesSection }
-            if showsDay { notesSection.id(TodayFocus.notes) }
         }
     }
 
@@ -172,50 +184,8 @@ struct TodayView: View {
         push.route = .chats
     }
 
-    // MARK: Due today
-
-    /// A row per course with questions and flashcards due (or new ones to start), opening its Due today deck.
-    @ViewBuilder private var dueSection: some View {
-        if !dueCourses.isEmpty {
-            Section {
-                ForEach(dueCourses) { course in
-                    Button {
-                        push.route = .study(StudyLink(course: course.id, page: .due))
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.study)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(course.title).foregroundStyle(.primary).lineLimit(1)
-                                Text(Self.dueCounts(course)).font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            } header: { Text("Due today") }
-            .listRowBackground(Theme.row)
-        }
-    }
-
-    /// "12 questions and flashcards due · 3 new".
-    private static func dueCounts(_ course: StudyCourse) -> String {
-        let due = course.notebook?.due ?? 0, new = course.notebook?.new ?? 0
-        return [due > 0 ? "\(due) due to recall" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
     private func loadDeliveries() async {
         if let list = try? await env.api.deliveries() { deliveries = list.deliveries } // an older server: none
-    }
-
-    private func loadDue() async {
-        guard showsDay, let study = try? await env.api.study() else { return }
-        dueCourses = study.courses.filter { ($0.notebook?.due ?? 0) > 0 }
-            .sorted { ($0.notebook?.due ?? 0) > ($1.notebook?.due ?? 0) }
     }
 
     // MARK: Habits and objectives
@@ -236,7 +206,7 @@ struct TodayView: View {
                 }
             } header: {
                 HStack {
-                    if part != .habits { Text("Habits") } // on the Habits page the title says it
+                    Text("Habits")
                     Spacer()
                     if !habits.isEmpty {
                         Button("All") { showHabits = true }.font(.subheadline.weight(.semibold)).textCase(nil)
@@ -247,25 +217,7 @@ struct TodayView: View {
         }
     }
 
-    /// The week is the page: its goals as cards with today's steps inside, then today's other objectives, the
-    /// habits, and the month as a strip. Proposals wait in their plan card (in Waiting for you; here, on the
-    /// Mac's own page).
-    @ViewBuilder private var objectivesSection: some View {
-        if let error {
-            Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) }
-        }
-        if let overview {
-            if objectivesOnly { plansSection(overview) }
-            weekSection(overview)
-            todaySection(overview)
-            if showsHabits { habitsSection.id(TodayFocus.habits) }
-            monthSection(overview)
-        } else if settings.isConfigured && error == nil {
-            SkeletonSections(sections: 1, rows: 2)
-        }
-    }
-
-    /// Each period's proposals as one plan card (the Mac's Objectives page; elsewhere they're in Waiting for you).
+    /// Each period's proposals as one plan card, on top of Week (on Day they're in Waiting for you).
     @ViewBuilder private func plansSection(_ overview: ObjectivesOverview) -> some View {
         let plans = ["day", "week", "month"].compactMap { p -> ObjectiveBlock? in
             var b = overview[p]
@@ -282,38 +234,63 @@ struct TodayView: View {
         }
     }
 
-    private func weekSection(_ overview: ObjectivesOverview) -> some View {
+    /// The week's goals, a section per area (Study, Health, Days), the first with the week's dates and the last
+    /// with how far along it is.
+    @ViewBuilder private func weekSections(_ overview: ObjectivesOverview) -> some View {
         let week = overview.week
         let goals = week.objectives.filter { !$0.isProposed }
         let today = overview.day.objectives.filter { !$0.isProposed }
-        return Section {
-            ForEach(goals) { goal in
-                WeekGoalCard(goal: goal, agent: chat.agent(goal.agent), steps: today.filter { $0.parent == goal.id },
-                             tick: { o in Task { await tick(o) } }, open: { opened = $0 })
-                    .swipeActions(edge: .trailing) {
-                        if !goal.isLapsed { Button("Drop", role: .destructive) { Task { await drop(goal) } } }
-                    }
-            }
-            if goals.isEmpty {
+        let areas = Self.areas(goals)
+        if goals.isEmpty {
+            Section {
                 Text(emptyText(week)).font(.subheadline).foregroundStyle(.secondary)
                 if !week.planned || week.objectives.isEmpty { proposeButton("week") }
+            } header: { weekHeader(week, area: nil) }
+            .listRowBackground(Theme.row)
+        }
+        ForEach(Array(areas.enumerated()), id: \.element.id) { index, area in
+            Section {
+                ForEach(goals.filter { $0.agent == area.id }) { goal in
+                    WeekGoalCard(goal: goal, agent: chat.agent(goal.agent), steps: today.filter { $0.parent == goal.id },
+                                 tick: { o in Task { await tick(o) } }, open: { opened = $0 })
+                        .swipeActions(edge: .trailing) {
+                            if !goal.isLapsed { Button("Drop", role: .destructive) { Task { await drop(goal) } } }
+                        }
+                }
+            } header: {
+                if index == 0 { weekHeader(week, area: area.name) } else { Text(area.name) }
+            } footer: {
+                if index == areas.count - 1 { Text(weekSummary(goals, week)) }
             }
-        } header: {
+            .listRowBackground(Theme.row)
+        }
+    }
+
+    /// "This week" and its dates over the first area's name.
+    private func weekHeader(_ week: ObjectiveBlock, area: String?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("This week")
+                Text("This week").font(.headline).foregroundStyle(Color.primary).textCase(nil)
                 Spacer()
                 Text(ObjectiveDates.span(week)).textCase(nil)
             }
-        } footer: {
-            if !goals.isEmpty { Text(weekSummary(goals, week)) }
+            if let area { Text(area) }
         }
-        .listRowBackground(Theme.row)
     }
 
-    /// Today's objectives that aren't a week goal's step. Nothing when there are none.
+    /// The areas with goals, Study, Health and Days first in that order, any other after.
+    private struct Area: Identifiable { let id: String; let name: String }
+    private static func areas(_ goals: [Objective]) -> [Area] {
+        let order = ["professor", "coach", "secretary"]
+        var ids: [String] = []
+        for g in goals where !ids.contains(g.agent) { ids.append(g.agent) }
+        ids.sort { (order.firstIndex(of: $0) ?? order.count) < (order.firstIndex(of: $1) ?? order.count) }
+        return ids.map { Area(id: $0, name: ObjectiveArea.name($0)) }
+    }
+
+    /// Today's goals, a week goal's step for today among them, each under its area. Nothing when there are none.
     @ViewBuilder private func todaySection(_ overview: ObjectivesOverview) -> some View {
-        let goals = Set(overview.week.objectives.filter { !$0.isProposed }.map(\.id))
-        let loose = overview.day.objectives.filter { !$0.isProposed && !goals.contains($0.parent ?? "") }
+        let loose = overview.day.objectives.filter { !$0.isProposed }
         if !loose.isEmpty {
             Section {
                 ForEach(loose) { o in
@@ -327,7 +304,7 @@ struct TodayView: View {
                     }
                 }
             } header: {
-                Text("Also today")
+                Text("Goals for today")
             }
             .listRowBackground(Theme.row)
         }
@@ -371,8 +348,7 @@ struct TodayView: View {
     private func emptyText(_ block: ObjectiveBlock) -> String {
         let period = block.period
         if !block.proposed.isEmpty {
-            let above = objectivesOnly ? "above" : "in Waiting for you"
-            return "The plan for \(ObjectiveDates.this(period)) is \(above). " + ObjectiveDates.starts(block.startsAt) + "."
+            return "The plan for \(ObjectiveDates.this(period)) is above. " + ObjectiveDates.starts(block.startsAt) + "."
         }
         if block.planned { return "Nothing set for \(ObjectiveDates.this(period)). Add one, or ask Aide for a plan." }
         return "Not planned yet. Aide proposes \(ObjectiveDates.when(period)), or now:"
@@ -386,15 +362,6 @@ struct TodayView: View {
             }
         }
         .disabled(planning != nil)
-    }
-
-    private var title: String {
-        switch part {
-        case .all: "Today"
-        case .day: "Today"
-        case .goals, .objectives: "Goals"
-        case .habits: "Habits"
-        }
     }
 
     private var addMenu: some View {
@@ -431,57 +398,20 @@ struct TodayView: View {
         return overview.day.objectives + overview.week.objectives + overview.month.objectives
     }
 
-    // MARK: Notes
-
-    @ViewBuilder private var notesSection: some View {
-        if settings.isConfigured {
-            Section {
-                if !notesLoaded {
-                    SkeletonRow(widths: SkeletonRow.widths[0])
-                } else if notes.isEmpty {
-                    Text("Nothing yet. What your routines and watches find shows up here.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                ForEach(notes) { item in
-                    Button { open(item.conversationId) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ActivityRow(item: item, agent: chat.agent(item.agent), showsAgent: false)
-                            if let date = item.date, !Calendar.current.isDateInToday(date) {
-                                Text(ActivityDays.title(Calendar.current.startOfDay(for: date)))
-                                    .font(.caption).foregroundStyle(.tertiary).padding(.leading, 40)
-                            }
-                        }
-                    }
-                    .disabled(item.conversationId == nil)
-                }
-                Button { showActivity = true } label: {
-                    Label("All activity", systemImage: "list.bullet.rectangle")
-                }
-            } header: {
-                Text("From Aide")
-            }
-            .listRowBackground(Theme.row)
-        }
-    }
-
     // MARK: Loading
 
     private func load() async {
         guard settings.isConfigured else { return }
         // The approvals for the badge and the plans waiting; the rest only for the part on show.
         async let approvals: Void = loadApprovals()
-        async let habits: Void = showsHabits ? loadHabits() : ()
-        async let objectives: Void = showsObjectives ? loadObjectives() : ()
-        async let notes: Void = showsDay ? loadNotes() : ()
+        async let habits: Void = showsDay ? loadHabits() : ()
+        async let objectives: Void = loadObjectives()
         async let latest: Void = showsDay ? digest.loadLatest() : ()
-        async let due: Void = loadDue()
         async let parcels: Void = showsDay ? loadDeliveries() : ()
         await approvals
-        await due
         await parcels
         await habits
         await objectives
-        await notes
         await latest
     }
 
@@ -496,11 +426,6 @@ struct TodayView: View {
 
     private func loadObjectives() async {
         do { overview = try await env.api.objectives() } catch { if !Task.isCancelled { self.error = describe(error) } }
-    }
-
-    private func loadNotes() async {
-        if let page = try? await env.api.activity(kinds: ["routine", "watch"], limit: 8) { notes = page.items }
-        notesLoaded = true
     }
 
     private func describe(_ error: Error) -> String {

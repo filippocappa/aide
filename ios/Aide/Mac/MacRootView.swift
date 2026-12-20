@@ -11,7 +11,9 @@ final class MacNavigation: ObservableObject {
     @Published var tab: AppTab = {
         UserDefaults.standard.removeObject(forKey: "macSection")
         guard let name = UserDefaults.standard.string(forKey: "macSection") else { return .chat } // the argument
-        return AppTab(rawValue: name) ?? (name == "objectives" ? .goals : .chat)
+        let place = AppTab(rawValue: name) ?? (name == "objectives" ? .goals : .chat)
+        place.choose()
+        return place.tab
     }() { didSet { PerfLog.shared.screen = tab.rawValue } }
     /// The sidebar beside the page in a wide window (☰, ⌃⌘S), remembered.
     @Published var sidebarShown = UserDefaults.standard.object(forKey: "macSidebarShown") as? Bool ?? true {
@@ -31,17 +33,18 @@ final class MacNavigation: ObservableObject {
     /// The pages to jump to from the menu bar panel and Peek (the chat has its own way in there).
     static let shortcuts = AppTab.mac.filter { $0 != .chat }
 
+    /// A page, or a place on one (Goals, Habits, Food: #94) with its half chosen.
     func go(_ page: AppTab) {
-        tab = page
+        page.choose()
+        tab = page.tab
         if sidebarOver { withAnimation(.snappy(duration: 0.3)) { sidebarOver = false } }
     }
 }
 
 /// The Mac's window as the phone's app in a bigger window (#89, 2026-12-14): the same pages, Pebble's header on each,
 /// and the phone's sidebar (`ChatsView`'s drawer: the pages, Connectors, side chats, Settings, search and a new chat)
-/// beside the page in a wide window, or sliding over it in a narrow one. The sidebar has room for each page on its own
-/// row (`AppTab.mac`: Habits apart from Goals, Food and Screen from Health). ☰ (and ⌃⌘S) shows or hides it; while
-/// it's hidden the tab capsule sits at the bottom.
+/// beside the page in a wide window, or sliding over it in a narrow one. The sidebar has the phone's five pages
+/// (`AppTab.mac`, #94). ☰ (and ⌃⌘S) shows or hides it; while it's hidden the tab capsule sits at the bottom.
 struct MacRootView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var env: AppEnvironment
@@ -125,7 +128,7 @@ struct MacRootView: View {
             guard settings.isConfigured else { return }
             switch route {
             case .today, .digest, .note: nav.go(.today)
-            case .objectives: nav.go(.goals)
+            case .objectives: nav.go(.goals); return
             case .health: nav.go(.health); return
             case .food: nav.go(.food); return
             case .meal(let way): nav.go(.food); env.mealLog = way; return
@@ -144,9 +147,9 @@ struct MacRootView: View {
         .onChange(of: env.showSettings) { _, asked in
             if asked { nav.go(.settings); env.showSettings = false }
         }
-        // Today asked for (the greeting's chips, a link): its tab, or Goals for the habits.
+        // Today asked for (the greeting's chips, a link): its tab (the habits are on its Day).
         .onChange(of: env.showToday) { _, asked in
-            if asked { nav.go(env.todayFocus == .habits ? .habits : .today); env.showToday = false }
+            if asked { nav.go(.today); env.showToday = false }
         }
         .sheet(isPresented: $env.showMoodle) {
             NavigationStack {
@@ -225,23 +228,24 @@ struct MacRootView: View {
         // Photos and PDFs dropped on a page with no drop of its own start a chat with Aide carrying them (#78).
         // The chat, Food and a course page take theirs themselves.
         .dropZone(DropSpec(title: "Drop to start a chat with Aide", agent: chat.orchestrator),
-                  enabled: settings.isConfigured && nav.tab != .settings && nav.tab != .food, onDrop: askAide)
+                  enabled: settings.isConfigured && nav.tab != .settings && !foodShown, onDrop: askAide)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private func tabPage(_ t: AppTab) -> some View {
         switch t {
         case .chat: HomeView(waiting: $waiting)
-        case .today: TodayView(waiting: $waiting, part: .day)
-        case .goals: TodayView(waiting: $waiting, part: .objectives)
-        case .habits: TodayView(waiting: $waiting, part: .habits)
+        case .today, .goals, .habits: TodayView(waiting: $waiting) // places on Today: never a page of their own
         case .study: StudyView()
-        case .health: HealthView(only: .body)
-        case .food: HealthView(only: .food)
+        case .health, .food: HealthView()
         case .screen: MacScreenPage() // this Mac's own time, Lock now and the Locks page
         case .settings: SettingsView(asPage: true)
         }
     }
+
+    @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
+    /// Food takes its own drops (a photo logs a meal).
+    private var foodShown: Bool { nav.tab == .health && healthHalf == .food }
 
     private func askAide(_ dropped: Dropped) {
         nav.go(.chat)

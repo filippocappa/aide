@@ -1,17 +1,15 @@
 import SwiftUI
 
-/// The Health tab's parts on the switch at the top, Body, Food and (on the phone) Screen; the tab opens on the one
-/// used last. On the Mac each is a page of its own in the sidebar (#89), so the page shows one (`only`).
-enum HealthHalf: String { case body, food, screen }
+/// The Health tab's halves on the switch at the top, Body and Food; the tab opens on the one used last. Screen was
+/// the third until it became a tab of its own (#94, 2026-12-20).
+enum HealthHalf: String { case body, food }
 
 /// The Health tab, for a day (today, or an earlier one from the arrows), in halves; Body and Food share the day. Body:
 /// Strain, Recovery and Sleep as rings (docs/API.md, "Scores"; each opens its page) with the day in a sentence, last
 /// night's numbers against your usual range, the day's heart rate and workouts, activity and weight. Food: the food
-/// page (`FoodPage`). Screen (the phone's): `ScreenView`, with Lock now in the corner. The camera in the corner logs a
-/// meal from Body or Food (the phone's; the Mac logs one from Food's own buttons or a drop). Habits are on Goals.
+/// page (`FoodPage`). The camera in the corner logs a meal from Body or Food (the phone's; the Mac logs one from
+/// Food's own buttons or a drop). Habits are on Today, the screen's time on Screen. The same on the Mac (#94).
 struct HealthView: View {
-    /// The Mac's Health and Food pages: that part alone, under its own title, with no switch.
-    var only: HealthHalf? = nil
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var chat: ChatViewModel
@@ -31,13 +29,8 @@ struct HealthView: View {
     @State private var loggingWeight = false
 
     @State private var day = Calendar.current.startOfDay(for: Date())
-    /// Shared with `ContentView`, which turns it to Food for `aide://food` and the meal buttons.
-    @AppStorage("healthHalf") private var stored = HealthHalf.body
-    private var half: HealthHalf { only ?? stored }
-    #if os(iOS)
-    /// Screen's Usage or Rules, from its switch or the corner's menu.
-    @State private var screenPart = ScreenPart.usage
-    #endif
+    /// Turned to Food for `aide://food` and the meal buttons (`AppTab.food.choose()`).
+    @AppStorage("healthHalf") private var half = HealthHalf.body
     private var coach: Agent { chat.agent("coach") }
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
@@ -74,12 +67,6 @@ struct HealthView: View {
                 case .food:
                     FoodPage(day: $day)
                         .pageGlow(coach.tint, reach: 700)
-                case .screen:
-                    #if os(iOS)
-                    ScreenView(part: $screenPart)
-                    #else
-                    bodyPage
-                    #endif
                 case .body:
                     bodyPage
                 }
@@ -91,26 +78,21 @@ struct HealthView: View {
         }
     }
 
-    /// The title with the camera on its line (it logs a meal; Lock now on Screen), and the Body · Food · Screen switch.
+    /// The title with the camera on its line (it logs a meal), and the Body · Food switch.
     private var tabHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TopBlock(only == .food ? "Food" : "Health") { EmptyView() } trailing: {
+            TopBlock("Health") { EmptyView() } trailing: {
                 #if os(iOS)
-                if half == .screen { ScreenLockMenu { screenPart = .rules } } else { cameraButton }
+                cameraButton
                 #endif
             }
-            if only == nil {
-                Picker("Show", selection: Binding(get: { half }, set: { h in withAnimation(.snappy) { stored = h } })) {
-                    Text("Body").tag(HealthHalf.body)
-                    Text("Food").tag(HealthHalf.food)
-                    #if os(iOS)
-                    Text("Screen").tag(HealthHalf.screen)
-                    #endif
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 4)
+            Picker("Show", selection: Binding(get: { half }, set: { h in withAnimation(.snappy) { half = h } })) {
+                Text("Body").tag(HealthHalf.body)
+                Text("Food").tag(HealthHalf.food)
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 4)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
@@ -120,7 +102,7 @@ struct HealthView: View {
     #if os(iOS)
     private var cameraButton: some View {
         Button {
-            withAnimation(.snappy) { stored = .food }
+            withAnimation(.snappy) { half = .food }
             env.mealLog = .photo // the food page opens the meal camera
         } label: {
             CornerIcon(systemImage: "camera.fill")

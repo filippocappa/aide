@@ -189,8 +189,6 @@ struct ContentView: View {
     @EnvironmentObject private var digest: DigestViewModel
     @ObservedObject private var recorder = LectureRecorder.shared
     @State private var tab = AppTab.chat
-    /// The Health tab's half (`HealthView`): Food for `aide://food` and the meal buttons.
-    @AppStorage("healthHalf") private var healthHalf = HealthHalf.body
     /// Things waiting for your OK, on the Today tab's badge.
     @State private var waiting = 0
     /// Not observed: every change in the chat (a word of a streamed reply, a step) worked out this view again, and
@@ -204,9 +202,9 @@ struct ContentView: View {
     /// The tabs made so far (each the first time it's shown).
     @State private var visited: Set<AppTab> = [.chat]
 
-    /// Chat, Today, Goals, Study and Health (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
-    /// Team; since 2026-12-14 Health's switch holds Body, Food and Screen, and Settings is a page from the sidebar's
-    /// gear, with no tab of its own). `env.showSettings` and `env.showToday` still ask for those: they switch tabs.
+    /// Chat, Today, Study, Health and Screen (2026-12-09, after Meta's Muse: Chat is the home; Today was a sheet over
+    /// Team; since 2026-12-20, #94, Goals is Today's Week, Health's switch holds Body and Food, and Screen is a tab;
+    /// Settings is a page from the sidebar's gear, with no tab of its own). `env.showSettings` and `env.showToday` still ask for those: they switch tabs.
     /// Money is off (the user doesn't use it; `MoneyView` and its routes are kept, the tab isn't shown). The tabs are
     /// `AppTab`, shared with the Mac.
 
@@ -226,31 +224,18 @@ struct ContentView: View {
         .onChange(of: env.showSettings) { _, asked in
             if asked { tab = .settings; env.showSettings = false }
         }
-        // Today asked for (the greeting's chips, a link): its tab, or Goals for the habits.
+        // Today asked for (the greeting's chips, a link): its tab (the habits are on its Day).
         .onChange(of: env.showToday) { _, asked in
-            if asked { tab = env.todayFocus == .habits ? .goals : .today; env.showToday = false }
+            if asked { go(.today); env.showToday = false }
         }
         .onAppear {
             // Not set up yet: Settings first.
             if !settings.isConfigured { tab = .settings }
             #if DEBUG
-            // Simulator screenshots: `-previewTab today`, `health`, `food`, `screen`, `study`, `money` or `settings`
-            // (Team otherwise).
+            // Simulator screenshots: `-previewTab today`, `goals` (Today's Week), `health`, `food`, `screen`, `study`
+            // or `settings` (the chat otherwise).
             if settings.isPreview, let name = UserDefaults.standard.string(forKey: "previewTab") {
-                switch name {
-                case "health", "food", "screen": tab = .health
-                case "settings": tab = .settings
-                case "study": tab = .study
-                case "today": tab = .today
-                case "goals": tab = .goals
-                default: tab = .chat
-                }
-                switch name {
-                case "food": healthHalf = .food
-                case "health": healthHalf = .body
-                case "screen": healthHalf = .screen
-                default: break
-                }
+                go(AppTab(rawValue: name) ?? .chat)
             }
             #endif
         }
@@ -264,11 +249,11 @@ struct ContentView: View {
             guard settings.isConfigured else { return }
             switch route {
             case .today, .digest, .note: tab = .today
-            case .objectives: tab = .goals
-            case .health: tab = .health; healthHalf = .body; return
-            case .food: tab = .health; healthHalf = .food; return
-            case .meal(let way): tab = .health; healthHalf = .food; env.mealLog = way; return
-            case .screen: tab = .health; healthHalf = .screen; return
+            case .objectives: go(.goals); return
+            case .health: go(.health); return
+            case .food: go(.food); return
+            case .meal(let way): go(.food); env.mealLog = way; return
+            case .screen: tab = .screen; return
             case .money: tab = .chat; return // Money is off
             case .study(let link): tab = .study; env.studyLink = link; return
             case .record:
@@ -345,13 +330,18 @@ struct ContentView: View {
     @ViewBuilder private func page(_ t: AppTab) -> some View {
         switch t {
         case .chat: HomeView(waiting: $waiting)
-        case .today: TodayView(waiting: $waiting, part: .day)
-        case .goals: TodayView(waiting: $waiting, part: .goals)
-        case .habits: TodayView(waiting: $waiting, part: .habits) // the Mac's; on the phone they're on Goals
+        case .today, .goals, .habits: TodayView(waiting: $waiting) // places on Today: never a tab of their own
         case .study: StudyView()
-        case .health, .food, .screen: HealthView() // the phone's Health holds all three
+        case .health, .food: HealthView()
+        case .screen: ScreenTab()
         case .settings: SettingsView(asPage: true)
         }
+    }
+
+    /// A tab, or a place on one (Goals, Habits, Food) with its half chosen.
+    private func go(_ place: AppTab) {
+        place.choose()
+        tab = place.tab
     }
 
     private var capsuleRoom: CGFloat { capsule.hidden || keyboard ? 0 : TabCapsule.room }

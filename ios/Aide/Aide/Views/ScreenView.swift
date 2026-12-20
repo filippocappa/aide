@@ -5,7 +5,26 @@ import SwiftUI
 /// The Screen tab's two halves: where the time went, and the rules (locks, limits, rations, lists).
 enum ScreenPart: Hashable { case usage, rules }
 
-/// The Screen tab's page (`ScreenTab`; Health's third half until 2026-11-29). Usage | Rules on top (2026-11-30: the
+/// The Screen tab (#94, 2026-12-20: Health's third half before): the page under the title, with Lock now in the
+/// corner. One page with the usage over the locks would be better, but the report is drawn by the UsageReport
+/// extension in a scroll view of its own, so it can't sit in a list: Usage | Rules stays.
+struct ScreenTab: View {
+    @State private var part = ScreenPart.usage
+
+    var body: some View {
+        NavigationStack {
+            ScreenView(part: $part)
+                .topBar {
+                    TopBlock("Screen") { EmptyView() } trailing: { ScreenLockMenu { part = .rules } }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 2)
+                }
+                .pebbleHeader()
+        }
+    }
+}
+
+/// The Screen tab's page (Health's third half until 2026-12-20). Usage | Rules on top (2026-11-30: the
 /// locks were a small week card over the report before). Usage: where the phone's time went, for a day, a week or a
 /// month (the menu on the date's row, just over the report). The total is every app's time added up, so it's the same
 /// as the list under it (Apple's own total isn't). The page under the date is drawn by the UsageReport extension
@@ -340,7 +359,7 @@ private struct UsageSkeleton: View {
     }
 }
 
-/// Lock now, in Health's corner while it shows Screen: a length, or a strict one; while a lock holds, when it ends.
+/// Lock now, in the Screen tab's corner: a length, or a strict one; while a lock holds, when it ends.
 struct ScreenLockMenu: View {
     @EnvironmentObject private var screenTime: ScreenTimeService
     let openLocks: () -> Void

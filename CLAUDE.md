@@ -256,9 +256,8 @@ The phone's app in a Mac window (#89, 2026-12-14): the same pages (`AppTab` in `
 header on every page, the phone's colours, and the phone's sidebar (`ChatsView`'s drawer: the pages, Connectors, side
 chats, Settings behind the gear, search, ✎) beside the page in a window 760 pt or wider, sliding over it in a narrower
 one (as narrow as 390 pt, a phone's column); ☰ or ⌃⌘S shows or hides it (remembered, `macSidebarShown`), and while
-it's hidden the `TabCapsule` sits at the bottom. The sidebar has room for each page on its own row (`AppTab.mac`:
-Chat, Today, Goals, Habits, Study, Health, Food, Screen; the phone folds Habits into Goals and Food and Screen into
-Health). Activity is in Aide's sheet, as on the phone. macOS 14+, bundle
+it's hidden the `TabCapsule` sits at the bottom. The sidebar has the phone's five pages (`AppTab.mac`, #94: Chat,
+Today, Study, Health, Screen; Goals, Habits and Food are places on them, `AppTab.tab`, `choose()`). Activity is in Aide's sheet, as on the phone. macOS 14+, bundle
 `$(AIDE_BUNDLE_ID).mac`, its own server URL and token in the Mac's keychain. Same server, same API, no contract of its
 own except `app: "mac"` on `POST /v1/devices`. What only the phone has stays on the phone: Apple Health uploads, Live
 Activities, location, the meal camera, the Apple Reminders sync, the silent pushes (the Mac reads what
@@ -266,7 +265,7 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 
 - `Mac/AideMacApp.swift`, `Mac/MacRootView.swift`: the app, one window (a second would share the one
   `AppEnvironment`), `MacNavigation` (the page and the sidebar; `go(_:)` for the panel, Peek and the glance), the
-  menus (⌘N new chat, Go → the pages on ⌘1–8,
+  menus (⌘N new chat, Go → the pages on ⌘1–5,
   ⌃⌘S the sidebar, Show in Menu Bar) and the Pebble in the menu bar (the
   small cut, `MenuBarPebble`, cropped to the Pebble, 15 pt tall, a template). The Pebble opens a panel, not a menu
   (`Mac/MacMenuBarPanel.swift`): Pebble breathing with the greeting, Ask Aide (a new chat in the window), the glance,
@@ -448,8 +447,10 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   each tab made the first time it's shown and kept (`tabActive` tells Today and Study to reload), a pushed chat hides
   the bar (`.tabCapsuleHidden()`), and the room it takes is `tabRoom` (the chat's box sits above it; list tabs get it
   as content margins; a safe-area inset around the tabs never reached the chat). Chat · Today ·
-  Goals (objectives and habits: `TodayView`'s `part`) · Study · Health (Body · Food · Screen on its switch; You, with
-  Health, Screen and Settings under chips, went on 2026-12-14). Settings is a page opened from the sidebar's gear. The chat itself looks like Muse's: replies in
+  Study · Health · Screen (#94, 2026-12-20): Today is Day | Week on its switch (`TodayHalf`; Day the digest, what
+  waits, today's goals, habits, parcels; Week the week's goals by area and the month: Goals was a tab before), Health
+  is Body | Food (`HealthHalf`), Screen its own tab (`ScreenTab`, still Usage | Rules: the report is the extension's
+  own scroll view, so it can't sit in a list over the locks). The routines' notes are in Aide's sheet, Due today on Study. Settings is a page opened from the sidebar's gear. The chat itself looks like Muse's: replies in
   grey bubbles (`Theme.replyBubble`), yours in the accent, the time over a message after 30 min of quiet (`at`, from
   the history's `ts`), Copy, Share and 👍/👎 on a long press (a rating a badge on the bubble), + at the box's start and
   the microphone until there's something to send; the home chat's header is ☰ and … (a menu: Settings, About Aide; no ✎: side chats start in the sidebar).
@@ -457,18 +458,18 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   (`TopBlock`, and the navigation bar's large title through `UINavigationBar.appearance()`), and the app never below
   iOS's default Text Size (`.dynamicTypeSize(.large...)`: the phone is on the smallest, which put the chat at 14 pt).
   Every tab has the chat's header (`PebbleHeader`, `.pebbleHeader { trailing }`): ☰, Aide's Pebble and name tag (a
-  tap opens Aide's sheet), the tab's own button (Goals' +, Study's Moodle), the page's 22 pt title under it.
+  tap opens Aide's sheet), the tab's own button (Today's +, Study's Moodle), the page's 22 pt title under it.
 - **Calendar, reminders, mail:** iCloud Calendar, Apple Reminders sync (every list, EventKit alarms), Gmail (read,
   send after Confirm), Secretary's reply drafts (#7), the events card as a week with proposed plans (#25).
 - **Digests, objectives, routines:** the wake-up briefing, evening, weekly and monthly digests (the morning one is
   off); each specialist's objectives as plans that start by themselves; routines and watches (#13); weather (#51).
 - **Health:** Apple Health uploads and the scores, a page per metric, weight, bedtime (#53), habits (limit habits,
-  some counted from Health); the phone's Health tab is Body · Food · Screen.
+  some counted from Health); Health is Body · Food, Screen a tab of its own.
 - **Food:** meals from a photo, a description, a barcode or Recent; saved foods; targets and the day score.
 - **Screen Time:** locks (strict ones don't end early in the app: the emergency pass is hidden on purpose, 2026-11-30, and
   where isn't written here; the user asks Claude), a lock in two parts, one per device, sharing name, hours and list
   with each its own strict and free time (2026-12-15, `split` in `locks.py`: Macro strict with 30 min on the Mac,
-  plain on the iPhone), daily limits, the usage report (Health → Screen: Usage | Rules); the Mac holds the
+  plain on the iPhone), daily limits, the usage report (the Screen tab: Usage | Rules); the Mac holds the
   same locks and limits itself, apps and websites (#30). Nudges while still at a device (#84): firmer ones toward
   bedtime, and off the Work list during a study or `#focus` event; Pebble on the Mac, notifications on the phone.
   Not tried for real on the phone yet.

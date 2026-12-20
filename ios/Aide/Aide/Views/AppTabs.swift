@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// The app's pages, on the phone and the Mac (#89, 2026-12-14). The phone's capsule has five (`phone`): Chat (the
-/// home), Today, Goals (objectives and habits), Study and Health, whose switch holds Body, Food and Screen. The Mac's
-/// sidebar has room for each on its own row (`mac`). Settings is a page on both, opened from the sidebar's gear.
+/// The app's pages, the same five on the phone and the Mac (#94, 2026-12-20): Chat (the home), Today (Day · Week,
+/// the goals in Week), Study, Health (Body · Food) and Screen. The phone has them in its capsule, the Mac in its
+/// sidebar (and the capsule while that's hidden). Settings is a page on both, opened from the sidebar's gear.
+/// Goals, Habits and Food were pages of their own before: they're places now, opened as their tab with the half
+/// they're in (`tab`, `choose()`), for the links, the Mac's menu bar panel and Peek.
 enum AppTab: String, CaseIterable, Hashable {
     case chat, today, goals, habits, study, health, food, screen, settings
 
     /// The phone's tabs, in the capsule and the sidebar.
-    static let phone: [AppTab] = [.chat, .today, .goals, .study, .health]
-    /// The Mac's, in the sidebar and (while it's hidden) the capsule.
-    static let mac: [AppTab] = [.chat, .today, .goals, .habits, .study, .health, .food, .screen]
+    static let phone: [AppTab] = [.chat, .today, .study, .health, .screen]
+    /// The Mac's, in the sidebar and (while it's hidden) the capsule: the same.
+    static let mac: [AppTab] = phone
 
     /// This device's tabs.
     static var shown: [AppTab] {
@@ -18,6 +20,27 @@ enum AppTab: String, CaseIterable, Hashable {
         #else
         phone
         #endif
+    }
+
+    /// The tab a place is on: Goals on Today (Week), Habits on Today (Day), Food on Health.
+    var tab: AppTab {
+        switch self {
+        case .goals, .habits: .today
+        case .food: .health
+        default: self
+        }
+    }
+
+    /// Turns its tab to the half it's in (the tabs keep theirs in the defaults).
+    func choose() {
+        let defaults = UserDefaults.standard
+        switch self {
+        case .goals: defaults.set(TodayHalf.week.rawValue, forKey: "todayHalf")
+        case .habits: defaults.set(TodayHalf.day.rawValue, forKey: "todayHalf")
+        case .food: defaults.set(HealthHalf.food.rawValue, forKey: "healthHalf")
+        case .health: defaults.set(HealthHalf.body.rawValue, forKey: "healthHalf")
+        default: break
+        }
     }
 
     var title: String {
