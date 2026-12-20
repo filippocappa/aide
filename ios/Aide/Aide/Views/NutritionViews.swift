@@ -925,3 +925,141 @@ private struct ProposalView: View {
         }
     }
 }
+
+/// The targets on the Food page itself (#94): the numbers, Edit to change them right here, and Aide's way to work
+/// them out from a goal (`NutritionTargetsView`, pushed). `changed` runs after a save, so the day's score catches up.
+struct FoodTargetsCard: View {
+    let tint: Color
+    var changed: () async -> Void = {}
+
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var settings: AppSettings
+
+    @State private var loaded: FoodTargets?
+    @State private var editing = false
+    @State private var calories = ""
+    @State private var protein = ""
+    @State private var carbs = ""
+    @State private var fat = ""
+    @State private var workouts = WorkoutTargets()
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Targets").font(.headline)
+                Spacer()
+                if loaded != nil {
+                    Button(editing ? "Cancel" : "Edit") { withAnimation { editing ? cancel() : start() } }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .tint(Theme.accent)
+                        .disabled(saving)
+                }
+            }
+            if let loaded {
+                if editing {
+                    VStack(spacing: 10) {
+                        NumberField(label: "Calories", unit: "kcal", text: $calories, placeholder: "None")
+                        Divider()
+                        NumberField(label: "Protein", unit: "g", text: $protein, placeholder: "None")
+                        Divider()
+                        NumberField(label: "Carbs", unit: "g", text: $carbs, placeholder: "None")
+                        Divider()
+                        NumberField(label: "Fat", unit: "g", text: $fat, placeholder: "None")
+                        Divider()
+                        Toggle("Add what workouts burn", isOn: $workouts.on)
+                    }
+                    Text("For a rest day. Leave one empty for no target, or all of them for none.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    PillButton(title: saving ? "Saving…" : "Save", systemImage: "checkmark", working: saving) {
+                        Task { await save() }
+                    }
+                } else {
+                    TargetsSummary(base: loaded.base, workouts: loaded.workouts, tint: tint)
+                }
+            } else if error == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
+            }
+            if !editing {
+                Divider()
+                NavigationLink {
+                    NutritionTargetsView()
+                        .macPageBack()
+                        .onDisappear { Task { await load(); await changed() } }
+                } label: {
+                    HStack {
+                        Label("Work them out with Aide", systemImage: "sparkles")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!settings.isConfigured)
+            }
+        }
+        .card()
+        .task { if loaded == nil { await load() } }
+    }
+
+    private func load() async {
+        guard settings.isConfigured else { error = "Set up the server first."; return }
+        do {
+            loaded = try await env.api.foodTargets()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func start() {
+        guard let base = loaded?.base else { return }
+        calories = base.calories.map(String.init) ?? ""
+        protein = base.proteinG.map(String.init) ?? ""
+        carbs = base.carbsG.map(String.init) ?? ""
+        fat = base.fatG.map(String.init) ?? ""
+        workouts = loaded?.workouts ?? WorkoutTargets()
+        error = nil
+        editing = true
+    }
+
+    private func cancel() {
+        editing = false
+        error = nil
+    }
+
+    /// Only the numbers and workouts change; the profile goes back as it was.
+    private func save() async {
+        guard let loaded else { return }
+        saving = true
+        defer { saving = false }
+        let base = FoodGoals(calories: Self.number(calories), proteinG: Self.number(protein),
+                             carbsG: Self.number(carbs), fatG: Self.number(fat))
+        do {
+            var saved = try await env.api.saveFoodTargets(FoodTargets(base: base, workouts: workouts,
+                                                                      profile: loaded.profile))
+            saved.coach = saved.coach ?? loaded.coach
+            saved.weight = saved.weight ?? loaded.weight
+            withAnimation {
+                self.loaded = saved
+                editing = false
+            }
+            error = nil
+            await changed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Empty, zero or not a number: none.
+    private static func number(_ text: String) -> Int? {
+        Int(text.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+    }
+}

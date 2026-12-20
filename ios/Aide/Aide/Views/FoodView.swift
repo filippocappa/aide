@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Food for a day, in cards (#33): the week as rings (tap a day), the day's score and targets, what's left, the three
-/// ways to log, and what you ate. It is the Food half of the Health page (You), under its Body · Food switch,
+/// Food for a day, in cards (#33): the week as rings (tap a day), the day's score, what's left, the four ways to log,
+/// what you ate, and the targets, edited right there (#94). It is the Food half of the Health page (You), under its Body · Food switch,
 /// sharing its day. Meals come from photos with a few words, or the words alone, that Coach names and estimates (a
 /// packet's barcode in a photo brings its real numbers); one on its way sits at the top of Meals until Coach is
 /// done. Tap a meal for its page (fix it there, or ask Coach to); long-press to delete. Every meal also goes to Apple Health (`HealthService.writeMeals`). The Control Center
@@ -36,7 +36,6 @@ struct FoodPage: View {
     @State private var showRecent = false
     /// The code typed in the barcode sheet, looked up once that sheet has gone (one sheet at a time).
     @State private var typedCode: String?
-    @State private var showGoals = false
     @State private var editingMeal: Meal?
     /// The meal's page opens with its time's calendar showing (Move to → Pick a date and time).
     @State private var pickingTime = false
@@ -73,12 +72,14 @@ struct FoodPage: View {
                         foodCard
                     }
                     mealsCard
+                    FoodTargetsCard(tint: coach.tint) { await loadFood() }
                     #else
                     scoreCard
                     coachLine
                     foodCard
                     logButton
                     mealsCard
+                    FoodTargetsCard(tint: coach.tint) { await loadFood() }
                     #endif
                 }
             }
@@ -93,9 +94,6 @@ struct FoodPage: View {
             if let food { NutritionDayView(day: food, tint: coach.tint).macPageBack() }
         }
         #endif
-        .sheet(isPresented: $showGoals, onDismiss: { Task { await loadFood() } }) {
-            NavigationStack { NutritionTargetsView(inSheet: true) }
-        }
         .sheet(item: $editingMeal, onDismiss: { pickingTime = false }) { meal in
             MealPage(meal: meal, coach: coach, save: { await update(meal, $0) }, delete: { await remove(meal) },
                      askCoach: openFoodChat, again: { await logAgain(meal) }, pickTime: pickingTime)
@@ -207,7 +205,8 @@ struct FoodPage: View {
         }
     }
 
-    /// The day's calories and macros, what Coach said of the last meal, and the way to the targets and the chat.
+    /// The day's calories and macros, what Coach said of the last meal, and the way to the chat (the targets have
+    /// their own card at the page's end).
     private var foodCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             FoodSummary(totals: food?.totals ?? FoodTotals(), goals: food?.goals ?? FoodGoals(), tint: coach.tint)
@@ -222,27 +221,20 @@ struct FoodPage: View {
                 Label(foodError, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote)
             }
             Spacer(minLength: 0)
-            Divider()
-            HStack {
-                if let id = foodChat {
+            if let id = foodChat {
+                Divider()
+                HStack {
                     Button {
                         push.route = .conversation(id) // the same way a tapped notification opens a chat
                     } label: {
                         Label("Food log chat", systemImage: "bubble.left.and.text.bubble.right")
                     }
+                    Spacer()
                 }
-                Spacer()
-                Button { showGoals = true } label: {
-                    HStack(spacing: 3) {
-                        Text("Targets")
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
-                    }
-                }
-                .disabled(!settings.isConfigured)
+                .font(.subheadline.weight(.semibold))
+                .tint(Theme.accent)
+                .buttonStyle(.borderless)
             }
-            .font(.subheadline.weight(.semibold))
-            .tint(Theme.accent)
-            .buttonStyle(.borderless)
         }
         .card()
     }
