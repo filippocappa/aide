@@ -315,6 +315,7 @@
 		C626CBDB73A08FD7A6E234DD /* youtube.js in Resources */ = {isa = PBXBuildFile; fileRef = C215D3697AB7E19D69DD255A /* youtube.js */; };
 		C95CFFA7BF809325C6437161 /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87678035748931339F27CC91 /* Photos.swift */; };
 		C9E49AE1E7182DCFB48FDE7A /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B080CFFD5248A57D95546299 /* TodayWidget.swift */; };
+		CA3E0B6EC851F4C4FB249ED3 /* PhoneCalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3737B4386B85A84A6638DE65 /* PhoneCalendarService.swift */; };
 		CAA8FB4E0645029A2DE7491D /* RecentFoodViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2884A9E5CE8EFF2BA09F5D5 /* RecentFoodViews.swift */; };
 		CACCC83A44CB8718FB4A36C7 /* MacAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38F0E0A30B4DF8F0F6F9D585 /* MacAppDelegate.swift */; };
 		CAF85E9F0E672F4ED31D4E81 /* StudyNextCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA64D831190D4AED7155E01 /* StudyNextCard.swift */; };
@@ -555,6 +556,7 @@
 		36387E8AE9A51ED3851F3281 /* PushService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushService.swift; sourceTree = "<group>"; };
 		36C0EE858E22DBEE68990F44 /* AideMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AideMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		371CA6856D2AA998D9F9AD7B /* ServerStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerStatusTests.swift; sourceTree = "<group>"; };
+		3737B4386B85A84A6638DE65 /* PhoneCalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCalendarService.swift; sourceTree = "<group>"; };
 		38D440B96A4CD387DDA4F46B /* LectureRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LectureRecorder.swift; sourceTree = "<group>"; };
 		38F0E0A30B4DF8F0F6F9D585 /* MacAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppDelegate.swift; sourceTree = "<group>"; };
 		390203A3696FD54CC8786945 /* RouteCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteCard.swift; sourceTree = "<group>"; };
@@ -1002,6 +1004,7 @@
 		52F4BFF6E2EFCABE7988E66E /* Sync */ = {
 			isa = PBXGroup;
 			children = (
+				3737B4386B85A84A6638DE65 /* PhoneCalendarService.swift */,
 				148A57EF978A9887AF00FE8A /* ReminderSyncService.swift */,
 			);
 			path = Sync;
@@ -1955,6 +1958,7 @@
 				56CD811A033F933162AB9C56 /* PebbleHeader.swift in Sources */,
 				947C05D33B6F5347969649FF /* PebbleProps.swift in Sources */,
 				C5E1CE83776C28870CF4E796 /* PerfLog.swift in Sources */,
+				CA3E0B6EC851F4C4FB249ED3 /* PhoneCalendarService.swift in Sources */,
 				6B4364FB23EAD3E5E23039BE /* Photos.swift in Sources */,
 				14438CBCADEC8733CAAFDC6F /* PlacesView.swift in Sources */,
 				23E40DD753D79D4F35F5BA25 /* PlanViews.swift in Sources */,

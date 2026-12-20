@@ -389,6 +389,13 @@ final class APIClient {
         try await send("POST", "/v1/persona/undo", body: EmptyBody())
     }
 
+    /// The iPhone's own calendars (Birthdays, subscribed, other accounts) for the server, which can't read them.
+    func putPhoneCalendar<B: Encodable>(_ body: B) async throws {
+        let _: OKCount = try await send("PUT", "/v1/calendar/phone", body: body, timeout: 60)
+    }
+
+    private struct OKCount: Decodable { let ok: Bool }
+
     func sendLocation(_ fix: LocationFix) async throws {
         let _: OKResponse = try await send("POST", "/v1/location", body: fix)
     }

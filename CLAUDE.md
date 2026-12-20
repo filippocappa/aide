@@ -236,6 +236,7 @@ SwiftUI, iOS 17+, Xcode project in `ios/Aide/`. Paid Apple Developer Program acc
 - Sign with the paid team, not "Personal Team". Installs last a year, and TestFlight is available.
 - **Push notifications** (APNs): live since 2026-10-20 (the key on `cappa`, in `~/.config/aide/`, its ID in `.env`). `PushService` registers the
   device token, silent `sync` pushes run the reminders sync, taps route through `AppEnvironment.open(_:)`.
+- The phone uploads its own calendars the server can't read (Birthdays, subscribed, other accounts, On My iPhone; never the iCloud account's) with `PUT /v1/calendar/phone` (`Sync/PhoneCalendarService.swift`): the full list every time, 7 days back to 60 ahead, skipped when unchanged (hash) but sent at least every 6 h; on launch and coming forward (15 min), the silent `sync` push, the background refresh and `EKEventStoreChanged`. Phone-only; `phone:` events can't be moved or deleted.
 - Push is opt-in per Mac: `AIDE_ENTITLEMENTS = Aide/Aide.entitlements` in `ios/Aide/Config/Signing.local.xcconfig`
   (see the `.example`). This MacBook has it on. A Personal Team can't sign it.
 - The team ID goes in `Signing.local.xcconfig`, not in Xcode's Signing tab: `xcodegen generate` rewrites the project.

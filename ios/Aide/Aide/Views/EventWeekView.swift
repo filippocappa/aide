@@ -399,6 +399,9 @@ struct EventSheet: View {
                         Button(role: .destructive) { Task { await answer(add: false) } } label: { Label("Remove from the plan", systemImage: "xmark.circle") }
                     }
                     .disabled(working)
+                } else if event.calendarID?.hasPrefix("phone:") == true {
+                    // From the iPhone's own calendars (Birthdays, subscribed): the server can't change them.
+                    Section { Label("On the iPhone" + (event.calendar.map { " · \($0)" } ?? ""), systemImage: "iphone") }
                 } else if let id = event.calendarID {
                     Section {
                         if let start = event.startDate {

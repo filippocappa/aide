@@ -17,6 +17,7 @@ struct AideApp: App {
                 .environmentObject(env)
                 .environmentObject(env.settings)
                 .environmentObject(env.sync)
+                .environmentObject(env.phoneCalendar)
                 .environmentObject(env.chat)
                 .environmentObject(env.digest)
                 .environmentObject(env.voice)
@@ -40,6 +41,10 @@ struct AideApp: App {
                     PerfLog.watch("settings", env.settings)
                     PerfLog.watch("recorder", LectureRecorder.shared)
                     await PerfLog.measure("first refreshAll", always: true) { await env.refreshAll() }
+                    // The phone's own calendars (Birthdays, subscribed) for the server: asked once, then sent.
+                    env.phoneCalendar.startObserving()
+                    await env.phoneCalendar.requestAccessIfNeeded()
+                    await env.phoneCalendar.sendIfDue()
                     await LectureRecorder.shared.recover() // a recording the app was ended in the middle of
                     await LectureUploads.shared.flush()
                 }
@@ -47,6 +52,7 @@ struct AideApp: App {
                     if phase == .active {
                         Task {
                             await PerfLog.measure("refreshAll") { await env.refreshAll() }
+                            await env.phoneCalendar.sendIfDue()
                             await PaymentInbox.flush(env.api)
                             await LectureUploads.shared.flush()
                         }
@@ -54,7 +60,7 @@ struct AideApp: App {
                     // Leaving the app: the widgets show what changed in it (check-ins, meals, objectives).
                     if phase == .background {
                         WidgetCenter.shared.reloadAllTimelines()
-                        if env.chat.hasWaiting { Outbox.schedule() }
+                        if env.chat.hasWaiting || env.phoneCalendar.hasAccess { Outbox.schedule() }
                     }
                 }
                 .onOpenURL { url in env.push.route = PushRoute(url: url) }
@@ -116,6 +122,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         guard PushRoute.isSync(userInfo), env.settings.isConfigured else { return completionHandler(.noData) }
         Task {
             await env.sync.sync()
+            await env.phoneCalendar.sendIfChanged()
             await env.screenTime.sync()
             await env.refreshVoice() // live calls turned on or off on another device: Talk shows or hides
             await env.health.writeLogged()
@@ -379,7 +386,8 @@ enum Outbox {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
             let work = Task { @MainActor in
                 await env.chat.sendWaiting()
-                if env.chat.hasWaiting { schedule() }
+                await env.phoneCalendar.sendIfChanged()
+                if env.chat.hasWaiting || env.phoneCalendar.hasAccess { schedule() }
                 task.setTaskCompleted(success: !env.chat.hasWaiting)
             }
             task.expirationHandler = { work.cancel() }

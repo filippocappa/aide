@@ -10,6 +10,7 @@ final class AppEnvironment: ObservableObject {
     let settings: AppSettings
     let api: APIClient
     let sync: ReminderSyncService
+    let phoneCalendar: PhoneCalendarService
     let chat: ChatViewModel
     let digest: DigestViewModel
     let push: PushService
@@ -54,6 +55,7 @@ final class AppEnvironment: ObservableObject {
         self.settings = settings
         self.api = api
         self.sync = sync
+        self.phoneCalendar = PhoneCalendarService(api: api, settings: settings)
         self.chat = chat
         self.digest = DigestViewModel(api: api)
         self.server = ServerStatus(api: api)

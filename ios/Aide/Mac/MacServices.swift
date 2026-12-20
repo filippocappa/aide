@@ -98,6 +98,12 @@ final class ReminderSyncService: ObservableObject {
     }
 }
 
+/// The phone uploads its own calendars (Birthdays, subscribed); the Mac doesn't.
+@MainActor
+final class PhoneCalendarService: ObservableObject {
+    init(api: APIClient, settings: AppSettings) {}
+}
+
 // MARK: - Cameras
 
 /// What the meal camera ends with (as on the phone, `Views/MealCameraView.swift`).

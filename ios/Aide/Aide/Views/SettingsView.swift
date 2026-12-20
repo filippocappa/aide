@@ -10,6 +10,9 @@ struct SettingsView: View {
     @EnvironmentObject private var health: HealthService
     @EnvironmentObject private var location: LocationService
     @EnvironmentObject private var screenTime: ScreenTimeService
+    #if os(iOS)
+    @EnvironmentObject private var phoneCalendar: PhoneCalendarService
+    #endif
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var connection = ConnectionCheck()
     @State private var path = NavigationPath()
@@ -49,6 +52,7 @@ struct SettingsView: View {
                         NotificationSettingsView()
                     }
                     row("Reminders", "checklist", .blue, value: remindersValue, off: !sync.hasAccess) { ReminderSettingsView() }
+                    row("Calendars", "calendar", .orange, value: calendarsValue, off: !phoneCalendar.hasAccess) { PhoneCalendarSettingsView() }
                     row("Apple Health", "heart.fill", .pink, value: healthValue, off: health.isAvailable && !health.hasAsked) {
                         HealthSettingsView()
                     }
@@ -231,6 +235,13 @@ struct SettingsView: View {
         }
     }
 
+    #if os(iOS)
+    private var calendarsValue: String {
+        if phoneCalendar.hasAccess { return "On" }
+        return phoneCalendar.authorization == .notDetermined ? "Not set up" : "Off"
+    }
+    #endif
+
     private var remindersValue: String {
         if sync.hasAccess { return sync.lists.first { $0.id == settings.reminderListID }?.title ?? "On" }
         return sync.authorization == .notDetermined ? "Not set up" : "Off"
@@ -289,7 +300,7 @@ private struct OpenSettingsButton: View {
     }
 }
 
-private struct ErrorRow: View {
+struct ErrorRow: View {
     let text: String
 
     var body: some View {
@@ -298,7 +309,7 @@ private struct ErrorRow: View {
 }
 
 /// A button with a spinner beside its title while it works.
-private struct BusyButton: View {
+struct BusyButton: View {
     let title: String
     let busy: Bool
     let action: () async -> Void

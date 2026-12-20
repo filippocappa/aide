@@ -43,6 +43,10 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Aide reads your iPhone's own calendars, like Birthdays and subscribed ones, so it knows what's on your days.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Aide reads your iPhone's own calendars, like Birthdays and subscribed ones, so it knows what's on your days.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Aide uses the camera when you take a photo to send, like a meal to log.</string>
 	<key>NSFaceIDUsageDescription</key>

@@ -58,6 +58,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Aide listens when you tap the microphone, so you can talk instead of type, and records the lectures you ask it to.
         NSSpeechRecognitionUsageDescription: Aide turns what you say into text to send to your assistant.
+        NSCalendarsFullAccessUsageDescription: Aide reads your iPhone's own calendars, like Birthdays and subscribed ones, so it knows what's on your days.
+        NSCalendarsUsageDescription: Aide reads your iPhone's own calendars, like Birthdays and subscribed ones, so it knows what's on your days.
         NSRemindersFullAccessUsageDescription: Aide mirrors your reminders into a list in Apple Reminders so your phone can notify you.
         NSCameraUsageDescription: Aide uses the camera when you take a photo to send, like a meal to log.
         NSLocationWhenInUseUsageDescription: Aide sends where you are to your server, so a tram alert knows how long the walk to the stop is.
@@ -254,6 +256,7 @@ targets:
           - Support/ScreenTimeService.swift
           - Support/TouchTracker.swift
           - Sync/ReminderSyncService.swift
+          - Sync/PhoneCalendarService.swift
           - Views/LectureRecorderViews.swift
           - Views/MealCameraView.swift
           - Views/ScreenTimeView.swift
