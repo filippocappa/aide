@@ -591,11 +591,13 @@ def test_a_streamed_turn_on_the_plan_sends_the_reply_as_one_text(env):
     assert ("text", {"delta": "Y = 1900.", "restart": False}) in got and got[-1][1]["reply"] == "Y = 1900."
 
 
-def test_other_chats_and_voice_stay_on_openrouter(env):
-    client, agent, *_ = env([done("Coach here."), done("Title"), done("By voice.")])
+def test_every_typed_chat_is_on_the_plan_and_voice_stays_on_openrouter(env):
+    client, agent, *_ = env([done("Title")])
     agent.engine = FakePlan()
     coach = client.post("/v1/conversations", json={"agent": "coach"}, headers=AUTH).json()["id"]
-    client.post("/v1/chat", json={"text": "hi", "conversation_id": coach}, headers=AUTH)
+    body = client.post("/v1/chat", json={"text": "hi", "conversation_id": coach}, headers=AUTH).json()
+    assert body["reply"] == "From the plan." and [r["fast"] for r in agent.engine.runs] == [False]  # Sonnet
+    agent.engine.runs.clear()
     cid = professor_chat(client)
     agent.client.responses = [done("By voice."), done("Title")]
     body = client.post("/v1/chat", json={"text": "quiz me", "conversation_id": cid, "voice": True},

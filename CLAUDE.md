@@ -99,8 +99,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   queued, so Confirm is the tap.
 - `engine.py`: OpenRouter or the Claude plan through Claude Code, for the notes and (its own switch) background work:
   routines and watches (Claude Agent SDK, Aide's tools in-process), digests, drafts, titles, objectives.
-  Professor's typed chat turns run on the plan too, with Sonnet, whenever the notes do (`PLAN_CHATS` in `agent.py`;
-  voice turns and every other chat stay on OpenRouter's Haiku; if the plan fails before a tool ran, OpenRouter answers).
+  Every typed chat turn runs on the plan too, with Sonnet, whenever the notes do (2026-12-20; only Professor's before):
+  while the plan is at its limit, and for voice turns and turns with photos or files (the plan reads the chat as text),
+  OpenRouter's Haiku answers, as it does when the plan fails before a tool ran. Never Sonnet on the key.
 - `notebook.py`: course notebooks (an Introduction on the exam, a page per topic with questions and flashcards),
   built and grown from the study material, each change proposed in the course chat first; the worker that writes them.
   Practice rounds (2026-12-01): a mock on a few topics only (`write_mock_exam` with `topics`, `count`, `title`),
@@ -409,7 +410,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 
 - **Chat and the team:** only Aide to the user (2026-12-10). The specialists (Secretary, Professor, Coach; Finance is
   off) are parts of Aide inside the server, each with its prompt, tools and memory, so a turn loads only its area's
-  rules (the router, #59, picks invisibly; Professor's typed turns keep Sonnet): they speak as Aide in the first
+  rules (the router, #59, picks invisibly; typed turns are Sonnet on the plan): they speak as Aide in the first
   person (one rule in every prompt, `_BASICS`), and every push, Live Activity, step and activity line says Aide
   (`agents.shown()`, `looking()`). Agent ids, `by`, `routed`, `consulted`, `/v1/team` stay in the API for old builds.
   The app draws Aide's Pebble and name for any agent id (`ChatViewModel.agents` holds only Aide, `everyone` all of

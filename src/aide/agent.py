@@ -69,10 +69,10 @@ SCAN_PAGES = 3  # a scan whose pages aren't read yet: its first pages as images
 OLD_RESULT = 1500  # a tool result from an earlier turn longer than this is replayed cut short
 OLD_RESULT_KEPT = 300  # characters of it kept
 PLAN_CONTEXT = 20  # earlier messages a turn on the Claude plan reads, as text (tool results ride along)
-# Agents whose chat turns run on the Claude plan, on the smart model, whenever the notes do (Engine.plan_now): working
-# through an exam problem step by step needs Sonnet, and the plan doesn't bill per token. Voice turns stay on
-# OpenRouter (they stream, and are read aloud as they're written).
-PLAN_CHATS = ("professor",)
+# Every typed chat turn runs on the Claude plan with the smart model (Sonnet) whenever the notes do (Engine.plan_now;
+# 2026-12-20, only Professor's before), else on OpenRouter with the usual model (never Sonnet on the key). Not on the
+# plan: voice turns (they stream, and are read aloud as they're written), and turns with photos or files (Claude Code
+# reads the chat as text, so it wouldn't see them).
 SEEN_PHOTOS = MAX_PHOTOS  # the model sees the turn's photos as images, up to this many; earlier ones only as [Photo id] lines
 READ_TOKENS = 1500  # what the photo reader writes for an agent that reads photos (AgentDef.reads_photos)
 READ_TOKENS_MORE = 500  # and for each photo after the first: 15 meals at once need their own lines
@@ -543,7 +543,7 @@ class Agent:
                                                                               written_at)}]
             picked = await route if route else None
             times["stamp"] = time.monotonic()
-            self._plan = self._plan_tools = (agent in PLAN_CHATS and not voice and self.engine is not None
+            self._plan = self._plan_tools = (not voice and not photos and not files and self.engine is not None
                                              and self.engine.plan_now())
             try:
                 # A spoken answer to a voice quiz's question is marked in code, with no model call (#34).
@@ -627,7 +627,16 @@ class Agent:
         self._routing, self._passed = agent, None
         try:
             with usage.labels(purpose="routed", agent=agent, conversation=conversation or channel):
-                answer = await self._run(agent, channel, model, [], asked, on_text)
+                try:
+                    answer = await self._run(agent, channel, self.smart_model if self._plan else model, [], asked,
+                                             on_text)
+                except Exception as e:
+                    if not self._plan or self._plan_calls:
+                        raise  # not on the plan, or a tool already ran: not run twice
+                    log.warning("routed: the Claude plan failed (%s); on OpenRouter instead", e)
+                    self._plan = False
+                    del asked[1:]
+                    answer = await self._run(agent, channel, model, [], asked, on_text)
         finally:
             self._routing = None
         if self._passed is not None:
