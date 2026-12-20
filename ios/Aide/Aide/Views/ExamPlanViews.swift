@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// The exam plan in the app (docs/API.md, "Exam plan"): today's study on the Study tab, the plan's page (every
+/// The exam plan in the app (docs/API.md, "Exam plan"): the plan's page (every
 /// course's next exam, whether its hours fit the free days before it), a course's own page, and the daily caps.
 
 /// The four kinds of work, as the plan names them.
@@ -120,75 +120,6 @@ struct StudyCapsPage: Hashable {}
 struct PlanMocksPage: Hashable { let course: StudyCourse }
 
 // MARK: - Today, on the Study tab
-
-/// Today's study from the plan: a row per piece (the course, the phase, the topic, the minutes), each a tap from
-/// doing it, and the way to the whole plan.
-struct TodayPlanCard: View {
-    let plan: ExamPlan
-    let start: (PlanBlock) -> Void
-    let focus: (PlanBlock) -> Void
-    let open: () -> Void
-
-    private var total: Double { plan.today.reduce(0) { $0 + $1.minutes } }
-    private var worst: PlanTarget? {
-        plan.targets.first { $0.status == "short" } ?? plan.targets.first { $0.status == "tight" }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text((plan.today.isEmpty ? "Study plan" : "Today's plan · \(PlanTime.text(total))").uppercased())
-                    .font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(.secondary)
-                Spacer()
-                Button(action: open) {
-                    HStack(spacing: 3) { Text("The plan"); Image(systemName: "chevron.right").font(.caption2.weight(.bold)) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
-                }
-                .buttonStyle(.plain)
-            }
-            if plan.today.isEmpty {
-                Text(plan.targets.isEmpty ? "No exam dates yet, so nothing to plan." : "Nothing planned for today.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(Array(plan.today.enumerated()), id: \.offset) { _, block in
-                Button { start(block) } label: { row(block) }
-                    .buttonStyle(CardPress())
-                    .contextMenu {
-                        Button("Focus on it", systemImage: "timer") { focus(block) }
-                    }
-            }
-            if let worst {
-                Label("\(worst.title): \(PlanStatus.sentence(worst))", systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(PlanStatus.color(worst.status))
-                    .multilineTextAlignment(.leading)
-            }
-        }
-        .card()
-    }
-
-    private func row(_ block: PlanBlock) -> some View {
-        let phase = PlanPhase.of(block.phase)
-        return HStack(spacing: 12) {
-            Image(systemName: phase.symbol)
-                .font(.body.weight(.semibold)).foregroundStyle(phase.color)
-                .frame(width: 38, height: 38).background(phase.color.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(phase.title) · \(block.name.prefix(1).uppercased() + block.name.dropFirst())")
-                    .font(.body.weight(.medium)).foregroundStyle(.primary)
-                if let topic = block.topic {
-                    Text(topic.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            Text(PlanTime.text(block.minutes)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-// MARK: - The plan's page
 
 /// Every course's next exam: whether its hours fit, the phases laid out to the date, what to watch; the courses with no
 /// date; the daily caps.

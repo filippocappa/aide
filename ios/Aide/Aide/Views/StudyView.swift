@@ -1,9 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Study tab: Professor's line (the next review sessions and exam; tap: its chat), what's up next, what to
-/// review, and the courses, each with its notebook, lectures and files (docs/API.md, "Study", "Notebook", "Quizzes
-/// and review sessions").
+/// The Study tab (redone around one card, #94, 2026-12-20): what's going on now (a focus session, a lecture to
+/// record, uploads), Next (`StudyNextCard`: the one thing to start, then a few lines for what comes after), the
+/// coming exams, this week's study plans with the exam plan behind them, then the courses, each with its notebook,
+/// lectures and files (docs/API.md, "Study", "Notebook", "Quizzes and review sessions").
 struct StudyView: View {
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.tabActive) private var tabActive
@@ -51,7 +52,6 @@ struct StudyView: View {
     private var courses: [StudyCourse] { overview?.courses ?? [] }
     /// The courses still to pass: what the cards at the top are for.
     private var active: [StudyCourse] { courses.filter { $0.passed == nil } }
-    private var professor: Agent { chat.agent("professor") }
 
     var body: some View {
         let _ = PerfLog.body("StudyView")
@@ -62,16 +62,6 @@ struct StudyView: View {
                         EmptyView()
                     } trailing: {
                         EmptyView() // Moodle is in Pebble's header, on the phone
-                    }
-                    ForEach(active.filter { !shownRounds($0.id).isEmpty }) { course in
-                        PracticeRoundsCard(course: course, rounds: rounds[course.id] ?? [], misses: roundMisses[course.id]) {
-                            takingRound = RoundTarget(course: course, mock: $0)
-                        } mistakes: {
-                            path.append(MistakesPage(course: course))
-                        }
-                    }
-                    if overview != nil {
-                        AgentLine(agent: professor, text: line) { push.route = .agent(professor.id) }
                     }
                     if let error { ErrorCard(text: error) }
                     if let session = env.focus { FocusCard(session: session) }
@@ -89,53 +79,16 @@ struct StudyView: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.toggle).card()
                     }
                     #endif
-                    if roundsCourses.isEmpty { studyNowCard }
-                    plansCards
-                    if !reviews.isEmpty {
-                        UpNextCard(sessions: Array(reviews.prefix(3)), name: name) { session in
-                            studying = StudyTarget(course: session.course, name: name(session.course), topics: session.topics)
-                        } focus: { session in
-                            focusing = FocusTarget(course: session.course, name: name(session.course),
-                                                   topicTitle: session.topics.isEmpty ? nil : session.topics.joined(separator: ", "),
-                                                   review: session.id)
-                        } open: { session in
-                            if let course = courses.first(where: { $0.id == session.course }) { path = NavigationPath([course]) }
-                        }
-                    }
-                    if let plan = unplanned, !(plan.today.isEmpty && plan.targets.isEmpty) {
-                        TodayPlanCard(plan: plan) { block in
-                            start(block)
-                        } focus: { block in
-                            focusing = FocusTarget(course: block.course, name: block.name, topic: block.topic?.id,
-                                                   topicTitle: block.topic?.title)
-                        } open: {
-                            path.append(ExamPlanPage())
-                        }
-                    }
-                    if !dueCourses.isEmpty {
-                        DueTodayCard(courses: dueCourses) { course in
-                            studying = StudyTarget(course: course.id, name: course.title, due: true)
-                        }
-                    }
+                    StudyNextCard(items: queue)
+                    StudyExamsLine(exams: exams) { path = NavigationPath([$0]) }
+                    weekCards
                     if overview == nil, error == nil {
                         ForEach(0..<3, id: \.self) { _ in
                             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.row).frame(height: 116)
                         }
                     } else if !courses.isEmpty {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Courses").font(.title3.weight(.bold))
-                            Spacer()
-                            if plan != nil {
-                                Button { path.append(ExamPlanPage()) } label: {
-                                    HStack(spacing: 3) {
-                                        Text("Exam plan"); Image(systemName: "chevron.right").font(.caption2.weight(.bold))
-                                    }
-                                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 4).padding(.top, 8)
+                        Text("Courses").font(.title3.weight(.bold))
+                            .padding(.horizontal, 4).padding(.top, 8)
                         ForEach(active + courses.filter { $0.passed != nil }) { course in // passed ones last
                             NavigationLink(value: course) {
                                 CourseCard(course: course, next: reviews.first { $0.course == course.id })
@@ -216,25 +169,139 @@ struct StudyView: View {
         return first <= plan.today ? list : []
     }
 
-    @ViewBuilder private var plansCards: some View {
-        ForEach(studyPlans.filter { p in !roundsCourses.contains(p.course) && active.contains { $0.id == p.course } }) { p in
-            StudyPlanCard(plan: p) { fresh in
-                if let fresh { studyPlans = studyPlans.map { $0.id == p.id ? fresh : $0 } }
-                else { studyPlans.removeAll { $0.id == p.id } }
+    /// This week: each course's own study plan, folded, with the exam plan behind its header.
+    @ViewBuilder private var weekCards: some View {
+        let plans = studyPlans.filter { p in active.contains { $0.id == p.course } }
+        if plan != nil || !plans.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                Text("This week").font(.title3.weight(.bold))
+                Spacer()
+                if plan != nil {
+                    Button { path.append(ExamPlanPage()) } label: {
+                        HStack(spacing: 3) {
+                            Text("Exam plan"); Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4).padding(.top, 8)
+            ForEach(plans) { p in
+                StudyPlanCard(plan: p) { fresh in
+                    if let fresh { studyPlans = studyPlans.map { $0.id == p.id ? fresh : $0 } }
+                    else { studyPlans.removeAll { $0.id == p.id } }
+                }
             }
         }
     }
 
-    /// Study now, once a course has a notebook: the nearest exam's round.
-    @ViewBuilder private var studyNowCard: some View {
-        if courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
+    /// The coming exams of the courses still to pass, the nearest first.
+    private var exams: [(course: StudyCourse, date: Date, title: String)] {
+        active.compactMap { c in c.nextExam.flatMap { e in Wire.parse(e.date).map { (c, $0, e.title) } } }
+            .filter { StudyDay.days(to: $0.date) >= 0 }
+            .sorted { $0.date < $1.date }
+    }
+
+    /// The nearest exam's day for a course, to put the courses in order.
+    private func examDay(_ course: Int) -> Date {
+        exams.first { $0.course.id == course }?.date ?? .distantFuture
+    }
+
+    /// Next, in order (#94): practice rounds (one carried on first, then by the nearest exam), else Study now's round;
+    /// then what's due to recall, the next review session, today's pieces of the exam plan. A day off from the plan
+    /// puts Study now last, as Study anyway.
+    private var queue: [StudyNextItem] {
+        var items: [StudyNextItem] = []
+        var restDay: StudyNextItem?
+        // Practice rounds, the way the user learns best (study by cases).
+        let roundCourses = active.filter { roundsCourses.contains($0.id) }
+            .sorted { a, b in
+                let ga = shownRounds(a.id).contains { $0.going != nil }, gb = shownRounds(b.id).contains { $0.going != nil }
+                return ga != gb ? ga : examDay(a.id) < examDay(b.id)
+            }
+        for course in roundCourses {
+            let list = shownRounds(course.id)
+            guard let r = list.first(where: { $0.going != nil }) ?? list.first(where: { ($0.taken ?? 0) == 0 }) else { continue }
+            let (head, rest) = Self.parts(r.title)
+            let done = list.filter { ($0.taken ?? 0) > 0 }.count
+            var detail = r.going.map { "\($0.answered) of \($0.count) answered" }
+                ?? (["\(r.count) questions"] + (r.minutes.map { ["\($0) min"] } ?? [])).joined(separator: " · ")
+            detail += " · \(done) of \(list.count) rounds done"
+            let misses = roundMisses[course.id]
+            items.append(StudyNextItem(
+                id: "round:\(r.id)", course: course.title, title: head, subtitle: rest, detail: detail,
+                minutes: r.minutes, going: r.going != nil,
+                extra: misses.flatMap { m in
+                    m.answers > 0 ? (m.stillWrong > 0 ? "Mistakes · \(m.stillWrong) to fix" : "Mistakes",
+                                     { path.append(MistakesPage(course: course)) }) : nil
+                },
+                start: { takingRound = RoundTarget(course: course, mock: r) }))
+        }
+        // Study now, while no course has rounds to do.
+        var nowCourse: Int?
+        if roundCourses.isEmpty, courses.contains(where: { ($0.notebook?.topics ?? 0) > 0 }) {
             let target: PlanTarget? = plan?.targets.first { $0.needMin > 0 }
+            nowCourse = nowRound?.course ?? target?.course
+            let name = nowRound.flatMap { r in courses.first { $0.id == r.course }?.title } ?? target.map { $0.name } ?? "Study"
+            let course = name.prefix(1).uppercased() + name.dropFirst()
             if let target, let rest = restUntil(target.course) {
-                RestDayCard(course: target.name, starts: rest) { studyNow = StudyNowTarget() }
+                restDay = StudyNextItem(
+                    id: "now", course: course, title: "Nothing planned today",
+                    detail: "The plan starts \(rest.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))",
+                    symbol: "book", action: "Study anyway", start: { studyNow = StudyNowTarget() })
+            } else if let round = nowRound, !round.steps.isEmpty {
+                let main = round.steps.first { $0.title != "Warm up" } ?? round.steps[0]
+                var detail = "About \(StudyTime.duration(round.minutes))"
+                if round.steps.first?.title == "Warm up", main != round.steps[0] { detail = "A warm-up, then this · " + detail }
+                if main.kind == "lesson", round.steps.last?.kind == "practice" { detail += ", then a recall" }
+                items.append(StudyNextItem(id: "now", course: course, title: main.title, subtitle: main.detail,
+                                           detail: detail, minutes: round.minutes,
+                                           start: { studyNow = StudyNowTarget() }))
             } else {
-                StudyNowCard(target: target, round: nowRound) { studyNow = StudyNowTarget() }
+                items.append(StudyNextItem(id: "now", course: course, title: "Study now",
+                                           detail: "What's due, then what comes next", start: { studyNow = StudyNowTarget() }))
             }
         }
+        // What's due to recall (Study now's own course has it as its warm-up).
+        for course in dueCourses where course.id != nowCourse || restDay != nil {
+            items.append(StudyNextItem(
+                id: "due:\(course.id)", course: course.title, title: "Review", detail: StudyTime.dueCounts(course),
+                symbol: "arrow.triangle.2.circlepath",
+                start: { studying = StudyTarget(course: course.id, name: course.title, due: true) }))
+        }
+        // The next review session in the calendar, today or tomorrow.
+        if let session = reviews.first, let start = Wire.parse(session.start), StudyDay.days(to: start) <= 1 {
+            items.append(StudyNextItem(
+                id: "session:\(session.id)", course: name(session.course), title: session.label,
+                detail: ([StudyDay.when(start)] + session.topics).joined(separator: " · "), minutes: session.minutes,
+                focus: {
+                    focusing = FocusTarget(course: session.course, name: name(session.course),
+                                           topicTitle: session.topics.isEmpty ? nil : session.topics.joined(separator: ", "),
+                                           review: session.id)
+                },
+                start: { studying = StudyTarget(course: session.course, name: name(session.course), topics: session.topics) }))
+        }
+        // Today's pieces of the exam plan, for courses without a study plan of their own.
+        for (index, block) in (unplanned?.today ?? []).enumerated() {
+            let what = PlanPhase.of(block.phase).title
+            items.append(StudyNextItem(
+                id: "block:\(index)", course: name(block.course), title: what, subtitle: block.topic?.title,
+                detail: "Today's plan", minutes: Int(block.minutes.rounded()),
+                focus: {
+                    focusing = FocusTarget(course: block.course, name: block.name, topic: block.topic?.id,
+                                           topicTitle: block.topic?.title)
+                },
+                start: { start(block) }))
+        }
+        if let restDay { items.append(restDay) }
+        return items
+    }
+
+    /// "Round 1: Incorporation, shares, bonds" as "Round 1" and the rest.
+    private static func parts(_ title: String) -> (String, String?) {
+        guard let cut = title.range(of: ": ") else { return (title, nil) }
+        return (String(title[..<cut.lowerBound]), String(title[cut.upperBound...]))
     }
 
     /// The day the course's study plan starts, while nothing in it is for today or late: a day off from it, so Study
@@ -262,23 +329,6 @@ struct StudyView: View {
         default:
             studying = StudyTarget(course: block.course, name: name, topics: block.topic.map { [$0.id] } ?? [])
         }
-    }
-
-    /// The page's one line: the next review sessions and the next exam.
-    private var line: String {
-        var parts: [String] = []
-        if let start = reviews.first.flatMap({ Wire.parse($0.start) }) {
-            let same = reviews.filter { Wire.parse($0.start).map { Calendar.current.isDate($0, inSameDayAs: start) } ?? false }.count
-            parts.append("\(same == 1 ? "A review session" : "\(same) review sessions") \(StudyDay.phrase(start)).")
-        }
-        let exams = courses.compactMap { c in c.nextExam.flatMap { e in Wire.parse(e.date).map { (e.title, $0) } } }
-        if let (title, date) = exams.min(by: { $0.1 < $1.1 }), StudyDay.days(to: date) < 14 {
-            parts.append("\(title.prefix(1).uppercased() + title.dropFirst()) \(StudyDay.phrase(date)).")
-        }
-        if parts.isEmpty {
-            parts.append(courses.isEmpty ? "Courses come from the timetable calendar." : "Nothing planned. Practise whenever you like.")
-        }
-        return parts.joined(separator: " ")
     }
 
     /// The exam plan less the courses with a study plan of their own: those say what to do in their own card (and
@@ -421,93 +471,13 @@ enum StudyDay {
     }
 }
 
-/// A study session to open: the course, and the topics to start on (none: all).
-/// Study now on a day the plan leaves free: a quiet line, not the big button. A tap still starts a round.
-private struct RestDayCard: View {
-    let course: String
-    let starts: Date?
-    let start: () -> Void
-
-    var body: some View {
-        Button(action: start) {
-            HStack(spacing: 14) {
-                Image(systemName: "moon.zzz")
-                    .font(.headline).foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36).background(Color.secondary.opacity(0.12), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Nothing planned today").font(.headline).foregroundStyle(.primary)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Text("Study anyway").font(.footnote.weight(.medium)).foregroundStyle(Theme.study)
-            }
-            .card()
-        }
-        .buttonStyle(CardPress())
-    }
-
-    private var detail: String {
-        let name = course.prefix(1).uppercased() + course.dropFirst()
-        guard let starts else { return "\(name)'s plan starts later" }
-        return "\(name)'s plan starts \(starts.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))"
-    }
-}
-
 /// Study now, opened (nil course: the nearest exam's).
 struct StudyNowTarget: Identifiable {
     let id = UUID()
     var course: Int?
 }
 
-/// Study now on the Study tab: one tap to the next round for the nearest exam, as long as its steps are (a lesson
-/// is done whole, so a round with one is longer than the ~25 minutes of the rest).
-private struct StudyNowCard: View {
-    let target: PlanTarget?
-    var round: StudyRound?
-    let start: () -> Void
-
-    var body: some View {
-        Button(action: start) {
-            HStack(spacing: 14) {
-                Image(systemName: "play.fill")
-                    .font(.title3.weight(.semibold)).foregroundStyle(.white)
-                    .frame(width: 44, height: 44).background(Theme.study, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Study now").font(.headline).foregroundStyle(.primary)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .card()
-        }
-        .buttonStyle(CardPress())
-    }
-
-    private var detail: String {
-        var exam: String?
-        if let target {
-            let when = target.daysLeft == 0 ? "today" : target.daysLeft == 1 ? "tomorrow" : "in \(target.daysLeft) days"
-            exam = "\(target.name.prefix(1).uppercased() + target.name.dropFirst()): \(target.what) \(when)"
-        }
-        guard let round, !round.steps.isEmpty else {
-            return exam.map { "What's due, then what comes next for \($0)" } ?? "What's due, then what comes next"
-        }
-        // The main step: the first that isn't the warm-up of what's due.
-        let main = round.steps.first { $0.title != "Warm up" } ?? round.steps[0]
-        var line = "About \(Self.duration(round.minutes)): \(main.title)"
-        if main.kind == "lesson", round.steps.last?.kind == "practice" { line += ", then a recall" }
-        return exam.map { line + " · " + $0 } ?? line
-    }
-
-    static func duration(_ minutes: Int) -> String {
-        guard minutes >= 60 else { return "\(minutes) min" }
-        let h = minutes / 60, m = (minutes % 60) / 5 * 5
-        return m == 0 ? "\(h) h" : "\(h) h \(m)"
-    }
-}
-
+/// A study session to open: the course, and the topics to start on (none: all).
 struct StudyTarget: Identifiable {
     let id = UUID()
     let course: Int
@@ -523,126 +493,6 @@ struct ErrorCard: View {
     let text: String
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red).card()
-    }
-}
-
-/// The next review sessions as a timeline; the first one a tap from its quiz or its course.
-private struct UpNextCard: View {
-    let sessions: [ReviewSession]
-    let name: (Int) -> String
-    let quiz: (ReviewSession) -> Void
-    let focus: (ReviewSession) -> Void
-    let open: (ReviewSession) -> Void
-
-    private var first: Date? { sessions.first.flatMap { Wire.parse($0.start) } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Up next · \(first.map(StudyDay.word) ?? "")".uppercased())
-                .font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
-                    row(session, index: index)
-                }
-            }
-            if let session = sessions.first {
-                HStack(spacing: 10) {
-                    Button { quiz(session) } label: {
-                        Label("Quiz me", systemImage: "rectangle.on.rectangle.angled")
-                            .frame(maxWidth: .infinity).padding(.vertical, 11)
-                            .foregroundStyle(.white).background(Theme.study, in: Capsule())
-                    }
-                    Button { focus(session) } label: {
-                        Label("Focus", systemImage: "timer")
-                            .frame(maxWidth: .infinity).padding(.vertical, 11)
-                            .foregroundStyle(.primary).background(Theme.chip, in: Capsule())
-                    }
-                    Button { open(session) } label: {
-                        Text("Course")
-                            .frame(maxWidth: .infinity).padding(.vertical, 11)
-                            .foregroundStyle(.primary).background(Theme.chip, in: Capsule())
-                    }
-                }
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(CardPress())
-            }
-        }
-        .card()
-    }
-
-    private func row(_ session: ReviewSession, index: Int) -> some View {
-        let start = Wire.parse(session.start)
-        let otherDay = start.map { s in first.map { !Calendar.current.isDate(s, inSameDayAs: $0) } ?? false } ?? false
-        let last = index == sessions.count - 1
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(start?.formatted(date: .omitted, time: .shortened) ?? "").font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                if otherDay, let start {
-                    Text(start.formatted(.dateTime.weekday(.abbreviated))).font(.caption2)
-                }
-            }
-            .foregroundStyle(index == 0 ? Theme.study : .secondary)
-            .frame(width: 50, alignment: .trailing)
-            VStack(spacing: 0) {
-                Circle().fill(index == 0 ? Theme.study : Theme.line).frame(width: 10, height: 10).padding(.top, 5)
-                if !last { Rectangle().fill(Theme.line).frame(width: 2).frame(maxHeight: .infinity) }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(session.label): \(name(session.course))").font(.body.weight(index == 0 ? .semibold : .regular))
-                Text(([ "\(session.minutes) min"] + session.topics).joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-            }
-            .padding(.bottom, last ? 0 : 16)
-            Spacer(minLength: 0)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Spaced repetition's deck for today: per course, what's due and the new ones it brings in (docs/API.md,
-/// "Practice exams", spaced repetition).
-private struct DueTodayCard: View {
-    let courses: [StudyCourse]
-    let start: (StudyCourse) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.title3.weight(.semibold)).foregroundStyle(Theme.study)
-                    .frame(width: 44, height: 44).background(Theme.study.opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Review").font(.headline)
-                    Text(courses.count == 1 ? Self.counts(courses[0]) + " · " + courses[0].title
-                         : "What you've learnt, back before you forget it")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-                if courses.count == 1 {
-                    Chip(title: "Start", style: .prominent, tint: Theme.study) { start(courses[0]) }
-                }
-            }
-            if courses.count > 1 {
-                ForEach(courses) { course in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(course.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                            Text(Self.counts(course)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        Chip(title: "Start", tint: Theme.study) { start(course) }
-                    }
-                }
-            }
-        }
-        .card()
-    }
-
-    /// "12 to go over, 3 new" (new ones only come from topics already started: docs/API.md, "Due today").
-    static func counts(_ course: StudyCourse) -> String {
-        let due = course.notebook?.due ?? 0, new = course.notebook?.new ?? 0
-        return [due > 0 ? "\(due) to go over" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -2095,138 +1945,3 @@ private struct MissedRow: View {
 }
 
 struct MistakesPage: Hashable { let course: StudyCourse }
-
-/// A course's practice rounds, first on the Study page: the next one to start (or carry on) a tap away, how many are
-/// done, every round with how it went, and the Mistakes page.
-struct PracticeRoundsCard: View {
-    let course: StudyCourse
-    let rounds: [MockExam]
-    let misses: QuizMisses?
-    let open: (MockExam) -> Void
-    let mistakes: () -> Void
-    @State private var showAll = false
-
-    private var done: Int { rounds.filter(isDone).count }
-    private var next: MockExam? { rounds.first { $0.going != nil } ?? rounds.first { !isDone($0) } }
-    private func isDone(_ r: MockExam) -> Bool { (r.taken ?? 0) > 0 }
-
-    /// "Round 1: Incorporation, shares, bonds" as "Round 1" and the rest.
-    private func parts(_ r: MockExam) -> (String, String?) {
-        guard let cut = r.title.range(of: ": ") else { return (r.title, nil) }
-        return (String(r.title[..<cut.lowerBound]), String(r.title[cut.upperBound...]))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Label("Practice rounds", systemImage: "target")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.study)
-                Text(course.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Spacer(minLength: 8)
-                Button {
-                    withAnimation(.snappy) { showAll.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("\(done) of \(rounds.count) done")
-                        Image(systemName: showAll ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
-                    }
-                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            HStack(spacing: 3) {
-                ForEach(rounds) { r in
-                    Capsule().fill(isDone(r) ? Theme.study : r.going != nil ? Theme.study.opacity(0.55) : Theme.study.opacity(0.18))
-                        .frame(height: r.id == next?.id ? 7 : 5)
-                }
-            }
-            .frame(height: 7)
-            if let next {
-                upNext(next)
-            } else {
-                Label("Every round done. The mistakes are what's left to go over.", systemImage: "checkmark.seal.fill")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.study)
-            }
-            if let misses, misses.answers > 0 {
-                chip(misses.stillWrong > 0 ? "Mistakes · \(misses.stillWrong) to fix" : "Mistakes",
-                     symbol: "xmark.circle", action: mistakes)
-            }
-            if showAll {
-                VStack(spacing: 0) {
-                    ForEach(Array(rounds.enumerated()), id: \.element.id) { index, r in
-                        if index > 0 { Divider().opacity(0.5) }
-                        row(r)
-                    }
-                }
-                .transition(.opacity)
-            }
-        }
-        .card()
-    }
-
-    private func upNext(_ r: MockExam) -> some View {
-        let (head, rest) = parts(r)
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(r.going != nil ? "CARRY ON" : "NEXT")
-                    .font(.caption2.weight(.bold)).tracking(0.8).foregroundStyle(.secondary)
-                Text(head).font(.title2.weight(.bold))
-                if let rest { Text(rest).font(.subheadline.weight(.medium)).foregroundStyle(.secondary) }
-                Text(detail(r)).font(.caption).foregroundStyle(.tertiary).padding(.top, 2)
-            }
-            .multilineTextAlignment(.leading)
-            Spacer(minLength: 8)
-            Button { open(r) } label: {
-                Label(r.going != nil ? "Carry on" : "Start", systemImage: "play.fill")
-                    .font(.body.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 22).frame(height: 46)
-                    .background(Theme.study, in: Capsule())
-            }
-            .buttonStyle(CardPress())
-            .keyboardShortcut(.defaultAction)
-        }
-    }
-
-    private func detail(_ r: MockExam) -> String {
-        if let going = r.going { return "\(going.answered) of \(going.count) answered" }
-        var bits = ["\(r.count) questions"]
-        if let minutes = r.minutes { bits.append("\(minutes) min") }
-        return bits.joined(separator: " · ")
-    }
-
-    private func row(_ r: MockExam) -> some View {
-        let (head, rest) = parts(r)
-        return Button { open(r) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: isDone(r) ? "checkmark.circle.fill" : r.going != nil ? "circle.lefthalf.filled"
-                      : r.id == next?.id ? "play.circle" : "circle")
-                    .foregroundStyle(isDone(r) || r.going != nil || r.id == next?.id ? Theme.study : .secondary)
-                    .frame(width: 20)
-                Text(head).fontWeight(.semibold).foregroundStyle(.primary)
-                if let rest { Text(rest).foregroundStyle(.secondary).lineLimit(1) }
-                Spacer(minLength: 8)
-                if let going = r.going {
-                    Text("\(going.answered)/\(going.count)").foregroundStyle(Theme.study)
-                } else if let s = r.last?.score {
-                    Text("\(s.right)/\(s.right + s.wrong + s.blank)").foregroundStyle(.secondary)
-                }
-            }
-            .font(.subheadline).monospacedDigit()
-            .padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func chip(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                .padding(.horizontal, 14).frame(height: 34)
-                .background(Theme.chip, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
