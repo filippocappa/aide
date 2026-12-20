@@ -30,6 +30,10 @@ class WatchedCalendar:
     def __getattr__(self, name):
         return getattr(self._cal, name)
 
+    def touch(self) -> None:
+        """Something changed that isn't a write through Aide (the phone's calendars were uploaded)."""
+        self._on_change()
+
     def create(self, *args, **kwargs):
         try:
             return self._cal.create(*args, **kwargs)

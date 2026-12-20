@@ -860,6 +860,36 @@ greeting read it, after the fixed rules, which come first.
   the default. Say "Aide changed this" when it's `aide`.
 - `text` is markdown: a `#` heading, an italic line, `- ` bullets with **bold** leads.
 
+## Phone calendars
+
+The calendars only the iPhone has (since 2026-12-20): Birthdays (built from Contacts), subscribed and holiday
+calendars, a Google account added on the phone. They aren't on iCloud CalDAV, which is all the server reads, so the
+app uploads their events. The server merges them into every calendar read (`GET /v1/events`, `/v1/today`, the
+agents' tools, the digests, the plans). They are read-only: nothing is created in them, and changing or deleting one
+of their events (`PATCH`/`DELETE /v1/events/{id}`, the tools) is refused (`409`; ids start with `phone:`).
+
+`PUT /v1/calendar/phone`
+```json
+{"from": "2026-12-14T00:00:00Z", "to": "2027-02-18T00:00:00Z",
+ "calendars": [{"id": "<EKCalendar.calendarIdentifier>", "title": "Birthdays", "kind": "birthdays",
+                "account": "Default", "color": "#FF2D55"}],
+ "events": [{"id": "<stable per occurrence>", "calendar_id": "<id above>", "title": "Dome’s 19th Birthday",
+             "start": "2026-12-21", "end": "2026-12-22", "all_day": true, "location": null, "notes": null,
+             "url": null}]}
+```
+Returns `{"ok": true, "events": 1}` (the count stored). `400` on a date that doesn't parse.
+- `from`, `to`: the window the phone read (UTC). Every phone event the server holds that overlaps it is replaced by
+  `events`; those outside it stay.
+- `calendars`: every phone calendar the phone has, always the whole list. A calendar missing from it has gone from
+  the phone: it and its events are dropped. `kind` is `birthdays`, `subscribed`, `account` or `local`. The iCloud
+  account's own calendars are left out (Aide reads them over CalDAV).
+- `events`: `start` and `end` are ISO 8601 with an offset, or `YYYY-MM-DD` when `all_day` (`end` the exclusive next
+  day). `notes` are cut at 500 characters. An event whose `calendar_id` isn't in `calendars` is skipped.
+- The phone sends for 7 days back to 60 days ahead, on launch and foreground (at most every 15 min), background
+  refresh, the silent sync push, and when the event store changes.
+- In reads, an event is an Event (see Events and plans) with `calendar` the phone calendar's title, its `color`,
+  `recurring` false, and an `id` like `phone:<id>`.
+
 ## Mail finds
 
 Tickets, bookings and parcels found in your mail (#55, since 2026-12-10). Every 20 minutes the server looks once at

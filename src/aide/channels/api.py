@@ -42,6 +42,7 @@ from ..habits import HabitStore
 from ..health import HealthStore, workout_date, workout_minutes
 from ..icloud import CalendarBackend, CalEvent
 from ..live import KINDS as LIVE_KINDS, LiveActivities, hooks
+from ..phonecal import PhoneCalendarStore
 from ..plans import PlanStore
 from ..photos import MAX_BYTES as MAX_PHOTO, TYPES as PHOTO_TYPES, PhotoStore
 from ..push import Push
@@ -454,6 +455,33 @@ class NewConversationIn(BaseModel):
 class MemoryIn(BaseModel):
     text: str
     agent: str | None = None  # None: shared
+
+
+class PhoneCalendarIn(BaseModel):
+    id: str
+    title: str
+    kind: Literal["birthdays", "subscribed", "account", "local"] = "local"
+    account: str | None = None
+    color: str | None = None
+
+
+class PhoneEventIn(BaseModel):
+    id: str
+    calendar_id: str
+    title: str = ""
+    start: str
+    end: str
+    all_day: bool = False
+    location: str | None = None
+    notes: str | None = None
+    url: str | None = None
+
+
+class PhoneCalendarsIn(BaseModel):
+    from_: datetime = Field(alias="from")
+    to: datetime
+    calendars: list[PhoneCalendarIn]
+    events: list[PhoneEventIn]
 
 
 class PersonaIn(BaseModel):
@@ -3186,7 +3214,30 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             raise HTTPException(404, f"no event {uid}")
         if ev.recurring:
             raise HTTPException(409, "recurring events can't be changed here yet; use the Calendar app")
+        if ev.uid.startswith("phone:"):
+            raise HTTPException(409, f"that's in the iPhone's {ev.calendar} calendar: change it on the phone")
         return ev
+
+    phone_store = PhoneCalendarStore(db.conn, tz)
+
+    @app.put("/v1/calendar/phone", dependencies=[Depends(auth)])
+    async def put_phone_calendars(body: PhoneCalendarsIn):
+        """The iPhone's own calendars (Birthdays, subscribed, other accounts): what it read between `from` and `to`
+        replaces what's held for that window; a calendar missing from the list is dropped with its events."""
+        if body.to < body.from_:
+            raise HTTPException(400, "to is before from")
+        try:
+            events = [e.model_dump() for e in body.events]
+            for e in events:  # the shape is checked here, so a bad date is a 400, not half an upload
+                for k in ("start", "end"):
+                    date.fromisoformat(e[k]) if e["all_day"] else datetime.fromisoformat(e[k])
+            stored = await asyncio.to_thread(phone_store.replace, body.from_, body.to,
+                                             [c.model_dump() for c in body.calendars], events)
+        except ValueError as err:
+            raise HTTPException(400, f"bad date: {err}")
+        if (touch := getattr(calendar, "touch", None)) is not None:
+            touch()  # the agenda kept for a spoken turn is out of date
+        return {"ok": True, "events": stored}
 
     @app.get("/v1/events", dependencies=[Depends(auth)])
     async def events_between(start: date | None = Query(None, alias="from"), days: int = 7):

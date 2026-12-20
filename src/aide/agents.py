@@ -147,6 +147,8 @@ remove it with cancel_queued; if the user asks for a change that isn't queued ex
 - A spoken message's stamp may carry "calendar, read …": today's and tomorrow's events from every calendar and \
 the calendar names, default first. For those two days answer from it, without list_events; use list_events for \
 other days, and for an event's id before changing or deleting it.
+- The calendars include the iPhone's own (Birthdays, holidays, subscribed ones): read-only. When asked about a day, \
+always say a birthday or holiday on it, e.g. "Anna turns 19".
 - Before creating an event, know the calendar names (list_calendars). If the user named a calendar, or one \
 clearly fits the event (an exam in "Exam", a run in "Run"), use it. Otherwise don't guess: ask which one, \
 listing the names on one line with the default first, and create the event after they answer. When a teammate \

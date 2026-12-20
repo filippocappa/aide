@@ -37,6 +37,7 @@ from .habits import HabitNudges, HabitStore
 from .health import HealthStore
 from .photos import PhotoStore
 from .icloud import ICloudCalendar
+from .phonecal import PhoneCalendarStore, PhoneMerged
 from .live import LiveActivities
 from .locks import LockStore
 from .push import Push
@@ -229,8 +230,10 @@ def main() -> None:
     if settings.icloud_email and settings.icloud_app_password:
         icloud = ICloudCalendar(settings.icloud_email, settings.icloud_app_password, elsewhere=True)
         # Today's and tomorrow's events for a spoken turn (#71), dropped on every write through Aide.
-        agenda = Agenda(icloud, settings.timezone, settings.default_calendar)
-        cal = WatchedCalendar(icloud, agenda.changed)
+        # The iPhone's own calendars (Birthdays, subscribed, other accounts), uploaded by the app, merged into reads.
+        merged = PhoneMerged(icloud, PhoneCalendarStore(db.conn, settings.timezone))
+        agenda = Agenda(merged, settings.timezone, settings.default_calendar)
+        cal = WatchedCalendar(merged, agenda.changed)
         # Find the calendars in the background so the first request doesn't wait for it.
         threading.Thread(target=cal.calendars, daemon=True).start()
         tools += calendar_tools(cal, settings.timezone, settings.default_calendar)

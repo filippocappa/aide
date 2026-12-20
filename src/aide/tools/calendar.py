@@ -88,7 +88,11 @@ def calendar_tools(cal: CalendarBackend, tz: ZoneInfo, default_calendar: str | N
     async def list_calendars() -> str:
         names = await asyncio.to_thread(cal.calendars)
         default = default_calendar or (names[0] if names else None)
-        return "\n".join(f"{n}{' (default)' if n == default else ''}" for n in names) or "No calendars found."
+        lines = [f"{n}{' (default)' if n == default else ''}" for n in names]
+        phone = getattr(cal, "phone_calendars", None)
+        if phone:
+            lines += [f"{n} (on the iPhone, read-only)" for n in await asyncio.to_thread(phone)]
+        return "\n".join(lines) or "No calendars found."
 
     async def list_events(start_date: str, end_date: str) -> str:
         s, e = date.fromisoformat(start_date), date.fromisoformat(end_date)
@@ -160,10 +164,16 @@ def calendar_tools(cal: CalendarBackend, tz: ZoneInfo, default_calendar: str | N
         ev = await asyncio.to_thread(lambda: cal.update(event_id, **changes))
         return "Changed: " + fmt(ev)
 
+    def not_phone(ev: CalEvent) -> None:
+        if getattr(cal, "is_phone", None) and cal.is_phone(ev.uid):
+            raise ValueError(f"that's in the iPhone's {ev.calendar} calendar: change it on the phone "
+                             "(birthdays: in Contacts)")
+
     async def describe_edit(event_id: str, new_start: str | None = None, new_end: str | None = None,
                             calendar: str | None = None, title: str | None = None, location: str | None = None,
                             notes: str | None = None) -> str:
         ev = await lookup(event_id)
+        not_phone(ev)
         if ev.recurring:
             raise ValueError("recurring events can't be changed by Aide yet; edit it on your iPhone")
         changes = edits(new_start, new_end, calendar, title, location, notes)
@@ -190,15 +200,18 @@ def calendar_tools(cal: CalendarBackend, tz: ZoneInfo, default_calendar: str | N
 
     async def describe_delete(event_id: str) -> str:
         ev = await lookup(event_id)
+        not_phone(ev)
         if ev.recurring:
             raise ValueError("recurring events can't be deleted by Aide yet; delete it on your iPhone")
         return f"Delete '{ev.title}' on {when(ev)} ({ev.calendar})"
 
     return [
         Tool("list_calendars", "List the user's calendars. The one marked (default) is where they usually "
-             "put events.", _obj({}, []), list_calendars),
-        Tool("list_events", "List calendar events between two local dates (inclusive), across all calendars. "
-             "Each event starts with its id in brackets.",
+             "put events. Ones marked (on the iPhone, read-only) have birthdays, holidays or subscribed events: "
+             "never create, change or delete there.", _obj({}, []), list_calendars),
+        Tool("list_events", "List calendar events between two local dates (inclusive), across all calendars, "
+             "the iPhone's too (Birthdays, holidays). Each event starts with its id in brackets. Always mention "
+             "a birthday or holiday that falls in the days asked about.",
              _obj({"start_date": {"type": "string", "description": "YYYY-MM-DD"},
                    "end_date": {"type": "string", "description": "YYYY-MM-DD, inclusive"}},
                   ["start_date", "end_date"]), list_events),
