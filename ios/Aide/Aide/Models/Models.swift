@@ -1467,6 +1467,8 @@ struct SleepNight: Codable, Hashable {
     var deepMin: Int?
     var coreMin: Int?
     var remMin: Int?
+    /// Times awake in the night: the gaps between its stretches of sleep.
+    var awakenings: Int? = nil
 
     var bedtimeDate: Date? { Wire.parse(bedtime) }
     var wakeDate: Date? { Wire.parse(wake) }

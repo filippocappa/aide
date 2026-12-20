@@ -36,7 +36,8 @@ enum SleepSummary {
         let inBedMin = Int((night.end.timeIntervalSince(night.start) / 60).rounded())
         return SleepNight(bedtime: Wire.local(night.start), wake: Wire.local(night.end),
                           asleepMin: asleepMin, inBedMin: inBedMin, awakeMin: max(0, inBedMin - asleepMin),
-                          deepMin: minutes(.deep), coreMin: minutes(.core), remMin: minutes(.rem))
+                          deepMin: minutes(.deep), coreMin: minutes(.core), remMin: minutes(.rem),
+                          awakenings: night.parts.count - 1)
     }
 
     /// Sleep in the day apart from the night: stretches that start after the night's wake (or midnight) and before

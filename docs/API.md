@@ -889,6 +889,8 @@ Returns `{"ok": true, "events": 1}` (the count stored). `400` on a date that doe
   refresh, the silent sync push, and when the event store changes.
 - In reads, an event is an Event (see Events and plans) with `calendar` the phone calendar's title, its `color`,
   `recurring` false, and an `id` like `phone:<id>`.
+- The same holiday from two calendars shows once: an all-day event (not a birthday) whose title starts with
+  another's on the same day is left out of reads ("Natale" kept, "Natale di Gesù" not).
 
 ## Mail finds
 
@@ -2318,7 +2320,7 @@ the server's liveness check; these routes sit under it and need the token like e
     "bedtime": "2026-10-19T00:12:00+02:00",
     "wake": "2026-10-19T07:41:00+02:00",
     "asleep_min": 412, "in_bed_min": 449, "awake_min": 37,
-    "deep_min": 58, "core_min": 251, "rem_min": 103
+    "deep_min": 58, "core_min": 251, "rem_min": 103, "awakenings": 5
   },
   "resting_hr": 52,
   "sleep_hr": 47,
@@ -2354,7 +2356,8 @@ Each workout may also carry `"avg_hr": 151, "max_hr": 184`.
 - `sleep` is the night that **ended** that morning: the longest stretch of sleep that ends between 18:00 the
   evening before and 18:00 on `date`, with gaps under an hour counted as part of it. Naps are left out of it. `bedtime`
   is when sleep started, `wake` when it ended, `in_bed_min` = `wake` − `bedtime`, `asleep_min` = the sleep stages
-  added up, `awake_min` = time awake in between. `deep_min`, `core_min` and `rem_min` are `null` without a Watch.
+  added up, `awake_min` = time awake in between. `deep_min`, `core_min` and `rem_min` are `null` without a Watch. `awakenings` (since 2026-12-20) is how many
+  times sleep broke off in the night (the gaps between its stretches of sleep); missing from older builds.
 - `naps` (since 2026-10-26; missing when there were none) is the day's other sleep: stretches that start after
   the night's `wake` (or midnight) and before the next midnight, 10 min to 4 h asleep, the same gap rule as the
   night; the next night (an early bedtime) isn't one.
