@@ -251,6 +251,30 @@ def day_summary(fc: Forecast, d: date, now: datetime | None = None) -> dict | No
             "flags": flags}
 
 
+def facts(fc: Forecast, d: date, now: datetime | None = None) -> str | None:
+    """The day's numbers for the model to say: high, low, feels-like, chance and amount of rain, wind, fog."""
+    day = fc.day(d)
+    if day is None:
+        return None
+    hours = fc.hours_of(d)
+    out = [f"max {_deg(day.high)}, min {_deg(day.low)}"]
+    feels = [h.feels for h in hours if h.feels is not None and WAKING[0] <= h.at.hour <= WAKING[1]]
+    if feels and (abs(min(feels) - day.low) >= 2 or abs(max(feels) - day.high) >= 2):
+        out.append(f"feels like {_deg(min(feels))} to {_deg(max(feels))} by day")
+    if day.rain_chance is not None:
+        out.append(f"rain chance up to {day.rain_chance}%" + (f", {day.rain_mm:.1f} mm" if day.rain_mm and day.rain_mm >= 0.1
+                                                              else ", no rain expected" if day.rain_chance < 20 else ""))
+    gusts = day.gusts or 0
+    if gusts >= 30:
+        out.append(f"gusts up to {round(gusts)} km/h")
+    fog = [h for h in hours if h.code in (45, 48) and WAKING[0] <= h.at.hour <= WAKING[1]]
+    if fog:
+        out.append(f"fog {fog[0].at:%H:%M}-{fog[-1].at + timedelta(hours=1):%H:%M}")
+    if day.sunset:
+        out.append(f"sunset {day.sunset:%H:%M}")
+    return ", ".join(out)
+
+
 def out_note(fc: Forecast, when: datetime) -> str | None:
     """A line for someone heading out at `when`: rain or snow in that hour or the next, else None."""
     near = [h for h in fc.hours if when - timedelta(minutes=30) <= h.at <= when + timedelta(hours=1)]
@@ -433,7 +457,9 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
 
     def shown(text: str, x: dict | None) -> str:
         """The text for the model, the day as a card under the reply."""
-        return ToolOutput(text + "\n\n(The user sees this as a card: reply in one short sentence, under 15 words.)",
+        return ToolOutput(text + "\n\n(The user also sees a card, but the card doesn't replace the answer: reply in "
+                          "one or two short sentences with the numbers, e.g. \"Domani nebbia al mattino, poi sole: "
+                          "max 8°C, min 3°C, pioggia 10%.\" Always the conditions, max, min and rain chance.)",
                           {"type": "weather", "weather": [x]}) if x else text
 
     async def weather_tool(place: str | None = None, day: str | None = None) -> str:
@@ -446,7 +472,8 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
             if s is None:
                 return f"No forecast for {d:%a %d %b} (it covers the next {DAYS} days)."
             hours = [h for h in fc.hours_of(d) if WAKING[0] <= h.at.hour <= WAKING[1]]
-            return shown("\n".join([f"Weather {where}, {d:%a %d %b}: {s['summary']}.", "Hour by hour:",
+            return shown("\n".join([f"Weather {where}, {d:%a %d %b}: {s['summary']}.",
+                                    f"Numbers: {facts(fc, d)}.", "Hour by hour:",
                                     *(f"- {hour_line(h)}" for h in hours[::2])]), card(fc, d, now))
         out = []
         if fc.now:
@@ -456,6 +483,8 @@ def weather_tools(weather: Weather, tz: ZoneInfo):
                        + f", {words(fc.now['code']).lower()}.")
         if s := day_summary(fc, now.date(), now):
             out.append(f"Rest of today: {s['summary']}.")
+            if f := facts(fc, now.date(), now):
+                out.append(f"Today's numbers: {f}.")
         nxt = [h for h in fc.hours if now - timedelta(hours=1) < h.at <= now + timedelta(hours=12)]
         if nxt:
             out += ["Next hours:", *(f"- {hour_line(h)}" for h in nxt[::2])]

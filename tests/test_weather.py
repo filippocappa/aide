@@ -214,3 +214,10 @@ def test_weather_cards_merge_by_day():
     b = {"type": "weather", "weather": [{"id": "Torino|2026-11-04", "high": 15}, {"id": "Torino|2026-11-05"}]}
     assert _merge([a, b]) == [{"type": "weather", "weather": [{"id": "Torino|2026-11-04", "high": 15},
                                                               {"id": "Torino|2026-11-05"}]}]
+
+
+async def test_the_tool_gives_the_numbers_to_say():
+    tool = weather_tools(service(Recorder(payload()), geocode=maps_locate), ROME)[0]
+    out = await tool.handler(day=str(D))
+    assert "Numbers: max 14°, min 8°, " in out and "rain chance up to 70%" in out
+    assert "card doesn't replace the answer" in out and "max 8°C, min 3°C" in out

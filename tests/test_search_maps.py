@@ -215,8 +215,10 @@ async def test_find_places_near_home_with_field_mask():
     assert rec.body(1)["textQuery"] == HOME  # where the distances are from
     today = "09:00 – 19:30"  # 9:00 AM – 7:30 PM, in 24-hour time
     assert out == (f"Near {HOME}:\nFarmacia Centrale · Pharmacy · ★4.6 (120) · 377 m away · open now\n"
-                   f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1\n\n(The user sees these as "
-                   "cards: reply in one short sentence naming your pick in **bold** and why, nothing the cards show.)")
+                   f"   Via Dante 2, Milano\n   Today: {today}\n   https://maps.google.com/?cid=1\n\n(The user also sees "
+                   "cards, which don't replace the answer: name each place worth going to in **bold** with whether it's open (at "
+                   "the time asked) and until when, its distance and a few words on what it is, in a line each, three at "
+                   "most. No links.)")
     [card] = out.attachment["places"]
     assert out.attachment["type"] == "places"
     assert card == {"id": "ChIJ1", "name": "Farmacia Centrale", "kind": "Pharmacy", "address": "Via Dante 2, Milano",
@@ -413,3 +415,48 @@ def test_opening_hours_are_in_24_hour_time():
     assert clock24("11:00 am – 1:00 am") == "11:00 – 01:00"
     assert clock24("11:00 – 2:30 pm") == "11:00 – 14:30"
     assert clock24("Open 24 hours") == "Open 24 hours"
+
+
+def _periods(day, hour, close_hour, close_day=None):
+    return {"open": {"day": day, "hour": hour, "minute": 0},
+            "close": {"day": day if close_day is None else close_day, "hour": close_hour, "minute": 0}}
+
+
+def test_hours_note_says_open_until_and_when_it_opens():
+    from aide.tools.maps import hours_note
+    # Sunday 2026-12-20 is day 0 in Google's weeks; Monday 21st is day 1.
+    p = {"currentOpeningHours": {"periods": [_periods(1, 12, 15), _periods(1, 19, 23), _periods(2, 19, 23)]}}
+    mon = lambda h: datetime(2026, 12, 21, h, 30, tzinfo=ROME)
+    assert hours_note(p, mon(13)) == "open now until 15:00"
+    assert hours_note(p, mon(16)) == "closed now, opens 19:00 (until 23:00)"
+    assert hours_note(p, mon(21), asked=True) == "open at 21:30 until 23:00"
+    assert hours_note(p, mon(23)) == "closed now, not open again today"
+    assert hours_note({}, mon(13)) is None
+
+
+def test_hours_note_past_midnight_and_24h():
+    from aide.tools.maps import hours_note
+    p = {"currentOpeningHours": {"periods": [_periods(6, 18, 2, close_day=0)]}}  # Saturday 18:00 - Sunday 02:00
+    assert hours_note(p, datetime(2026, 12, 20, 1, 0, tzinfo=ROME)) == "open now until 02:00"
+    assert hours_note({"currentOpeningHours": {"periods": [{"open": {"day": 0, "hour": 0, "minute": 0}}]}},
+                      datetime(2026, 12, 20, 1, 0, tzinfo=ROME)) == "open 24 hours"
+
+
+async def test_find_places_for_tonight_says_open_until_distance_and_asks_for_periods():
+    week = [f"{d}: 12:00 – 3:00 PM, 7:00 – 11:00 PM" for d in
+            ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]]
+    periods = [_periods(d, 19, 23) for d in range(7)]
+    rec = Recorder(httpx.Response(200, json={"places": [{
+        "id": "K", "displayName": {"text": "Kobe"}, "formattedAddress": "Via Nizza 1, Torino",
+        "rating": 4.5, "userRatingCount": 300, "priceLevel": "PRICE_LEVEL_MODERATE",
+        "primaryTypeDisplayName": {"text": "Sushi restaurant"},
+        "currentOpeningHours": {"openNow": False, "weekdayDescriptions": week, "periods": periods},
+        "location": {"latitude": 45.4660, "longitude": 9.1859}}]}),
+        httpx.Response(200, json={"places": [{"displayName": {"text": "Porta Nuova"},
+                                               "location": {"latitude": 45.4642, "longitude": 9.1900}}]}))
+    tool = maps(rec)["find_places"]
+    out = await tool.handler(query="sushi", near="Porta Nuova", at="21:00")
+    assert "open at 21:00 until 23:00" in out and "377 m away" in out and "€€" in out and "★4.5 (300)" in out
+    assert out.attachment["places"][0]["open_now"] is True
+    assert "places.currentOpeningHours.periods" in rec.requests[0].headers["X-Goog-FieldMask"]
+

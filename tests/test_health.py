@@ -483,7 +483,7 @@ async def test_health_tool(world):
     [tool] = health_tools(w.health, ROME)
     assert not tool.confirm
     out = await tool.handler()
-    assert "· slept 6h40 (00:00–07:00) · nap 2h10 (10:30–12:40) · resting HR 52 bpm · HRV 60 ms · 8000 steps · workout: strength 52 min" in out
+    assert "· slept 6h40 (00:00–07:00) · stages: efficiency 95% · night before 7h20 (-0h40) · nap 2h10 (10:30–12:40) · resting HR 52 bpm · HRV 60 ms · 8000 steps · workout: strength 52 min" in out
     assert "- sleep: 7h00 (over 2 days)" in out and "- resting HR: 53 bpm (over 2 days)" in out
     assert "- HRV: 60 ms (over 1 days)" in out and "- workouts: 1 in 2 days with data" in out
     assert "4000 steps · inhaler usage 6" in out
@@ -493,3 +493,14 @@ async def test_health_tool(world):
     assert old == "No health data from Wed 01 Jan to Tue 07 Jan."
     with pytest.raises(ValueError):
         await tool.handler(from_date="2026-10-19", to_date="2026-10-01")
+
+
+async def test_the_health_tool_gives_sleep_stages_efficiency_and_the_night_before(world):
+    w = world()
+    last = night(TODAY, 500)
+    last["sleep"].update(deep_min=47, rem_min=117, core_min=335, awake_min=7, in_bed_min=507)
+    w.health.save([night(TODAY - timedelta(days=1), 380), last])
+    [tool] = health_tools(w.health, ROME)
+    out = await tool.handler(from_date=TODAY.isoformat(), to_date=TODAY.isoformat())
+    assert "stages: deep 0h47, REM 1h57, core/light 5h35, awake 7 min, efficiency 99%" in out
+    assert "night before 6h20 (+2h00)" in out

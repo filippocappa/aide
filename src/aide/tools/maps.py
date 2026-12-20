@@ -26,6 +26,7 @@ NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 PLACE_FIELDS = ("places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,"
                 "places.currentOpeningHours.openNow,places.currentOpeningHours.weekdayDescriptions,"
+                "places.currentOpeningHours.periods,"
                 "places.googleMapsUri,places.location,places.priceLevel,places.primaryTypeDisplayName,"
                 "places.photos.name,places.nationalPhoneNumber,places.websiteUri")
 PHOTO_URL = "https://places.googleapis.com/v1/{name}/media"
@@ -189,6 +190,43 @@ def clock24(text: str) -> str:
     return _AT.sub(lambda m: hhmm(_minutes(*m.groups())), text)
 
 
+def hours_note(p: dict, when: datetime, asked: bool = False) -> str | None:
+    """Whether a place is open at `when` (local, aware) and until when, from today's periods: "open until 23:00",
+    "closed now, opens 19:00 (until 23:00)", "closed all day". `asked` says "at 21:00" instead of "now". None when
+    Google gave no periods."""
+    hours = p.get("currentOpeningHours") or {}
+    periods = hours.get("periods") or []
+    if not periods:
+        return None
+    label = f"at {when:%H:%M}" if asked else "now"
+    week = 7 * 1440
+    here = ((when.weekday() + 1) % 7) * 1440 + when.hour * 60 + when.minute  # minutes since Sunday 00:00
+    spans = []
+    for q in periods:
+        o, c = q.get("open"), q.get("close")
+        if not o:
+            continue
+        if not c:  # open all the time
+            return "open 24 hours"
+        start = o.get("day", 0) * 1440 + o.get("hour", 0) * 60 + o.get("minute", 0)
+        end = c.get("day", 0) * 1440 + c.get("hour", 0) * 60 + c.get("minute", 0)
+        spans.append((start, end if end > start else end + week))
+
+    def hhmm(m: int) -> str:
+        return f"{m % 1440 // 60:02d}:{m % 60:02d}"
+
+    for start, end in spans:
+        for off in (0, week):
+            if start <= here + off < end:
+                return f"open {label} until {hhmm(end)}"
+    later = sorted((start - here if start >= here else start + week - here, start, end) for start, end in spans)
+    if later:
+        wait, start, end = later[0]
+        if wait < 1440 - (here % 1440):
+            return f"closed {label}, opens {hhmm(start)} (until {hhmm(end)})"
+    return f"closed {label}, not open again today"
+
+
 def place_card(p: dict, weekday: int, origin: tuple[float, float] | None) -> dict:
     """A place as the app's card draws it (docs/API.md, Chat, attachments, `places`)."""
     hours = p.get("currentOpeningHours") or {}
@@ -251,7 +289,9 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
     def clock(dt: datetime) -> str:
         return f"{dt:%H:%M}" if dt.date() == datetime.now(tz).date() else f"{dt:%a %d %b %H:%M}"
 
-    async def find_places(query: str, open_now: bool | None = None, near: str | None = None) -> str:
+    async def find_places(query: str, open_now: bool | None = None, near: str | None = None,
+                          at: str | None = None) -> str:
+        when = parse_time(at) if at else None
         if center := await phone(near):
             where = "where you are"
             found = await maps.search_places(query, bool(open_now), center)
@@ -266,10 +306,12 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
                     log.warning("maps: couldn't place %r for the distances", where, exc_info=True)
         if not found:
             return "No places found." + (" (Only places open now were searched.)" if open_now else "")
-        weekday = datetime.now(tz).weekday()  # weekdayDescriptions start on Monday
+        weekday = (when or datetime.now(tz)).weekday()  # weekdayDescriptions start on Monday
         cards = [place_card(p, weekday, center) for p in found]
         out = []
         for p, card in zip(found, cards):
+            if when and (n := hours_note(p, when, asked=True)):
+                card["open_now"] = n.startswith("open")  # the card's badge says the asked time, not now
             line = p.get("displayName", {}).get("text", "?")
             if card["kind"]:
                 line += f" · {card['kind']}"
@@ -280,16 +322,19 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
             if card["distance"] is not None:
                 line += f" · {_distance(card['distance'])} away"
             hours = p.get("currentOpeningHours") or {}
-            if "openNow" in hours:
+            if note := hours_note(p, when or datetime.now(tz), asked=bool(when)):
+                line += f" · {note}"
+            elif "openNow" in hours:
                 line += " · open now" if hours["openNow"] else " · closed now"
             line += f"\n   {p.get('formattedAddress', '')}"
             if (days := hours.get("weekdayDescriptions")) and len(days) == 7:
-                line += f"\n   Today: {clock24(days[weekday].split(': ', 1)[-1])}"
+                line += f"\n   {'That day' if when else 'Today'}: {clock24(days[weekday].split(': ', 1)[-1])}"
             if url := p.get("googleMapsUri"):
                 line += f"\n   {url.split('&g_mp=')[0]}"  # g_mp is Google's tracking blob; the cid is the link
             out.append(line)
-        return ToolOutput(f"Near {where}:\n" + "\n".join(out) + "\n\n(The user sees these as cards: reply in one short "
-                          "sentence naming your pick in **bold** and why, nothing the cards show.)", {"type": "places", "places": cards})
+        return ToolOutput(f"Near {where}:\n" + "\n".join(out) + "\n\n(The user also sees cards, which don't replace the answer: "
+                          "name each place worth going to in **bold** with whether it's open (at the time asked) and until when, "
+                          "its distance and a few words on what it is, in a line each, three at most. No links.)", {"type": "places", "places": cards})
 
     async def travel_time(destination: str, origin: str | None = None, mode: str | None = None,
                           departure_time: str | None = None, arrival_time: str | None = None) -> str:
@@ -378,15 +423,17 @@ def maps_tools(maps: GoogleMaps, tz: ZoneInfo, home: str | None,
 
     return [
         Tool("find_places", "Find places with Google Maps: restaurants, bars, shops, pharmacies, stations. Returns "
-             f"up to {MAX_PLACES} with name, kind, rating, price, distance, open or closed now, address, today's hours "
-             "and a Google Maps link. The app shows them as cards (photo, rating, price, distance, hours, and buttons "
-             "for Maps, calling, and Book, which asks you to book a table), so answer in one short sentence: the one "
-             "you'd pick, by name in **bold**, and why in a few words. Never the rating, reviews, hours, distance or address (the "
-             "cards show them), never a list or links, never a place the results don't have. Mind the day asked "
-             "about: the hours are today's. Searches near the user's home unless near is given "
-             "(\"here\": near the user's phone).",
+             f"up to {MAX_PLACES} with name, kind, rating and reviews, price, walking-ish distance from the search centre, "
+             "whether it's open (now, or at `at`) and until when, address, the day's hours and a Google Maps link. "
+             "The app also shows cards, but they don't replace the answer. Whenever the user asks about opening "
+             "(\"stasera\", \"tonight\", \"domani\"), pass `at` with that time (21:00 for tonight, and the date for "
+             "another day) and say for each place whether it's open then and until when, plus its distance (\"circa "
+             "450 m\"), rating and what it is: a line each, up to three places, no links, never a place the "
+             "results don't have. Searches near the user's home unless near is given (a landmark or address, or "
+             "\"here\": near the user's phone).",
              _obj({"query": {"type": "string", "description": "What to look for, e.g. 'pharmacy', 'sushi'"},
-                   "open_now": {"type": "boolean", "description": "Only places open right now"},
+                   "open_now": {"type": "boolean", "description": "Only places open right now (not for tonight or later: use at)"},
+                   "at": {"type": "string", "description": f"When the user wants it open. {TIME_HELP}"},
                    "near": {"type": "string",
                             "description": "Address or place to search around, or \"here\" for where the "
                                            "user's phone is; default the user's home"}},
