@@ -1341,7 +1341,7 @@ class LockStore:
         if not every and not every_limit:
             out = "No locks or limits yet. Ask me for a bedtime lock, or give the apps that eat your time a daily limit."
         elif not locks and not limits:
-            off = [x["title"] for x in every + every_limit]
+            off = list(dict.fromkeys(x["title"] for x in every + every_limit))  # a lock in two parts, once
             names = " and ".join(off) if len(off) <= 2 else ", ".join(off[:-1]) + f" and {off[-1]}"
             out = f"{names} {'is' if len(off) == 1 else 'are'} switched off, so nothing locks for now."
         elif on := next(((lock, until) for lock in locks if (until := self.locked_until(lock, now))), None):
