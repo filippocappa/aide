@@ -110,7 +110,7 @@ struct ObjectivePlanCard: View {
     }
 }
 
-/// A week's goal as a card: whose, the title and how far, its days as dots, today's step (a day objective that
+/// A week's goal as a card (under its area's header on Today's Week): the title and how far, its days as dots, today's step (a day objective that
 /// serves it), and where its progress comes from. A goal you tick yourself has a real tick box.
 struct WeekGoalCard: View {
     let goal: Objective
@@ -126,7 +126,6 @@ struct WeekGoalCard: View {
                 if goal.canTick { TickBox(objective: goal, tint: agent.tint) { tick(goal) } }
                 Button { open(goal) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(ObjectiveArea.name(goal.agent).uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         Text(goal.title).font(.body.weight(.semibold))
                             .foregroundStyle(goal.done ? .secondary : .primary)
                             .multilineTextAlignment(.leading)

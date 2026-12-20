@@ -62,7 +62,6 @@ struct StudyNextCard: View {
                     if let subtitle = item.subtitle {
                         Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     }
-                    Text(item.detail).font(.caption).foregroundStyle(.tertiary).padding(.top, 2)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -77,6 +76,8 @@ struct StudyNextCard: View {
                 .accessibilityLabel("\(item.going ? "Carry on" : item.action): \(item.title)")
             }
             .contextMenu { focusButton(item) }
+            // Under both, the card's width: beside Start it broke into a narrow column.
+            Text(item.detail).font(.caption).foregroundStyle(.tertiary)
             if item.extra != nil || item.focus != nil {
                 HStack(spacing: 8) {
                     if let extra = item.extra { chip(extra.title, symbol: "xmark.circle", action: extra.action) }
@@ -92,7 +93,7 @@ struct StudyNextCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.subtitle.map { "\(item.title) · \($0)" } ?? item.title)
                         .font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
-                    Text("\(item.course) · \(item.detail)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(item.course) · \(item.detail)").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 if let minutes = item.minutes, minutes > 0 {
