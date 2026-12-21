@@ -242,7 +242,7 @@ class Engine:
 
         async def loop() -> str:
             texts: list[str] = []
-            result, limit = None, None
+            result, limit, capped = None, None, False
             try:
                 async for m in query(prompt=prompt_stream(), options=options):
                     if isinstance(m, RateLimitEvent):
@@ -258,17 +258,22 @@ class Engine:
             except Exception as e:  # the CLI exits non-zero at the limit
                 if limit and limit.get("status") == "rejected":
                     raise PlanLimit(_resets(limit, ""), limit.get("rateLimitType"), str(e)) from e
-                raise RuntimeError(f"Claude Code: {str(e)[:200]}") from e
+                # At max_turns the SDK raises (its ResultError) rather than ending on the result: the cap isn't a
+                # failure (an errand at 60 turns was taken for a broken browser, 2026-12-21).
+                if getattr(e, "subtype", None) != "error_max_turns":
+                    raise RuntimeError(f"Claude Code: {str(e)[:200]}") from e
+                capped = True
+            capped = capped or (result is not None and result.is_error and result.subtype == "error_max_turns")
+            if capped:
+                if on_max_turns == "raise":
+                    raise MaxTurns(texts[-1] if texts else "")
+                if texts:
+                    return texts[-1]
             text = (result.result if result else None) or ""
             if limit and limit.get("status") == "rejected" or \
                     result and result.is_error and _PLAN_LIMIT.search(text):
                 raise PlanLimit(_resets(limit, text), (limit or {}).get("rateLimitType"), text or "limit reached")
             if result is None or result.is_error:
-                if result is not None and result.subtype == "error_max_turns":
-                    if on_max_turns == "raise":
-                        raise MaxTurns(texts[-1] if texts else "")
-                    if texts:
-                        return texts[-1]
                 raise RuntimeError(f"Claude Code: {(text or getattr(result, 'subtype', None) or 'no result')[:200]}")
             return (text or (texts[-1] if texts else "")).strip() or "(no reply)"
 

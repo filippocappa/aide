@@ -259,6 +259,15 @@ def sdk(monkeypatch):
             yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1,
                                 session_id="s", result="You've hit your limit")
             return
+        if seen["reply"] == "max_turns":  # as the SDK does: the result, then its ResultError as the CLI exits 1
+            from claude_agent_sdk._errors import ResultError
+            yield AssistantMessage(content=[TextBlock(text="Now the Italo form…")], model="haiku")
+            yield ResultMessage(subtype="error_max_turns", duration_ms=1, duration_api_ms=1, is_error=True,
+                                num_turns=60, session_id="s", result=None)
+            error = ResultError.__new__(ResultError)
+            Exception.__init__(error, "Reached maximum number of turns (60)")
+            error.subtype = "error_max_turns"
+            raise error
         info = {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.3, "resetsAt": 1792660800}}}
         yield RateLimitEvent(rate_limit_info=RateLimitInfo(status="allowed", raw=info), uuid="u", session_id="s")
         yield AssistantMessage(content=[TextBlock(text=seen["reply"])], model="haiku")
@@ -302,3 +311,12 @@ async def test_a_tool_loop_at_the_limit_raises_and_the_plan_is_skipped_till_the_
     with pytest.raises(engine_module.PlanLimit):
         await engine.run("Be you.", "Hi.", [], None)
     assert not engine.plan_for_background() and engine.paused is None
+
+
+async def test_the_turn_cap_is_the_last_words_or_max_turns(plan, sdk):
+    engine, *_ = plan
+    sdk["reply"] = "max_turns"
+    assert await engine.run("Be you.", "Hi.", [], None) == "Now the Italo form…"
+    with pytest.raises(engine_module.MaxTurns) as raised:
+        await engine.run("Be you.", "Hi.", [], None, on_max_turns="raise")
+    assert raised.value.text == "Now the Italo form…"

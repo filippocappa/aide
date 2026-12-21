@@ -1019,8 +1019,15 @@ class Browser:
             context.set_default_timeout(ACTION_TIMEOUT)
             context.set_default_navigation_timeout(LOAD_TIMEOUT)
             context.on("page", lambda page: self._opened(site, page))
+            context.on("close", lambda _: self._closed(site, context))
             self._contexts[site] = context
             return context
+
+    def _closed(self, site: str, context) -> None:
+        """Its browser went away (Chrome quits with its last page): the next page launches it again. Kept, every
+        page after an errand's retry failed with TargetClosedError (2026-12-15, 2026-12-21)."""
+        if self._contexts.get(site) is context:
+            self._contexts.pop(site, None)
 
     async def _version(self) -> str:
         """The browser's major version as Chrome's User-Agent gives it (157.0.0.0)."""
@@ -1108,9 +1115,17 @@ class Browser:
         self._did(owner, "open", urlparse(url).netloc.removeprefix("www.") + urlparse(url).path[:40].rstrip("/"))
         page = self._pages.get((owner, site))
         if page is None or page.is_closed():
-            context = await self._context(site)
-            blank = [p for p in context.pages if p.url == "about:blank" and p not in self._pages.values()]
-            page = blank[0] if blank else await context.new_page()
+            for attempt in (1, 2):
+                context = await self._context(site)
+                blank = [p for p in context.pages if p.url == "about:blank" and p not in self._pages.values()]
+                try:
+                    page = blank[0] if blank else await context.new_page()
+                    break
+                except Exception as e:  # a browser that closed without saying so: launched again, once
+                    if attempt == 2 or "closed" not in str(e):
+                        raise
+                    log.warning("the browser for %s had closed: launching it again", site)
+                    self._closed(site, context)
             self._pages[(owner, site)] = page
         self._current[owner] = site
         self._used[site] = time.monotonic()

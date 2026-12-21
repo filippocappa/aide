@@ -1149,6 +1149,22 @@ SHOP = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport"
 
 
 @pytest.mark.skipif(not Browser.available(), reason="Playwright's Chromium isn't installed")
+async def test_a_browser_that_closed_is_launched_again(tmp_path):
+    # Chrome quits with its last page; the dead context stayed cached and every later page failed (TargetClosedError).
+    browser = Browser(tmp_path / "browser")
+    try:
+        for _ in range(2):
+            context = await browser._context("shop.test")
+            await context.route("**/*", lambda route: route.fulfill(body=SHOP, content_type="text/html"))
+            assert "Shop" in await browser.open("errand:1", "https://shop.test/")
+            await browser.close("errand:1")
+            await context.close()
+            assert "shop.test" not in browser._contexts
+    finally:
+        await browser.stop()
+
+
+@pytest.mark.skipif(not Browser.available(), reason="Playwright's Chromium isn't installed")
 async def test_real_chromium_reads_and_clicks(tmp_path):
     browser = Browser(tmp_path / "browser")
     try:
