@@ -3555,11 +3555,6 @@ The server reads the video in the background, one at a time:
    slide, a diagram, code, a product), not a person talking.
 4. It posts in the chat with its card, and sends a `message` push. The message's text is only what the card doesn't
    show: the answer to the user's question, else the TL;DR (the title, gist and the rest are on the card and its page).
-5. Then the short (since 2026-12-16): the brief's script (written with it) read aloud by ElevenLabs over clips of the
-   key moments, the video's own sound low under the voice and back up for a moment after each line; the moment's
-   title and the words said burned in. A vertical MP4 (720×1280, H.264 and AAC, a minute or two, a few MB), made in
-   about 15 s, with no push: the card's `short` says when it's ready. Off with `AIDE_VIDEO_SHORTS=off`, or without
-   ElevenLabs; a video read before 2026-12-16 has no script, so no short.
 
 It takes about 30 s for a 20-minute video with captions, and longer for Whisper. The agents read a video already
 read with `read_video` (the brief, or the transcript's lines about something, with their times) and list them with
@@ -3582,9 +3577,6 @@ read with `read_video` (the brief, or the transcript's lines about something, wi
   "moments": 9,                  // how many key moments
   "frames": 6,                   // how many of them have a frame
   "cover": "p_5afef32c44506e0e", // the first frame's photo id (GET /v1/photos/{id}), or null
-  "short": {"status": "ready",   // making | ready | failed; the whole field null: no short (none made, or off)
-            "seconds": 84.2,     // ready: its length
-            "error": null},      // failed: why, in words for the user
   "created_at": "2026-10-30T13:46:00+01:00"
 }
 ```
@@ -3604,9 +3596,6 @@ not the count:
   "know": ["What you should know, a line each."],
   "takeaway": "The one thing to remember.",
   "answer": "The answer to `question` from the video, or that it doesn't say; null without a question.",
-  "short": {"status": "ready", "seconds": 84.2, "error": null,
-            // where each part of the short starts, and the moment's time in the video (null: the opening, the end)
-            "parts": [{"start_s": 0.0, "t": null}, {"start_s": 7.4, "t": 163}]},
   "moments": [
     {"t": 163, "title": "Neurons and activations", "text": "Two or three lines.",
      "frame": "p_90b73538e54acca8",   // a photo id, or absent: no frame worth showing
@@ -3621,8 +3610,7 @@ Moments are in time order, 4 to 10 of them. Frames are 1280 px wide JPEGs, serve
 | `POST /v1/videos` | `{"url": "https://youtu.be/…", "question": "what does he say about X?", "conversation_id": null}` | `{"video": Video, "conversation_id": "c_…"}`. `url` may be any text with a YouTube link in it. Without `conversation_id` it goes in Aide's home chat (since 2026-12-09; before, a new Aide chat titled after the video). The chat gets the link (and the question) as your message and "Reading it now" with the card. `400`: no YouTube link; `404`: unknown `conversation_id` |
 | `GET /v1/videos?q=neural&limit=100` | | `{"videos": [VideoCard], "enabled": true}`, newest first; `q` matches the title, channel and brief |
 | `GET /v1/videos/{id}` | | the Video; `404` |
-| `GET /v1/videos/{id}/short` | | the short, `video/mp4` (byte ranges); `404` until `short.status` is `ready` |
-| `DELETE /v1/videos/{id}` | | `{"ok": true}`: the video, its brief, its frames, its short and its vault page go; `404` |
+| `DELETE /v1/videos/{id}` | | `{"ok": true}`: the video, its brief, its frames and its vault page go; `404` |
 
 Without the worker the endpoints answer `503` and the list is empty with `enabled` false.
 

@@ -4638,8 +4638,6 @@ struct VideoCard: Decodable, Identifiable, Hashable {
     var frames: Int?
     /// The first frame's photo id.
     var cover: String?
-    /// The narrated short, once one is being made.
-    var short: VideoShort?
     let createdAt: String
 
     var isReady: Bool { status == "ready" }
@@ -4653,26 +4651,6 @@ struct VideoCard: Decodable, Identifiable, Hashable {
         let h = seconds / 3600, m = seconds / 60 % 60, s = seconds % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
-}
-
-/// A video's short (docs/API.md, "Videos"): its brief told by Aide over clips of the key moments, a vertical MP4.
-struct VideoShort: Decodable, Hashable {
-    /// making | ready | failed
-    let status: String
-    /// Ready: its length.
-    var seconds: Double?
-    /// Failed: why, in words for the user.
-    var error: String?
-    /// On the full Video only: where each part starts, and the moment's time in the video (nil: the opening, the end).
-    var parts: [Part]?
-
-    struct Part: Decodable, Hashable {
-        let startS: Double
-        var t: Int?
-    }
-
-    var isReady: Bool { status == "ready" }
-    var isMaking: Bool { status == "making" }
 }
 
 struct VideoMoment: Decodable, Identifiable, Hashable {
@@ -4706,7 +4684,6 @@ struct Video: Decodable, Identifiable, Hashable {
     var thumbnail: String?
     var gist: String?
     var cover: String?
-    var short: VideoShort?
     let createdAt: String
     var question: String?
     var published: String?

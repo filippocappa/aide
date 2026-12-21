@@ -8,8 +8,7 @@ Photos (data/photos) never change once saved, so they go to one shared folder, ~
 and each night copies only the new ones. Study files (data/files, PDFs) go the same way to ~/aide-backups/files
 (a Moodle file changed there keeps its name, so the backup keeps the first version; Moodle has the rest).
 Pruning dated folders leaves both alone. Lecture recordings (data/audio) aren't backed up: they're large, and
-their transcripts are in the database. Nor are videos' shorts (data/shorts, MP4s): `python -m aide.shorts` makes
-one again. Nor is GTT's timetable (data/gtt.db, 85 MB): it's rebuilt from GTT every night.
+their transcripts are in the database. Nor is GTT's timetable (data/gtt.db, 85 MB): it's rebuilt from GTT every night.
 
 The Obsidian vault (AIDE_VAULT_DIR, data/obsidian) goes into each dated folder as obsidian/, text only: notes,
 cards with their review data, and anything else the user keeps there (Verbatim's meeting notes in Meetings/).

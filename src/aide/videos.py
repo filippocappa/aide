@@ -5,8 +5,7 @@ YouTube's automatic ones); a video with neither is transcribed with Whisper on t
 brief from the transcript (the gist, a TL;DR, what to know, the key moments with their times, a takeaway), in
 English. A frame is taken at each key moment straight from the stream (ffmpeg seeks, nothing is downloaded whole),
 and a quick look keeps only the frames that show something (a slide, a chart, code, a product), not someone talking.
-The brief is posted in the chat the link came from, with a `videos` card, and pushed. Then the short (shorts.py):
-the brief's script read aloud over clips of the key moments, a vertical MP4 the card offers once it's made.
+The brief is posted in the chat the link came from, with a `videos` card, and pushed.
 """
 
 import asyncio
@@ -35,7 +34,6 @@ if TYPE_CHECKING:
     from .engine import Engine
     from .photos import PhotoStore
     from .push import Push
-    from .shorts import ShortMaker
 
 log = logging.getLogger(__name__)
 
@@ -48,8 +46,6 @@ FRAME_WIDTH = 1280
 FRAMES_AT_ONCE = 4
 FRAME_TIMEOUT = 60  # seconds for one ffmpeg seek
 LOOK_TOKENS = 4000  # Haiku thinks first: 300 went on the thinking and the answer came back empty
-# The picture for the frames and the short, the sound for the short (one progressive format when there's no other)
-FORMAT = "bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b"
 NOTE = "[Video #"  # the note before a video's post: the app doesn't show it (agent.py)
 
 ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -66,21 +62,13 @@ Answer with JSON only:
 {"gist": "one or two sentences: what the video is and its main point",
  "tldr": "three to five sentences",
  "know": ["what the person should know or remember: 3 to 7 points, each one sentence"],
- "moments": [{"t": 130, "title": "three to six words", "text": "one to three sentences on what happens or is said",
-              "say": "the same moment told aloud: 15 to 30 words"}],
+ "moments": [{"t": 130, "title": "three to six words", "text": "one to three sentences on what happens or is said"}],
  "takeaway": "one line to remember",
- "answer": "their question answered from the video, or null when there's no question",
- "hook": "one spoken line, at most 20 words: what the video is and why it's worth a minute",
- "outro": "the takeaway as one spoken line"}
+ "answer": "their question answered from the video, or null when there's no question"}
 
 Moments: the key moments in order, spread over the whole video: 4 to 10 (2 to 4 for a video under 3 minutes). `t` is \
 in seconds, where the moment starts, from the [m:ss] marks and the chapters. If the video doesn't say something \
-they asked, `answer` says so.
-
-`hook`, each moment's `say` and `outro` are a short video's script, read aloud by a voice over clips of the moments, \
-one after the other: write them to be heard, in plain spoken English, as one person telling a friend, each `say` \
-following on from the last. No markdown, no brackets, no symbols, no lists; numbers as they're said; never "in this \
-video" or "the speaker"."""
+they asked, `answer` says so."""
 
 LOOK = """These are frames from a YouTube video, one at each key moment. Keep the frames worth showing next to the \
 moment's summary: a slide, a diagram, a chart, code, text on screen, a product, a demo, a map, a place or an object \
@@ -209,9 +197,7 @@ class VideoStore:
         source       TEXT,              -- where the transcript came from: captions, auto or whisper
         chapters     TEXT,              -- JSON [{t, title}]
         transcript   TEXT,              -- [m:ss] paragraphs
-        summary      TEXT,              -- JSON: gist, tldr, know, moments [{t, title, text, say, frame}], takeaway, answer,
-                                        --   hook, outro (`say`, hook and outro: the short's script)
-        short        TEXT,              -- JSON: the short (shorts.py): {status, seconds, parts, error}, or null
+        summary      TEXT,              -- JSON: gist, tldr, know, moments [{t, title, text, frame}], takeaway, answer
         created_at   TEXT NOT NULL,
         updated_at   TEXT NOT NULL
     );
@@ -221,8 +207,6 @@ class VideoStore:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo):
         self.conn, self.tz = conn, tz
         conn.executescript(self.SCHEMA)
-        if "short" not in {r[1] for r in conn.execute("PRAGMA table_info(videos)")}:
-            conn.execute("ALTER TABLE videos ADD COLUMN short TEXT")
         self.on_ready: list[Callable[[], None]] = []  # the vault, to write the note
 
     def create(self, url: str, youtube_id: str, conversation: str | None, question: str | None) -> dict:
@@ -240,7 +224,7 @@ class VideoStore:
         return self._row(row) if row else None
 
     def update(self, public_id: str, **fields) -> dict:
-        for k in ("chapters", "summary", "short"):
+        for k in ("chapters", "summary"):
             if k in fields and fields[k] is not None:
                 fields[k] = json.dumps(fields[k])
         fields["updated_at"] = utcnow().isoformat()
@@ -277,13 +261,7 @@ class VideoStore:
         d = dict(row)
         d["chapters"] = json.loads(d["chapters"]) if d["chapters"] else []
         d["summary"] = json.loads(d["summary"]) if d["summary"] else None
-        d["short"] = json.loads(d["short"]) if d.get("short") else None
         return d
-
-    def with_short_making(self) -> list[dict]:
-        rows = self.conn.execute("SELECT * FROM videos WHERE status = 'ready' AND short LIKE '%\"making\"%' "
-                                 "ORDER BY id").fetchall()
-        return [self._row(r) for r in rows]
 
     # -- what the app gets --------------------------------------------------------------------
 
@@ -297,7 +275,6 @@ class VideoStore:
                 "thumbnail": v["thumbnail"], "gist": s.get("gist"), "moments": len(moments),
                 "frames": sum(1 for m in moments if m.get("frame")),
                 "cover": next((m["frame"] for m in moments if m.get("frame")), None),
-                "short": {k: v["short"].get(k) for k in ("status", "seconds", "error")} if v["short"] else None,
                 "created_at": datetime.fromisoformat(v["created_at"]).astimezone(self.tz).isoformat(timespec="seconds")}
 
     def full(self, v: dict) -> dict:
@@ -306,9 +283,7 @@ class VideoStore:
                 "source": v["source"], "conversation_id": v["conversation"], "chapters": v["chapters"],
                 "tldr": s.get("tldr"), "know": s.get("know") or [], "takeaway": s.get("takeaway"),
                 "answer": s.get("answer"),
-                "moments": [{k: x for k, x in {**m, "url": watch_url(v["youtube_id"], m["t"])}.items() if k != "say"}
-                            for m in s.get("moments") or []],
-                "short": {**v["short"], "parts": v["short"].get("parts") or []} if v["short"] else None}
+                "moments": [{**m, "url": watch_url(v["youtube_id"], m["t"])} for m in s.get("moments") or []]}
 
 
 # -- reading a video ----------------------------------------------------------------------------
@@ -328,7 +303,7 @@ def _info(url: str) -> dict:
     import yt_dlp
 
     try:
-        with yt_dlp.YoutubeDL(_ydl_options(format=FORMAT)) as ydl:
+        with yt_dlp.YoutubeDL(_ydl_options(format="bv*[height<=720][vcodec^=avc1]/bv*[height<=720]/b")) as ydl:
             return ydl.sanitize_info(ydl.extract_info(url, download=False))
     except yt_dlp.utils.DownloadError as e:
         text = str(e)
@@ -391,10 +366,8 @@ class VideoWorker:
     """Reads the videos one at a time and posts each brief in its chat."""
 
     def __init__(self, store: VideoStore, engine: "Engine", photos: "PhotoStore", push: "Push | None" = None,
-                 transcribe: Transcribe | None = None, http: httpx.AsyncClient | None = None,
-                 shorts: "ShortMaker | None" = None):
+                 transcribe: Transcribe | None = None, http: httpx.AsyncClient | None = None):
         self.store, self.engine, self.photos, self.push = store, engine, photos, push
-        self.shorts = shorts  # the narrated shorts (shorts.py), when they're on
         self.transcribe = transcribe  # Whisper, when it's installed
         self.http = http or httpx.AsyncClient(timeout=30, follow_redirects=True)
         self.agent: "Agent | None" = None  # set by the app: posts in the chats
@@ -415,20 +388,9 @@ class VideoWorker:
     async def run(self) -> None:
         for v in self.store.by_status("queued", "working"):  # a restart cut these off: start them again
             self.queue.put_nowait(v["public_id"])
-        for v in self.store.with_short_making():  # and these shorts
-            self.queue.put_nowait(v["public_id"])
         while True:
             vid = await self.queue.get()
             v = self.store.get(vid)
-            if v is not None and v["status"] == "ready" and (v["short"] or {}).get("status") == "making":
-                try:
-                    info = await asyncio.to_thread(self.info, watch_url(v["youtube_id"]))
-                except Exception as e:
-                    log.warning("video %s: couldn't read it again for its short: %s", vid, e)
-                    self.store.update(vid, short={"status": "failed", "error": "YouTube wouldn't give me the video."})
-                    continue
-                await self.make_short(v, info)
-                continue
             if v is None or v["status"] not in ("queued", "working"):
                 continue
             try:
@@ -480,25 +442,7 @@ class VideoWorker:
         for hook in self.store.on_ready:
             hook()
         await self._post(v)
-        return await self.make_short(v, info)
-
-    async def make_short(self, v: dict, info: dict) -> dict:
-        """The narrated short (shorts.py), after the brief is posted: no push, the card shows it when it's ready.
-        A video read before shorts had no script, so it gets none."""
-        from .shorts import ShortError, script
-
-        if self.shorts is None or not self.shorts.enabled or not script(v["summary"] or {}):
-            return v
-        vid = v["public_id"]
-        self.store.update(vid, short={"status": "making"})
-        try:
-            short = await self.shorts.make(v, info)
-        except ShortError as e:
-            short = {"status": "failed", "error": str(e)}
-        except Exception:
-            log.exception("video %s: the short failed", vid)
-            short = {"status": "failed", "error": "Something went wrong while I was making the short."}
-        return self.store.update(vid, short=short)
+        return v
 
     async def _transcript(self, v: dict, info: dict) -> tuple[str, str, str | None]:
         language = (info.get("language") or "").split("-")[0] or None
@@ -544,14 +488,12 @@ class VideoWorker:
             if not isinstance(m, dict) or not m.get("title"):
                 continue
             t = max(0, int(float(m.get("t") or 0)))
-            moments.append({"t": min(t, end) if end else t, "title": str(m["title"]), "text": str(m.get("text") or ""),
-                            **({"say": str(m["say"]).strip()} if (m.get("say") or "").strip() else {})})
+            moments.append({"t": min(t, end) if end else t, "title": str(m["title"]), "text": str(m.get("text") or "")})
         moments.sort(key=lambda m: m["t"])
         return {"gist": str(data["gist"]), "tldr": str(data.get("tldr") or ""),
                 "know": [str(k) for k in data.get("know") or [] if k],
                 "moments": moments[:MAX_MOMENTS], "takeaway": data.get("takeaway") or None,
-                "answer": data.get("answer") or None, "hook": str(data.get("hook") or "").strip() or None,
-                "outro": str(data.get("outro") or "").strip() or None}
+                "answer": data.get("answer") or None}
 
     async def _frames(self, info: dict, moments: list[dict], duration: int) -> list[dict]:
         """A frame for each moment that shows something; the others have none."""
@@ -594,8 +536,6 @@ class VideoWorker:
     def delete(self, public_id: str) -> None:
         """The video and its frames (only its own: they're saved for it alone)."""
         if (v := self.store.delete(public_id)) is not None:
-            if self.shorts is not None:
-                self.shorts.delete(public_id)
             for m in (v["summary"] or {}).get("moments") or []:
                 if m.get("frame"):
                     self.photos.delete(m["frame"])

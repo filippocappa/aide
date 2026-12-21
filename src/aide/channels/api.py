@@ -4023,15 +4023,6 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     async def get_video(video_id: str):
         return video_worker().store.full(video_or_404(video_id))
 
-    @app.get("/v1/videos/{video_id}/short", dependencies=[Depends(auth)])
-    async def video_short(video_id: str):
-        """The narrated short, an MP4 (byte ranges, for AVPlayer); 404 until it's made."""
-        v, worker = video_or_404(video_id), video_worker()
-        if worker.shorts is None or (v["short"] or {}).get("status") != "ready" \
-                or not (path := worker.shorts.path(video_id)).exists():
-            raise HTTPException(404, "the video has no short yet")
-        return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})
-
     @app.delete("/v1/videos/{video_id}", dependencies=[Depends(auth)])
     async def delete_video(video_id: str):
         video_or_404(video_id)

@@ -1,11 +1,10 @@
-import AVFoundation
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// YouTube videos Aide reads (docs/API.md, "Videos"): the card in chat, the page with the brief, the short (the brief
-// told by Aide over clips of the video; the slides when there's none), and the list in Settings.
+// YouTube videos Aide reads (docs/API.md, "Videos"): the card in chat, the page with the brief, the brief as slides,
+// and the list in Settings.
 
 // MARK: - In chat
 
@@ -65,16 +64,8 @@ struct VideoCardView: View {
                 Text(gist).font(.subheadline).foregroundStyle(.primary.opacity(0.85)).lineLimit(4)
             }
             HStack(spacing: 6) {
-                if let short = video.short, short.isReady, let s = short.seconds {
-                    Image(systemName: "play.rectangle.on.rectangle.fill")
-                    Text("\(VideoCard.clock(Int(s.rounded()))) short")
-                } else if video.short?.isMaking == true {
-                    ProgressView().controlSize(.mini)
-                    Text("Making the short")
-                } else {
-                    Image(systemName: "sparkles.rectangle.stack")
-                    Text(VideoThumbnail.counts(video))
-                }
+                Image(systemName: "sparkles.rectangle.stack")
+                Text(VideoThumbnail.counts(video))
                 Spacer(minLength: 0)
                 Text("Open").fontWeight(.semibold)
                 Image(systemName: "chevron.right").font(.caption.weight(.bold))
@@ -85,15 +76,12 @@ struct VideoCardView: View {
         }
     }
 
-    /// Every few seconds while it's being read; when it's done, the chat loads the message with the brief. Then on
-    /// while its short is being made (it starts right after the brief: one more look gives it the time to).
+    /// Every few seconds while it's being read; when it's done, the chat loads the message with the brief.
     private func follow() async {
-        var grace = video.isWorking ? 1 : 0
-        while !Task.isCancelled && (video.isWorking || video.short?.isMaking == true || (video.isReady && grace > 0)) {
+        while !Task.isCancelled && video.isWorking {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled, let fresh = try? await env.api.video(video.id) else { continue }
             let done = fresh.status != video.status && fresh.status != "working"
-            if !video.isWorking, fresh.short == nil { grace -= 1 }
             withAnimation(.snappy) { video = VideoCard(fresh) }
             if done, let id = fresh.conversationId, id == chat.conversationID { await chat.loadHistory() }
         }
@@ -106,7 +94,7 @@ extension VideoCard {
         self.init(id: v.id, youtubeId: v.youtubeId, url: v.url, status: v.status, step: v.step, error: v.error,
                   title: v.title, channel: v.channel, duration: v.duration, thumbnail: v.thumbnail, gist: v.gist,
                   moments: v.moments?.count, frames: v.moments?.filter { $0.frame != nil }.count, cover: v.cover,
-                  short: v.short, createdAt: v.createdAt)
+                  createdAt: v.createdAt)
     }
 }
 
@@ -177,7 +165,6 @@ struct VideoPage: View {
     @State private var video: Video?
     @State private var error: String?
     @State private var slides = false
-    @State private var short = false
     @State private var zoomed: ZoomTarget?
 
     var body: some View {
@@ -209,15 +196,10 @@ struct VideoPage: View {
                 await load()
                 #if DEBUG
                 if env.settings.isPreview, UserDefaults.standard.string(forKey: "previewVideo") == "slides" { slides = true }
-                if env.settings.isPreview, UserDefaults.standard.string(forKey: "previewVideo") == "short",
-                   video?.short?.isReady == true { short = true }
                 #endif
             }
             .fullScreenCover(isPresented: $slides) {
                 if let video { VideoSlides(video: video) }
-            }
-            .fullScreenCover(isPresented: $short) {
-                if let video { VideoShortPlayer(video: video).macCoverSize() }
             }
             .fullScreenCover(item: $zoomed) { target in
                 ZoomedImage(image: target.image, caption: target.caption)
@@ -239,23 +221,13 @@ struct VideoPage: View {
                 }
                 if v.status == "ready" {
                     HStack(spacing: 10) {
-                        if v.short?.isReady == true {
-                            Button { short = true } label: {
-                                Label("Watch the short", systemImage: "play.rectangle.on.rectangle.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.accent)
-                            .foregroundStyle(Theme.onAccent)
-                        } else {
-                            Button { slides = true } label: {
-                                Label("Play as slides", systemImage: "play.square.stack.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.accent)
-                            .foregroundStyle(Theme.onAccent)
+                        Button { slides = true } label: {
+                            Label("Play as slides", systemImage: "play.square.stack.fill")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.accent)
+                        .foregroundStyle(Theme.onAccent)
                         if let url = v.watchURL {
                             Link(destination: url) {
                                 Label("YouTube", systemImage: "play.rectangle.fill").frame(maxWidth: .infinity)
@@ -266,17 +238,6 @@ struct VideoPage: View {
                     }
                     .controlSize(.large)
                     .fontWeight(.semibold)
-                    if v.short?.isMaking == true {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Making the short: a few seconds more.")
-                        }
-                        .font(.footnote).foregroundStyle(.secondary)
-                    } else if v.short?.isReady == true {
-                        Button("Play as slides") { slides = true }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
             if v.status != "ready" {
@@ -384,8 +345,7 @@ struct VideoPage: View {
                 let fresh = try await env.api.video(id)
                 withAnimation(.snappy) { video = fresh }
                 error = nil
-                // On while it's read, then while its short is made.
-                guard fresh.status == "queued" || fresh.status == "working" || fresh.short?.isMaking == true else { return }
+                guard fresh.status == "queued" || fresh.status == "working" else { return }
             } catch {
                 if video == nil { self.error = error.localizedDescription }
             }
@@ -826,300 +786,3 @@ private struct VideoRow: View {
         return [video.channel, day].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
-
-// MARK: - The short
-
-/// The short (docs/API.md, "Videos"): the MP4 the server made, fetched once and kept in Caches, full screen with a bar
-/// per part on top, as the slides. Tap the right or left for the next or the last part, hold to pause, drag down to
-/// close; mute, share the file, or open YouTube at the moment being told.
-struct VideoShortPlayer: View {
-    @EnvironmentObject private var env: AppEnvironment
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-    let video: Video
-    @StateObject private var playback = ShortPlayback()
-    @State private var failed: String?
-    @State private var drag: CGFloat = 0
-
-    private var parts: [VideoShort.Part] { video.short?.parts ?? [] }
-    private var total: Double { max(playback.duration, video.short?.seconds ?? 0, 0.1) }
-
-    /// The part playing now.
-    private var index: Int {
-        parts.lastIndex { $0.startS <= playback.time + 0.05 } ?? 0
-    }
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
-            if let player = playback.player {
-                PlayerSurface(player: player).ignoresSafeArea()
-            } else if let failed {
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle)
-                    Text(failed).multilineTextAlignment(.center)
-                }
-                .foregroundStyle(.white.opacity(0.8))
-                .padding(32)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ProgressView().tint(.white).controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            HStack(spacing: 0) {
-                Color.clear.contentShape(Rectangle()).onTapGesture { back() }
-                Color.clear.contentShape(Rectangle()).onTapGesture { forward() }
-                    .frame(maxWidth: .infinity)
-                    .layoutPriority(1)
-            }
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.25).onChanged { _ in playback.hold(true) }
-                .sequenced(before: DragGesture(minimumDistance: 0).onEnded { _ in playback.hold(false) }))
-            top
-            if playback.ended {
-                Button { playback.seek(0) } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.title.weight(.semibold)).foregroundStyle(.white)
-                        .frame(width: 76, height: 76)
-                        .background(.black.opacity(0.5), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Play again")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            bottom.frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .offset(y: max(0, drag))
-        .gesture(DragGesture(minimumDistance: 30)
-            .onChanged { drag = $0.translation.height }
-            .onEnded { value in
-                if value.translation.height > 120 { dismiss() } else { withAnimation(.snappy) { drag = 0 } }
-            })
-        .preferredColorScheme(.dark)
-        .statusBarHidden()
-        .task { await start() }
-        .onDisappear { playback.stop() }
-    }
-
-    // MARK: Moving about
-
-    private func forward() {
-        guard index + 1 < parts.count else { dismiss(); return }
-        playback.seek(parts[index + 1].startS)
-    }
-
-    private func back() {
-        guard !parts.isEmpty else { playback.seek(0); return }
-        let here = parts[index].startS
-        playback.seek(playback.time - here > 1.5 || index == 0 ? here : parts[index - 1].startS)
-    }
-
-    private func fill(_ i: Int) -> Double {
-        let start = parts[i].startS
-        let end = i + 1 < parts.count ? parts[i + 1].startS : total
-        return min(1, max(0, (playback.time - start) / max(0.1, end - start)))
-    }
-
-    // MARK: Around it
-
-    private var top: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(0..<max(1, parts.count), id: \.self) { i in
-                    GeometryReader { g in
-                        Capsule().fill(.white.opacity(0.3))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(.white)
-                                    .frame(width: g.size.width * (parts.isEmpty ? min(1, playback.time / total) : fill(i)))
-                            }
-                    }
-                    .frame(height: 3)
-                }
-            }
-            HStack(spacing: 10) {
-                VideoThumbnailMini(video: video)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(video.title ?? "YouTube").font(.footnote.weight(.semibold)).lineLimit(1)
-                    if let channel = video.channel {
-                        Text(channel).font(.caption2).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.headline).frame(width: 36, height: 36).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
-            }
-            .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-    }
-
-    private var bottom: some View {
-        HStack(spacing: 12) {
-            if index < parts.count, let t = parts[index].t,
-               let url = URL(string: "https://www.youtube.com/watch?v=\(video.youtubeId)&t=\(t)s") {
-                Button {
-                    playback.hold(true)
-                    openURL(url)
-                } label: {
-                    Label("Watch from \(VideoCard.clock(t))", systemImage: "play.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(.white.opacity(0.16), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
-            if let file = playback.file {
-                ShareLink(item: file) {
-                    Image(systemName: "square.and.arrow.up").font(.headline).frame(width: 40, height: 40)
-                        .background(.white.opacity(0.16), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share the short")
-            }
-            Button { playback.muted.toggle() } label: {
-                Image(systemName: playback.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.headline).frame(width: 40, height: 40)
-                    .background(.white.opacity(0.16), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(playback.muted ? "Sound on" : "Mute")
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-    }
-
-    // MARK: The file
-
-    private func start() async {
-        guard playback.player == nil else { return }
-        do {
-            playback.load(try await Self.file(video, api: env.api))
-        } catch {
-            failed = "I couldn't load the short. \(error.localizedDescription)"
-        }
-    }
-
-    /// The MP4, from Caches when it was fetched before (a short made again has another length, so another name).
-    private static func file(_ video: Video, api: APIClient) async throws -> URL {
-        let folder = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil,
-                                                 create: true)
-            .appendingPathComponent("VideoShorts", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "\(video.id)-\(Int(((video.short?.seconds ?? 0) * 10).rounded())).mp4"
-        let url = folder.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: url.path) { return url }
-        for old in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        where old.hasPrefix("\(video.id)-") {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(old))
-        }
-        let data = try await api.videoShort(video.id)
-        try data.write(to: url, options: .atomic)
-        return url
-    }
-}
-
-/// The short's player: where it is, whether it's held or over.
-@MainActor
-final class ShortPlayback: ObservableObject {
-    @Published private(set) var player: AVPlayer?
-    @Published private(set) var time: Double = 0
-    @Published private(set) var duration: Double = 0
-    @Published private(set) var ended = false
-    @Published var muted = false {
-        didSet { player?.isMuted = muted }
-    }
-    private(set) var file: URL?
-    private var ticks: Any?
-    private var end: NSObjectProtocol?
-
-    func load(_ file: URL) {
-        self.file = file
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
-        let player = AVPlayer(url: file)
-        player.isMuted = muted
-        ticks = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) {
-            [weak self] time in
-            MainActor.assumeIsolated {
-                guard let self, self.player === player, time.seconds.isFinite else { return }
-                self.time = time.seconds
-            }
-        }
-        end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem,
-                                                     queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.player === player else { return }
-                self.ended = true
-            }
-        }
-        self.player = player
-        Task {
-            if let d = try? await player.currentItem?.asset.load(.duration), d.seconds.isFinite { duration = d.seconds }
-        }
-        player.play()
-    }
-
-    /// Held (a long press, or YouTube opened): paused until let go.
-    func hold(_ on: Bool) {
-        if on { player?.pause() } else if !ended { player?.play() }
-    }
-
-    func seek(_ seconds: Double) {
-        guard let player else { return }
-        ended = false
-        time = max(0, seconds)
-        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        player.play()
-    }
-
-    func stop() {
-        player?.pause()
-        if let ticks { player?.removeTimeObserver(ticks) }
-        ticks = nil
-        if let end { NotificationCenter.default.removeObserver(end) }
-        end = nil
-    }
-}
-
-/// An AVPlayer's picture, whole (letterboxed), with no controls of its own.
-#if os(iOS)
-private struct PlayerSurface: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> Surface {
-        let view = Surface()
-        view.playerLayer.videoGravity = .resizeAspect
-        view.playerLayer.player = player
-        return view
-    }
-
-    func updateUIView(_ view: Surface, context: Context) { view.playerLayer.player = player }
-
-    final class Surface: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-    }
-}
-#else
-private struct PlayerSurface: NSViewRepresentable {
-    let player: AVPlayer
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
-        view.layer = layer
-        view.wantsLayer = true
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) { (view.layer as? AVPlayerLayer)?.player = player }
-}
-#endif

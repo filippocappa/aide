@@ -673,14 +673,6 @@ final class APIClient {
         try await send("GET", "/v1/videos", query: search.map { [URLQueryItem(name: "q", value: $0)] } ?? [])
     }
 
-    /// A video's short, the MP4 (`GET /v1/videos/{id}/short`).
-    func videoShort(_ id: String) async throws -> Data {
-        let req = try request("GET", "/v1/videos/\(id)/short", query: [], auth: true, timeout: 120, body: nil)
-        let (data, http) = try await fetch(req)
-        try check(data, http)
-        return data
-    }
-
     func video(_ id: String) async throws -> Video {
         try await send("GET", "/v1/videos/\(id)")
     }

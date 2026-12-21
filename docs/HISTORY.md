@@ -630,6 +630,9 @@ On 2026-12-17 the Rules page (#93) opens on Right now: a line per device, what's
 of each key moment, a vertical MP4 (NVENC, ~15 s to make) that the app plays instead of the slides
 (`VideoShortPlayer`). The same day, study questions stopped turning on a slide's numbers (a Macro question asked
 which row of a table on p. 42 was largest): questions give the data and ask what it means; seven were rewritten.
+Shorts were taken out again on 2026-12-21: an AI voice retelling the video in the third person over ~10 s clips,
+the speaker turned down under it, was choppy and landed nothing (a Remotion version with a full-screen crop and
+word-by-word captions was no better); the slides are the video's page again.
 
 **Done, both sides (2026-12-16/17):** chats that opened blank for 8–14 s (#95). On the server, calendar reads: the
 apps ask for the same week many times as they open, and those reads took turns on the one iCloud session (13 at once
