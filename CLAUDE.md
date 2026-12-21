@@ -165,6 +165,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `transit.py`: GTT (Turin's buses and trams): the GTFS timetable (rebuilt nightly into `data/gtt.db`), the live
   feed, the phone's location, and tram alerts with their watcher. `tools/transit.py`: the agents' transit tools.
   `leave.py`: leave-now for calendar events (the event's GTT ride from Maps becomes a one-off tram alert).
+- `tools/trains.py` (2026-12-21): Trenitalia's trains and fares from lefrecce.it's own JSON API (public, no login):
+  `trenitalia_trains`, every train in a window with its lowest fare in one call (~4 s), Aide's, Secretary's and the
+  errands' (which open trenitalia.com only to book). Italo and coaches are still errands.
 - `weather.py`: Open-Meteo forecasts (no key, 30 min cache): the `weather` tool, the one-day digests' section, rain
   in a leave-now tram alert.
 - `plans.py`: events an agent proposes together (`propose_events`), added when the user taps Add on the week card.

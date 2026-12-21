@@ -114,6 +114,10 @@ filters in the address, hotels only. The train is still slow: one action per mod
 Then (2): `do_steps`, up to 8 page actions in one model call, each through its own tool and guard, stopping at the
 first that fails or when the page moves to another address, and giving back the page after them.
 
+Reruns after (2) weren't steady (one complete, one stopped by the plan's limit, one reading Trenitalia only to
+08:00 and stuck on Italo's "Attendere prego"), so Trenitalia got its shortcut the same evening: `trenitalia_trains`
+(`tools/trains.py`, lefrecce.it's JSON API) gives all 25 trains from 07:00 to 11:00 with fares in 3.8 s.
+
 Also seen in the log: APNs `BadDeviceToken` for the errand's Live Activities. Not the errands' at all: every push to the
 phone had been refused since 14 Dec (the Release build is signed for development, so its tokens are sandbox ones, but
 `#if DEBUG` told the server "production"). The server now tries the other host on `BadDeviceToken` and keeps the one
