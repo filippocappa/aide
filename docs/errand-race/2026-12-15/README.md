@@ -92,7 +92,7 @@ Flight (66 s against 26 s): a chat turn reading Google Flights over several mode
 option for the return times. Claude in Chrome put the whole search in the address (`?q=flights from Turin to London
 2027-01-15 to 2027-01-17`) and read the results in one call.
 
-## Possible fixes (proposed, not made yet)
+## Possible fixes (1, 3 and 4 made 2026-12-21; 2 still to do)
 
 1. **The crash:** the SDK's turn cap at least the errand's action allowance, or a retried phase that carries on from
    where it got to instead of starting over. The biggest and quickest win.
@@ -103,6 +103,13 @@ option for the return times. Claude in Chrome put the whole search in the addres
 4. **Muse's habits in the errand prompt:** one pick with the reason first; on flights, click through to the return leg;
    keep to the request's constraints (hotels, not apartments) and look past the first dozen results; check the
    calendar for a clash.
+
+Made on 2026-12-21: (1) at the plan's 60-turn cap a phase carries on from the page in a fresh stretch (up to 4),
+and a site's browser that closed is launched again (the retry's `TargetClosedError`s); on OpenRouter, running out of
+rounds asks "Go on?" instead of reporting done. (3, 4) the errand prompt puts searches in the address (Google Flights
+`?q=`, Booking's `nflt` filters), keeps to the request (hotels, past the first dozen) and gives both legs of a return
+trip. Rerun the same day: train (8 Jan) 228 s, right, through one turn cap with no restart; hotel 20 s (was 32 s),
+filters in the address, hotels only. The train is still slow: one action per model call (fix 2).
 
 Also seen in the log, unrelated: APNs `BadDeviceToken` for the errand's Live Activities.
 

@@ -179,7 +179,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   login, `unito_login`, its profile deleted at the end); `tools/browser.py`: Aide's and the errand's tools.
   Trust (2026-12-13): each confirmed send is kept in the errand's `progress` and needs the site's own words
   (`confirm_done`, checked on the page), else the result says the site didn't confirm it (`verified`); later phases
-  are told what was sent; at the limit it asks "Go on?"; a broken phase is tried again once; what only the user knows
+  are told what was sent; at the limit it asks "Go on?"; a broken phase is tried again once, while the plan's turn cap isn't a break: the phase carries on from the page; what only the user knows
   is asked once, first. `siteaccounts.py`: whether the browser is still logged in on each site (once a day and after a
   login, the fast model on its home page), on the Browser page and in an errand's first prompt.
   `browsing.py`: the page tools and their read-only guard, shared by errands and chat; in chat (#77) Aide's
