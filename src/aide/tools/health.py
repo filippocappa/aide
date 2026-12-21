@@ -55,7 +55,35 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
             parts.append(f"workout: {w.get('type', 'other')} {round(w['minutes']) if 'minutes' in w else '?'} min")
         return " · ".join(parts)
 
-    async def health(from_date: str | None = None, to_date: str | None = None) -> str:
+    def averages(days: list[dict], scored: dict) -> dict[str, list]:
+        """Each average's values over the days that have it."""
+        return {"sleep": [d["sleep"]["asleep_min"] for d in days if "asleep_min" in d.get("sleep", {})],
+                "sleep score": [s["sleep"] for s in scored.values() if s.get("sleep") is not None],
+                "recovery": [s["recovery"] for s in scored.values() if s.get("recovery") is not None],
+                "HR asleep": [d["sleep_hr"] for d in days if "sleep_hr" in d],
+                "resting HR": [d["resting_hr"] for d in days if "resting_hr" in d],
+                "HRV": [d["hrv_ms"] for d in days if "hrv_ms" in d],
+                "steps": [d["steps"] for d in days if "steps" in d]}
+
+    def against(now: dict[str, list], before: dict[str, list]) -> list[str]:
+        """Each average now against before, with the difference worked out."""
+        fmt = {"sleep": hours, "sleep score": lambda v: f"{v:.0f}%", "recovery": lambda v: f"{v:.0f}%",
+               "HR asleep": lambda v: f"{v:.0f} bpm", "resting HR": lambda v: f"{v:.0f} bpm",
+               "HRV": lambda v: f"{v:.0f} ms", "steps": lambda v: f"{v:.0f}"}
+        out = []
+        for key, show in fmt.items():
+            a, b = now[key], before[key]
+            if not a and not b:
+                continue
+            line = f"- {key}: {show(mean(a)) + f' ({len(a)} days)' if a else 'no data'} against " \
+                   f"{show(mean(b)) + f' ({len(b)} days)' if b else 'no data'}"
+            if a and b:
+                diff = round(mean(a) - mean(b)) if key != "sleep" else round(mean(a)) - round(mean(b))
+                line += f", {'+' if diff >= 0 else '-'}{hours(abs(diff)) if key == 'sleep' else abs(diff)}"
+            out.append(line)
+        return out
+
+    async def health(from_date: str | None = None, to_date: str | None = None, compare: bool = False) -> str:
         end = date.fromisoformat(to_date) if to_date else datetime.now(tz).date()
         start = date.fromisoformat(from_date) if from_date else end - timedelta(days=6)
         if start > end:
@@ -91,6 +119,15 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
                f"- workouts: {len(workouts)} in {len(days)} days with data",
                f"- inhaler usage: logged on {len(have)} of {len(empty) + len(have)} days"
                + (f"; nothing on {', '.join(f'{day:%a %d %b}' for day in reversed(empty))}" if empty else "")]
+        if compare:
+            length = (end - start).days + 1
+            before_end, before_start = start - timedelta(days=1), start - timedelta(days=length)
+            before = store.between(before_start, before_end)
+            before_scored = {s["date"]: s for s in store.score_history(before_start, before_end)}
+            out += ["", f"Compared: {start:%a %d %b}–{end:%a %d %b} against the {length} days before, "
+                    f"{before_start:%a %d %b}–{before_end:%a %d %b} (these are the two periods: give the dates and "
+                    "these numbers as they are):",
+                    *against(averages(days, scored), averages(before, before_scored))]
         return "\n".join(out)
 
     return [
@@ -99,9 +136,14 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
              "asleep, bedtime, wake, stages deep/REM/core, time awake, efficiency, the night before), naps, resting heart rate, HRV, steps, exercise minutes, workouts and Inhaler Usage (where the user "
              "logs a limit habit; the days with nothing logged are listed), per day and on average. "
              "Default: the last 7 days. Data arrives from the phone, so the latest day may be partial. Compare with "
-             "the user's own numbers; don't make medical claims.",
+             "the user's own numbers; don't make medical claims. To compare two periods (this week against "
+             "last week, this month against last), call once with compare: true over the recent one: the same "
+             "number of days just before it is read too and every average worked out for both, so never "
+             "average it yourself. 'This week' is the last 7 days to today unless the user names the days.",
              {"type": "object", "additionalProperties": False, "required": [], "properties": {
                  "from_date": {"type": "string", "description": "YYYY-MM-DD, first day (default 6 days before to_date)"},
-                 "to_date": {"type": "string", "description": "YYYY-MM-DD, last day (default today)"}}},
+                 "to_date": {"type": "string", "description": "YYYY-MM-DD, last day (default today)"},
+                 "compare": {"type": "boolean", "description": "also the same number of days just before, "
+                             "each average against theirs"}}},
              health),
     ]

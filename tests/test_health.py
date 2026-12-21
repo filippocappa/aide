@@ -495,6 +495,21 @@ async def test_health_tool(world):
         await tool.handler(from_date="2026-10-19", to_date="2026-10-01")
 
 
+async def test_the_health_tool_compares_a_week_with_the_week_before_in_code(world):
+    w = world()
+    w.health.save([night(TODAY - timedelta(days=i), 400 if i < 7 else 460, hrv_ms=100 if i < 7 else 120)
+                   for i in range(14) if i != 9])
+    [tool] = health_tools(w.health, ROME)
+    out = await tool.handler(compare=True)
+    first, last = TODAY - timedelta(days=13), TODAY - timedelta(days=7)
+    assert f"against the 7 days before, {first:%a %d %b}–{last:%a %d %b}" in out
+    assert "- sleep: 6h40 (7 days) against 7h40 (6 days), -1h00" in out
+    assert "- HRV: 100 ms (7 days) against 120 ms (6 days), -20" in out
+    assert "steps" not in out.split("Compared:")[1]  # no data on either side: left out
+    assert "Compared:" not in await tool.handler()
+    assert await tool.handler(compare=True) == out  # the same question, the same numbers
+
+
 async def test_the_health_tool_gives_sleep_stages_efficiency_and_the_night_before(world):
     w = world()
     last = night(TODAY, 500)
