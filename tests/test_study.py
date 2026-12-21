@@ -594,3 +594,15 @@ def test_summaries_and_formula_sheets_are_the_courses_sheets(env):
     assert [s["id"] for s in course["sheets"]] == [short["id"], slides["id"]]
     assert api.patch(f"/v1/files/{long['id']}", json={"sheet": None}, headers=AUTH).json()["sheet"] is True
     assert api.patch(f"/v1/files/{long['id']}", json={"name": "Handout"}, headers=AUTH).json()["sheet"] is False
+
+
+def test_a_course_by_its_italian_or_short_name():
+    db = Database(":memory:")
+    study = StudyStore(db, ROME, FakeCalendar([]))
+    for name in ("maths for economics II", "macroeconomics", "business law", "Business law study"):
+        db.conn.execute("INSERT INTO courses (name) VALUES (?)", (name,))
+    named = lambda q: (study.course_by_name(q) or {}).get("name")
+    assert named("Matematica II") == named("maths 2") == named("Maths for Economics II") == "maths for economics II"
+    assert named("Macro") == named("macroeconomia") == "macroeconomics"
+    assert named("business law") == named("Diritto commerciale") == "business law"  # the fewest words wins
+    assert named("Matematica III") is None and named("statistica") is None and named("") is None

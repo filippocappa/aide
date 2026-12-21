@@ -232,8 +232,20 @@ class StudyStore:
         return dict(row) if row else None
 
     def course_by_name(self, name: str) -> dict | None:
-        row = self.conn.execute("SELECT * FROM courses WHERE name = ?", (_name(name),)).fetchone()
-        return dict(row) if row else None
+        """The course called `name`; else the one course whose name has every word of it, in English or Italian
+        and short ("Matematica II" or "maths 2" for "maths for economics II", "macro"): the model asks in the user's
+        words, and an exact match only cost a list_courses round each time (2026-12-21)."""
+        row = self.conn.execute("SELECT * FROM courses WHERE name = ?", (_name(name),)).fetchone() or \
+            self.conn.execute("SELECT * FROM courses WHERE name = ? COLLATE NOCASE", (_name(name),)).fetchone()
+        if row:
+            return dict(row)
+        asked = _course_words(name)
+        if not asked:
+            return None
+        fits = [r for r in self.conn.execute("SELECT * FROM courses") if asked <= _course_words(r["name"])]
+        fewest = min((len(_course_words(r["name"])) for r in fits), default=0)
+        fits = [r for r in fits if len(_course_words(r["name"])) == fewest]
+        return dict(fits[0]) if len(fits) == 1 else None
 
     def chat(self, course_id: int) -> str:
         """The course's Professor chat, made the first time it's needed; made again if it was deleted."""
@@ -486,6 +498,19 @@ def session_kind(phases: dict[str, int | float]) -> str:
 
 def _name(title: str) -> str:
     return " ".join(title.split())
+
+
+# How a course is asked for, as the words of its name: Italian and short forms, numbers as in the name.
+_COURSE_ALIASES = {"matematica": "maths", "mate": "maths", "math": "maths", "mathematics": "maths",
+                   "macroeconomia": "macroeconomics", "macro": "macroeconomics",
+                   "microeconomia": "microeconomics", "micro": "microeconomics", "economia": "economics",
+                   "diritto": "law", "commerciale": "business", "statistica": "statistics",
+                   "1": "i", "2": "ii", "3": "iii", "uno": "i", "due": "ii", "tre": "iii"}
+_COURSE_FILLER = {"for", "of", "the", "and", "di", "per", "del", "della", "e", "corso", "course", "esame", "exam"}
+
+
+def _course_words(name: str) -> set[str]:
+    return {_COURSE_ALIASES.get(w, w) for w in re.findall(r"\w+", name.casefold())} - _COURSE_FILLER
 
 
 def _title(title: str | None) -> str:
