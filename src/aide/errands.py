@@ -42,7 +42,7 @@ from .browser import Browser, BrowserError, sharp_image, site_of
 from .browsing import (COMMIT_HINT, PLACED, PageGuard, _norm, at_checkout, commit_reason, commits,  # noqa: F401
                        page_tools, placed)
 from .db import utcnow
-from .engine import PlanLimit
+from .engine import MaxTurns, PlanLimit
 from .tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
@@ -82,7 +82,8 @@ WHY = ("login", "captcha", "code", "card", "question", "plan_limit", "other")
 # a batch of questionnaires (~20 actions each) goes through in one errand (2026-11-09: six took four errands at 80).
 MAX_ACTIONS = 100
 MAX_SECONDS = 20 * 60
-MAX_ROUNDS = 60  # model calls in one phase
+MAX_ROUNDS = 60  # model calls in one stretch: reading the page isn't an action, so a long form gets here first
+STRETCHES = 4  # stretches in a phase: at MAX_ROUNDS it carries on from the page (the actions and the time still end it)
 STEPS_KEPT = 60  # step lines kept on the errand
 SCREENSHOTS_SEEN = 2  # on OpenRouter, the model sees the latest screenshots; older ones become a line
 READS_KEPT = 3  # and the latest page listings in full; older ones their first lines
@@ -1011,12 +1012,28 @@ class ErrandRunner:
             if blocked is not None and not esse3:
                 raise PlanLimit(blocked, None, "the plan's limit")  # ask before going to OpenRouter
             if blocked is None and self.engine.plan_now():  # an Esse3 tap doesn't wait for the plan: OpenRouter
-                try:
-                    text = await self.engine.run(system, prompt, tools, call, fast=False, max_turns=MAX_ROUNDS)
-                except (RuntimeError, PlanLimit) as ex:
-                    if phase.calls or (isinstance(ex, PlanLimit) and not esse3):
-                        raise  # the browser moved: the next phase picks up from the page
-                    log.warning("errand %s: the Claude plan failed (%s); on OpenRouter instead", phase.errand_id, ex)
+                for stretch in range(STRETCHES):
+                    try:
+                        text = await self.engine.run(system, prompt, tools, call, fast=False, max_turns=MAX_ROUNDS,
+                                                     on_max_turns="raise")
+                        break
+                    except MaxTurns as ex:
+                        # Not a broken browser: the page stays as it is and a fresh stretch reads it and goes on.
+                        # Taken for a crash, the page was closed and the phase began again (errand 63, 2026-12-15).
+                        if phase.outcome is not None:
+                            text = ex.text
+                            break
+                        log.info("errand %s: %d model turns used, carrying on from the page", phase.errand_id,
+                                 MAX_ROUNDS * (stretch + 1))
+                        prompt = await phase.carry_on()
+                    except (RuntimeError, PlanLimit) as ex:
+                        if phase.calls or (isinstance(ex, PlanLimit) and not esse3):
+                            raise  # the browser moved: the next phase picks up from the page
+                        log.warning("errand %s: the Claude plan failed (%s); on OpenRouter instead",
+                                    phase.errand_id, ex)
+                        break
+                else:
+                    raise TimeoutError  # still going after every stretch: the user is asked whether to go on
         if text is None:
             text = await self._openrouter(prompt, tools, call, phase, system)
         phase.last_text = text
@@ -1025,7 +1042,7 @@ class ErrandRunner:
         """The tool loop through OpenRouter, with screenshots as images in the tool results."""
         messages: list[dict] = [{"role": "user", "content": prompt}]
         definitions = [t.definition() for t in tools]
-        for _ in range(MAX_ROUNDS):
+        for _ in range(MAX_ROUNDS * STRETCHES):  # older results are pruned, so it goes on in the same messages
             response = await self.client.beta.messages.create(
                 model=self.model, max_tokens=4096, system=system, tools=definitions,
                 messages=_with_breakpoint(_pruned(messages)))
@@ -1045,7 +1062,7 @@ class ErrandRunner:
             messages.append({"role": "user", "content": results})
             if phase.outcome is not None:
                 return text
-        return "I stopped after too many steps."
+        raise TimeoutError  # the limit, not a finish: "I stopped after too many steps" was reported as done
 
     # -- how a phase ends ----------------------------------------------------------
 
@@ -1391,6 +1408,12 @@ class Phase:
         parts.append(f"You have {left} browser actions left for this errand.")
         parts.append("Write for the user in English (each `doing`, questions, finish), though the page is Italian.")
         return "\n\n".join(parts)
+
+    async def carry_on(self) -> str:
+        """The prompt for a fresh stretch of the same phase: the errand as it stands now, the page as it is."""
+        self.errand = self.store.get(self.errand_id)
+        return (await self.prompt() + "\n\nYou used up one stretch of turns, so this is a fresh one. The page is still "
+                "open where you left it: carry on from there, without starting over or redoing what's above.")
 
     def _drop_brief(self, d: dict) -> str:
         tz = self.store.tz

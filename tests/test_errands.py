@@ -735,6 +735,58 @@ async def test_the_limit_asks_whether_to_go_on(env, monkeypatch):
     assert e["status"] == "done" and e["result"] == "Got to the checkout."
 
 
+class StretchedPlan:
+    """The plan's engine for an errand: each run is a list of tool calls, then MaxTurns, or "" as the answer."""
+
+    def __init__(self, runs):
+        self.runs, self.prompts = list(runs), []
+
+    def plan_blocked(self):
+        return None
+
+    def plan_now(self):
+        return True
+
+    async def run(self, system, prompt, tools, call, fast=True, max_turns=12, on_max_turns="text", **kw):
+        from aide.engine import MaxTurns
+        self.prompts.append(prompt)
+        uses, out_of_turns = self.runs.pop(0)
+        for name, args in uses:
+            await call(name, args)
+        if out_of_turns:
+            assert on_max_turns == "raise"
+            raise MaxTurns("Now the Italo form…")
+        return ""
+
+
+async def test_the_plans_turn_cap_carries_on_from_the_page(env):
+    # 2026-12-15's race: at the SDK's turn cap the errand took itself for broken, closed the page and began again.
+    make, _, browser = env
+    runner, _, _ = make()
+    runner.engine = StretchedPlan([
+        ([("open_page", {"url": CART})], True),
+        ([("click", {"ref": "3"}), ("finish", {"result": "At the checkout.", "ok": True})], False),
+    ])
+    runner.start("A cable", "Cable", None, CONVERSATION)
+    e = await next_phase(runner)
+    again = runner.engine.prompts[1]
+    assert "fresh one" in again and "Page: Carrello" in again and "Opened" in again  # the page and the steps so far
+    assert e["status"] == "done" and e["result"] == "At the checkout."
+    assert not e["progress"].get("hiccups") and browser.clicked == ["Procedi all'ordine"]
+    assert not any("browser had a problem" in s["text"] for s in e["steps"])
+
+
+async def test_a_phase_still_going_after_every_stretch_asks_whether_to_go_on(env, monkeypatch):
+    import aide.errands as errands
+    monkeypatch.setattr(errands, "MAX_ROUNDS", 2)
+    monkeypatch.setattr(errands, "STRETCHES", 1)
+    make, _, _ = env
+    runner, _, _ = make([calls(("open_page", {"url": CART})), calls(("read_page", {}))])
+    runner.start("A cable", "Cable", None, CONVERSATION)
+    e = await next_phase(runner)  # on OpenRouter it said "I stopped after too many steps" and was done
+    assert e["status"] == "needs_you" and e["options"] == ["Go on", "Stop here"]
+
+
 async def test_stop_here_ends_it_with_what_was_done(env, monkeypatch):
     import aide.errands as errands
     monkeypatch.setattr(errands, "MAX_ACTIONS", 1)

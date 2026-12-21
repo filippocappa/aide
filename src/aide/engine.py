@@ -56,6 +56,15 @@ class PlanLimit(Exception):
         self.window = window
 
 
+class MaxTurns(RuntimeError):
+    """`run(..., on_max_turns="raise")` used all its turns without a final answer: `text` is the model's last words.
+    An errand carries on from the page instead of taking the stop for a broken browser (2026-12-15's race)."""
+
+    def __init__(self, text: str):
+        super().__init__("Claude Code: error_max_turns")
+        self.text = text
+
+
 PLAN_MIN_OUTPUT = 4096  # the least output cap a call on the plan gets
 
 class Engine:
@@ -187,14 +196,15 @@ class Engine:
     async def run(self, system: str, prompt: str, tools: "list[Tool]",
                   call: Callable[[str, dict], Awaitable[tuple[str, bool]]], fast: bool = True, max_turns: int = 12,
                   effort: str | None = None, images: list[dict] | None = None,
-                  parallel: "frozenset[str] | set[str]" = frozenset()) -> str:
+                  parallel: "frozenset[str] | set[str]" = frozenset(), on_max_turns: str = "text") -> str:
         """A tool loop on the plan: Claude Code through the Claude Agent SDK, with `tools` served in this process
         (an in-process MCP server) and each call run by `call(name, args)` -> (text, is_error), so the queue for
         confirmation and a watch's read-only rule stay in Aide's code. Claude Code's own tools are off. Returns the
         final text; PlanLimit at the limit (and later calls skip the plan until the reset).
         `parallel`: the tools that may run alongside others. Claude Code runs a step's calls one after another unless
         a tool says it only reads (readOnlyHint), even when the model asks for them together (2026-12-21: two 3 s
-        tools took 7.6 s, 4.8 s with the hint)."""
+        tools took 7.6 s, 4.8 s with the hint).
+        At `max_turns` the last text is the answer, or with `on_max_turns="raise"` MaxTurns is raised."""
         from mcp.types import ToolAnnotations
         from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, RateLimitEvent, ResultMessage,
                                       create_sdk_mcp_server, query, tool)
@@ -254,8 +264,11 @@ class Engine:
                     result and result.is_error and _PLAN_LIMIT.search(text):
                 raise PlanLimit(_resets(limit, text), (limit or {}).get("rateLimitType"), text or "limit reached")
             if result is None or result.is_error:
-                if result is not None and result.subtype == "error_max_turns" and texts:
-                    return texts[-1]
+                if result is not None and result.subtype == "error_max_turns":
+                    if on_max_turns == "raise":
+                        raise MaxTurns(texts[-1] if texts else "")
+                    if texts:
+                        return texts[-1]
                 raise RuntimeError(f"Claude Code: {(text or getattr(result, 'subtype', None) or 'no result')[:200]}")
             return (text or (texts[-1] if texts else "")).strip() or "(no reply)"
 
