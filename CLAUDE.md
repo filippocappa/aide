@@ -452,10 +452,12 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   plain rows (`PlainRow`, `EmptyTab`), Identity the Instructions and Memory cards). Memory and Instructions are
   document pages (`DocumentPage`: an italic line on what the page is, then headings and bullets, no cards), the
   style for pages that are mostly read. The message box is the system's glass, untinted, as Muse's.
-  The phone's tabs are our own glass capsule of icons (`TabCapsule` in `AideApp.swift`, 2026-12-09), not a TabView:
-  each tab made the first time it's shown and kept (`tabActive` tells Today and Study to reload), a pushed chat hides
-  the bar (`.tabCapsuleHidden()`), and the room it takes is `tabRoom` (the chat's box sits above it; list tabs get it
-  as content margins; a safe-area inset around the tabs never reached the chat). Chat · Today ·
+  The phone's tabs are the system's TabView on iOS 26 (#92, 2026-12-21, as in Lapis: Liquid Glass, with labels, and
+  the lens that follows a finger sliding along the bar; Settings a hidden tab, Today's badge `waiting`), and our own
+  glass capsule of icons before it (`TabCapsule` in `Views/AppTabs.swift`, 2026-12-09; the Mac's while its sidebar is
+  hidden). Either way `tabActive` tells Today and Study to reload when shown again, a pushed chat hides the bar
+  (`.tabCapsuleHidden()`: the system's through `.toolbar(.hidden, for: .tabBar)`), and the capsule's room is
+  `tabRoom` (0 under the system bar: the chat's box is a `safeAreaBar`). Chat · Today ·
   Study · Health · Screen (#94, 2026-12-20): Today is Day | Week on its switch (`TodayHalf`; Day the digest, what
   waits, today's goals, habits, parcels; Week the week's goals by area and the month: Goals was a tab before), Health
   is Body | Food (`HealthHalf`), Screen its own tab (`ScreenTab`, still Usage | Rules: the report is the extension's

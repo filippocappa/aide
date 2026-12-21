@@ -221,7 +221,7 @@ struct ContentView: View {
             ChatsView(drawer: drawerItems)
                 .environment(\.offscreen, !drawer)
         } main: {
-            tabs.environment(\.openDrawer, openDrawer)
+            pages.environment(\.openDrawer, openDrawer)
         }
         // Something picked in the sidebar opened a chat: the app comes back on it.
         .onReceive(chat.$chatOpen.removeDuplicates()) { open in
@@ -286,7 +286,48 @@ struct ContentView: View {
         .stage(item: $env.browser)
     }
 
-    /// The system's tab bar is hidden for our own capsule (`TabCapsule`); each tab keeps room for it at the bottom
+    /// The tabs: the system's bar on iOS 26, our capsule before it.
+    @ViewBuilder private var pages: some View {
+        if #available(iOS 26, *) { systemTabs } else { tabs }
+    }
+
+    /// iOS 26 (#92, 2026-12-21): the system's tab bar, as Lapis has it. Its Liquid Glass comes with the lens that
+    /// follows a finger sliding along the bar, which our capsule only imitated. A TabView keeps each tab once made,
+    /// the bar's room is the pages' safe area (the chat's box is a `safeAreaBar`, so `tabRoom` stays 0), and a pushed
+    /// chat hides it with `.tabCapsuleHidden()` (`.toolbar(.hidden, for: .tabBar)`). Settings is a hidden tab: a page
+    /// from the sidebar's gear, not in the bar.
+    @available(iOS 26, *)
+    private var systemTabs: some View {
+        TabView(selection: tabSelection) {
+            ForEach(AppTab.phone, id: \.self) { t in
+                Tab(t.title, systemImage: t.icon, value: t) { systemPage(t) }
+                    .badge(t == .today ? waiting : 0)
+            }
+            Tab(AppTab.settings.title, systemImage: AppTab.settings.icon, value: AppTab.settings) {
+                systemPage(.settings)
+            }
+            .hidden()
+        }
+        .onChange(of: tab, initial: true) { _, now in PerfLog.shared.screen = now.rawValue }
+        .environment(\.tabCapsule, capsule)
+    }
+
+    private func systemPage(_ t: AppTab) -> some View {
+        page(t)
+            .environment(\.tabActive, tab == t)
+            // Behind the open sidebar too: Pebble in the header holds still meanwhile.
+            .environment(\.offscreen, tab != t || drawer)
+    }
+
+    /// The bar's picks; Chat tapped again while a side chat shows goes back to the home chat.
+    private var tabSelection: Binding<AppTab> {
+        Binding(get: { tab }, set: { picked in
+            if picked == tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
+            tab = picked
+        })
+    }
+
+    /// Before iOS 26: the system's tab bar is hidden for our own capsule (`TabCapsule`); each tab keeps room for it at the bottom
     /// unless a page has the whole screen or the keyboard is up.
     /// The tabs in a plain container, not a TabView (2026-12-09): with the system's bar hidden for our capsule, a
     /// TabView gave each tab the window's own bottom edge, and the chat's box sat under the capsule. A tab is made the

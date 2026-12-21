@@ -98,7 +98,8 @@ enum AppTab: String, CaseIterable, Hashable {
 
 /// The tabs as Muse has them (2026-12-09): one glass capsule of big, bold icons with no labels, the one showing
 /// bright on a soft pill, the others dimmed. Today carries how many things wait for your OK. On the Mac it shows
-/// while the sidebar is hidden (#89).
+/// while the sidebar is hidden (#89). The phone has it only before iOS 26: from then on it's the system's own bar
+/// (`ContentView.systemTabs`, #92).
 ///
 /// Press and slide along it as along the system's Liquid Glass bar (#92): the pill grows into a lens that follows the
 /// finger (or the pointer), a tick at each tab it passes, and the tab under it opens on release; a tap is a tap. On the
