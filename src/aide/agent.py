@@ -5,6 +5,7 @@ Knows nothing about iOS; the API calls `Agent.reply(channel, text)`.
 
 import asyncio
 import base64
+import contextlib
 import logging
 import re
 import secrets
@@ -84,6 +85,35 @@ SUMMARY_INPUT = 60_000  # characters of those turns, the latest kept: the first 
 SHORT_TURNS = (3, 3)  # the Food log: a meal is a turn, and the meals themselves are in list_meals
 TEAM = "team"  # the Team chat: recipient of what's said there, and the queue's tag for actions queued from it
 calling_agent: ContextVar[str] = ContextVar("calling_agent", default=ORCHESTRATOR)  # whose tool is running
+
+
+class _TurnState:
+    """What one turn in progress holds (its chat, cards, who was asked, photos, the plan's calls…). Each turn has its
+    own, in its own context (`_TURN`), so turns in different chats run at the same time (2026-12-21: one lock for
+    every chat made three questions at once wait for each other, 17–70 s). The tasks a turn starts (parallel tools,
+    the plan's tool calls) inherit it and share the one object."""
+
+    def __init__(self, owner: "Agent", channel: str = "", model: str | None = None):
+        self.owner = owner
+        self.channel, self.conversation, self.model = channel, None, model
+        self.attachments: list[dict] = []
+        self.consulted: list[str] = []
+        self.asked: list[str] = []
+        self.team: list[dict] = []
+        self.routing = self.passed = self.read = self.on_team = self.on_step = None
+        self.photos, self.files, self.file_parts = (), (), {}
+        self.watching = self.plan = self.plan_tools = self.voice = self.last_round = False
+        self.plan_calls = self.turn = 0
+        self.images: dict[str, list[dict]] = {}
+
+
+_TURN: ContextVar[_TurnState | None] = ContextVar("aide_turn", default=None)
+
+
+def _per_turn(field: str) -> property:
+    """An Agent attribute that belongs to the turn in progress (outside any turn: the agent's idle state)."""
+    return property(lambda self: getattr(self._state(), field),
+                    lambda self, value: setattr(self._state(), field, value))
 TEAM_CONTEXT = 30  # team messages an agent answering in the Team chat sees
 ROUTE_CONTEXT = 6  # earlier messages the router and a routed specialist read (#59)
 ROUTE_LINE = 600  # characters of each
@@ -227,12 +257,55 @@ class Agent:
         self.idle = idle
         self.tz = tz
         self.server_fallback = server_fallback  # Anthropic API only, not via OpenRouter
-        self._lock = asyncio.Lock()  # one turn at a time keeps history append-only
-        self.turn = 0  # counts turns, so a tool can tell this turn from the last (browsing.py's budget)
+        self._locks: dict[str, asyncio.Lock] = {}  # one per chat (`_turn`): its turns one at a time
+        self._turns = 0  # counts turns, so a tool can tell this turn from the last (browsing.py's budget)
         # The turn's screenshots by tool_use id: the model sees them as images (_with_screenshots), the stored
         # history only the tool's line ("(a screenshot of …)").
         self._images: dict[str, list[dict]] = {}
         self._last_round = False  # the turn's last model round: no tools, answer with what there is
+
+    _channel = _per_turn("channel")
+    _conversation = _per_turn("conversation")
+    _attachments = _per_turn("attachments")
+    _consulted = _per_turn("consulted")
+    _asked = _per_turn("asked")
+    _routing = _per_turn("routing")
+    _passed = _per_turn("passed")
+    _team = _per_turn("team")
+    _photos = _per_turn("photos")
+    _files = _per_turn("files")
+    _file_parts = _per_turn("file_parts")
+    _read = _per_turn("read")
+    _on_team = _per_turn("on_team")
+    _watching = _per_turn("watching")
+    _plan = _per_turn("plan")
+    _plan_calls = _per_turn("plan_calls")
+    _plan_tools = _per_turn("plan_tools")
+    _model = _per_turn("model")
+    _voice = _per_turn("voice")
+    _images = _per_turn("images")
+    _last_round = _per_turn("last_round")
+    _on_step = _per_turn("on_step")
+    turn = _per_turn("turn")  # this turn's number: browsing.py tells turns apart by it
+
+    def _state(self) -> _TurnState:
+        state = _TURN.get()
+        if state is not None and state.owner is self:
+            return state
+        if "_idle" not in self.__dict__:
+            self.__dict__["_idle"] = _TurnState(self)
+        return self.__dict__["_idle"]
+
+    @contextlib.asynccontextmanager
+    async def _turn(self, chat: str, channel: str = ""):
+        """A turn in `chat` (a chat's id, the channel for the shared one, or another queue's name): that chat's own
+        lock, which keeps its history append-only, and a fresh state of its own. Turns in other chats run alongside."""
+        async with self._locks.setdefault(chat, asyncio.Lock()):
+            token = _TURN.set(_TurnState(self, channel, self.model))
+            try:
+                yield
+            finally:
+                _TURN.reset(token)
 
     def reset(self, channel: str) -> None:
         self.db.new_conversation(channel)
@@ -316,7 +389,7 @@ class Agent:
         from a specialist writing in Aide's chat (it's shown as theirs: `by` in the history). `note` goes before it
         as the user turn the API needs: the model reads it, the app doesn't show it. Without record it stays out
         of the activity feed (what it says is there already)."""
-        async with self._lock:
+        async with self._turn(conversation, CONVERSATION):
             conversation_id = self._resolve(CONVERSATION, conversation)
             row = self.db.app_conversation(conversation)
             owner = row["agent"] if row else ORCHESTRATOR
@@ -397,7 +470,7 @@ class Agent:
                       rest: bool = False) -> str:
         """Run every pending action, or only those with the given ids. `by_voice`: a spoken yes in a live call
         (livecall.py), not a tap. `rest`: an errand's send confirmed "with the rest like it" (errands.py)."""
-        async with self._lock:
+        async with self._turn(f"queue:{channel}", channel):  # never the same actions run twice
             actions = self._answerable(channel, ids)
             if not actions:
                 return "Nothing is waiting for confirmation."
@@ -426,7 +499,7 @@ class Agent:
 
     async def cancel(self, channel: str, ids: list[int] | None = None, by_voice: bool = False) -> str:
         """Cancel every pending action, or only those with the given ids (`by_voice`: a spoken no)."""
-        async with self._lock:
+        async with self._turn(f"queue:{channel}", channel):
             actions = self._answerable(channel, ids)
             if not self.db.cancel_pending(channel, [a["id"] for a in actions]):
                 return "Nothing to cancel."
@@ -502,7 +575,7 @@ class Agent:
         """
         conversation = self._key(channel, conversation)
         times = {"start": time.monotonic()}
-        async with self._lock:
+        async with self._turn(conversation or channel, channel):
             times["lock"] = time.monotonic()
             conversation_id = self._resolve(channel, conversation)
             agent = self.db.conversation_agent(conversation_id)
@@ -816,9 +889,10 @@ class Agent:
 
     def _start(self, channel: str, conversation: str | None, model: str,
                on_team: Callable[[dict], None] | None = None) -> None:
-        """Reset the per-turn state. Called under the lock."""
+        """Set the turn's state. Called in `_turn`."""
         self._channel, self._conversation, self._model = channel, conversation, model
-        self.turn += 1
+        self._turns += 1
+        self.turn = self._turns
         self._images = {}
         self._attachments, self._consulted, self._team, self._on_team = [], [], [], on_team
         self._watching, self._photos, self._read = False, (), None
@@ -831,7 +905,7 @@ class Agent:
         """One run of a routine: its agent answers the hidden prompt in the routine's chat, with that chat's history.
         Returns the reply and how many actions it queued. A watch that finds nothing returns (None, 0) and leaves
         no trace in the chat, so its history holds only the notes it posted."""
-        async with self._lock:
+        async with self._turn(routine["public_id"], channel):
             conversation = routine["public_id"]
             conversation_id = self._resolve(channel, conversation)
             model = self.db.conversation_model(conversation_id) or self.model
@@ -903,7 +977,7 @@ class Agent:
             if message["from"] == ORCHESTRATOR and message["to"] in AGENTS and on_working:
                 on_working(message["to"])  # an ask: that agent is now working on it
 
-        async with self._lock:
+        async with self._turn(TEAM, channel):
             self._start(channel, TEAM, self.model, said)
             said({"from": "user", "to": TEAM, "text": text, "ts": utcnow().isoformat()})
             try:

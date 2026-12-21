@@ -295,3 +295,52 @@ async def test_a_thumb_in_a_sentence_is_just_text(db):
     sent = client.requests[0]["messages"][-1]["content"]
     sent = sent if isinstance(sent, str) else "".join(b.get("text", "") for b in sent)
     assert "reacted" not in sent and "👍 thanks" in sent
+
+
+async def test_turns_in_different_chats_run_at_once_and_one_chat_takes_turns(db):
+    """Each chat has its own lock and each turn its own state (2026-12-21: one lock made three questions wait)."""
+    import asyncio
+    started, release, seen = [], asyncio.Event(), {}
+
+    async def hold(word: str) -> str:
+        started.append(word)
+        await asyncio.wait_for(release.wait(), 2)  # a single lock for every chat would never get here twice
+        seen[word] = agent._conversation  # each turn still sees its own chat
+        return word
+
+    tools = ToolRegistry([Tool("hold", "Hold", {"type": "object", "properties": {"word": {"type": "string"}},
+                                                "required": ["word"], "additionalProperties": False}, hold)])
+    client = FakeClient([])
+    agent = Agent(client, db, tools, model="fast-model", delegate=False)
+    a, b = agent.new_conversation()["id"], agent.new_conversation()["id"]
+
+    async def create(**kwargs):  # each chat's model calls hold with its own word, then answers
+        said = str(kwargs["messages"])
+        word = "a" if "first" in said else "b"
+        if "tool_result" in str(kwargs["messages"][-1]):
+            return SimpleNamespace(stop_reason="end_turn", content=[text(f"done {word}")])
+        return SimpleNamespace(stop_reason="tool_use", content=[tool_use(f"t{word}", "hold", {"word": word})])
+    client.beta.messages.create = create
+
+    first = asyncio.create_task(agent.reply("app", "first", a))
+    second = asyncio.create_task(agent.reply("app", "second", b))
+    for _ in range(100):
+        if len(started) == 2:
+            break
+        await asyncio.sleep(0.01)
+    assert sorted(started) == ["a", "b"]  # both chats are in their turn together
+    release.set()
+    assert await first == "done a" and await second == "done b"
+    assert seen == {"a": a, "b": b}
+
+    # Two messages in one chat: the second waits for the first.
+    release.clear()
+    started.clear()
+    one = asyncio.create_task(agent.reply("app", "first", a))
+    two = asyncio.create_task(agent.reply("app", "first again", a))
+    await asyncio.sleep(0.1)
+    assert started == ["a"]
+    release.set()
+    await one
+    await two
+    assert started == ["a", "a"]
