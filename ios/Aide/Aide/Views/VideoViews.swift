@@ -51,11 +51,20 @@ struct VideoCardView: View {
     @ViewBuilder
     private var status: some View {
         if video.isWorking {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(video.step ?? "Waiting to start").font(.subheadline).foregroundStyle(.secondary)
+            if let progress = video.progress {  // the brief on its way, under the summary already said
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: progress).tint(Theme.accent)
+                        .animation(.easeInOut(duration: 0.8), value: progress)
+                    Text(video.step ?? "Waiting to start").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.top, 4)
+            } else {  // an older server
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(video.step ?? "Waiting to start").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
         } else if video.isFailed {
             Label(video.error ?? "I couldn't read it.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline).foregroundStyle(.orange)
@@ -76,14 +85,16 @@ struct VideoCardView: View {
         }
     }
 
-    /// Every few seconds while it's being read; when it's done, the chat loads the message with the brief.
+    /// Every couple of seconds while it's being read; when its short summary is said, or it's done, the chat loads
+    /// (the summary's message carries the card from then on).
     private func follow() async {
         while !Task.isCancelled && video.isWorking {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let fresh = try? await env.api.video(video.id) else { continue }
             let done = fresh.status != video.status && fresh.status != "working"
+            let said = fresh.summarized == true && video.summarized != true
             withAnimation(.snappy) { video = VideoCard(fresh) }
-            if done, let id = fresh.conversationId, id == chat.conversationID { await chat.loadHistory() }
+            if done || said, let id = fresh.conversationId, id == chat.conversationID { await chat.loadHistory() }
         }
     }
 }
@@ -91,7 +102,8 @@ struct VideoCardView: View {
 extension VideoCard {
     /// The card part of a full Video.
     init(_ v: Video) {
-        self.init(id: v.id, youtubeId: v.youtubeId, url: v.url, status: v.status, step: v.step, error: v.error,
+        self.init(id: v.id, youtubeId: v.youtubeId, url: v.url, status: v.status, step: v.step,
+                  progress: v.progress, summarized: v.summarized, error: v.error,
                   title: v.title, channel: v.channel, duration: v.duration, thumbnail: v.thumbnail, gist: v.gist,
                   moments: v.moments?.count, frames: v.moments?.filter { $0.frame != nil }.count, cover: v.cover,
                   createdAt: v.createdAt)

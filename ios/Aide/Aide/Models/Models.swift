@@ -4624,8 +4624,12 @@ struct VideoCard: Decodable, Identifiable, Hashable {
     let url: String
     /// queued | working | ready | failed
     let status: String
-    /// While queued or working: what it's doing ("Writing the brief").
+    /// While queued or working: what it's doing ("Writing the full brief").
     var step: String?
+    /// While queued or working: how far, 0–1, for the card's bar (since 2026-12-21).
+    var progress: Double? = nil
+    /// Its short summary is in the chat: the chat loads it then (since 2026-12-21).
+    var summarized: Bool? = nil
     /// Failed: why, in words for the user.
     var error: String?
     var title: String?
@@ -4677,6 +4681,8 @@ struct Video: Decodable, Identifiable, Hashable {
     let url: String
     let status: String
     var step: String?
+    var progress: Double?
+    var summarized: Bool?
     var error: String?
     var title: String?
     var channel: String?
