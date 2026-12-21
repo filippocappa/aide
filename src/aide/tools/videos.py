@@ -13,9 +13,9 @@ def video_tools(worker: VideoWorker, current_conversation: Callable[[], str | No
 
     async def summarize_video(url: str, question: str | None = None) -> ToolOutput:
         v = worker.start(url, current_conversation(), question)
-        return ToolOutput(f"Video {v['public_id']} is being read in the background (a few minutes for a long one); "
-                          "the brief comes to this chat by itself, with its card. Tell the user in a line, and don't "
-                          "write a summary yourself.",
+        return ToolOutput(f"Video {v['public_id']} is being read in the background: a short summary comes to this "
+                          "chat by itself in a few seconds, then the card fills in with the full brief. Tell the "
+                          "user in a line, and don't write a summary yourself.",
                           {"type": "videos", "videos": [store.card(v)]})
 
     async def read_video(video: str, query: str | None = None) -> ToolOutput | str:

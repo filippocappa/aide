@@ -3550,13 +3550,21 @@ Send Aide a YouTube video and get back what happens in it and what to know (sinc
 The server reads the video in the background, one at a time:
 1. yt-dlp gets the details and captions: the video's own captions in its language, else YouTube's automatic ones.
    With no captions it transcribes the audio with Whisper.
-2. Sonnet writes the brief in English, whatever the video's language.
-3. A frame is taken a few seconds after each key moment, and Haiku keeps only the frames that show something (a
-   slide, a diagram, code, a product), not a person talking.
-4. It posts in the chat with its card, and sends a `message` push. The message's text is only what the card doesn't
-   show: the answer to the user's question, else the TL;DR (the title, gist and the rest are on the card and its page).
+2. A short summary first (since 2026-12-21, as Muse does): the fast model reads the transcript and writes a few lines
+   and bullets (or answers the user's question first), times in it as Markdown links that open the video there. It's
+   posted in the chat with the card, and pushed (`message`): about 10 s after the link for a video with captions. The
+   card's `summarized` turns true; the app loads the chat then, and the card on the "Reading it now" before it goes
+   (a video's card shows once, on its latest message).
+3. Meanwhile Sonnet writes the brief in English, whatever the video's language.
+4. A few frames are taken through each key moment (just past its start, a third and two thirds of the way to the
+   next), and Haiku keeps at most one a moment, only one that shows something (a slide filled in, a diagram, code,
+   the product itself), not a person talking or a title card.
+5. The video is `ready` and the card fills in where it is: nothing more is said and nothing more pushed. Without a
+   short summary (its call failed, or a video from before), the brief is posted as before, with its card, and pushed:
+   the message's text is only what the card doesn't show, the answer to the user's question, else the TL;DR. A
+   video that fails after its summary was said fails only on its card.
 
-It takes about 30 s for a 20-minute video with captions, and longer for Whisper. The agents read a video already
+The brief takes about a minute for a 20-minute video with captions, and longer for Whisper. The agents read a video already
 read with `read_video` (the brief, or the transcript's lines about something, with their times) and list them with
 `list_videos`.
 
@@ -3567,7 +3575,9 @@ read with `read_video` (the brief, or the transcript's lines about something, wi
   "youtube_id": "aircAruvnKk",
   "url": "https://www.youtube.com/watch?v=aircAruvnKk",   // the link as given
   "status": "queued",            // queued | working | ready | failed
-  "step": "Writing the brief",   // while queued or working: what it's doing, else null
+  "step": "Writing the full brief",   // while queued or working: what it's doing, else null
+  "progress": 0.5,               // while queued or working: how far, 0–1, for a bar (since 2026-12-21), else null
+  "summarized": true,            // its short summary is in the chat (since 2026-12-21)
   "error": null,                 // failed: why, in words for the user ("It's a private video.")
   "title": "But what is a neural network?",   // null until it's been looked up
   "channel": "3Blue1Brown",

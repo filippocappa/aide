@@ -4008,7 +4008,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         conversation = body.conversation_id or agent.home_chat()
         v = worker.start(url, conversation, question)
         await agent.post(conversation, url + (f"\n\n{question}" if question else ""),
-                         "Reading it now: the brief comes here in a few minutes.",
+                         "Reading it now.",
                          [{"type": "videos", "videos": [worker.store.card(v)]}], record=False)
         return {"video": worker.store.full(v), "conversation_id": conversation}
 

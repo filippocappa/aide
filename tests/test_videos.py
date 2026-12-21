@@ -46,11 +46,18 @@ BRIEF = {"gist": "How a network learns by gradient descent on a cost function.",
 
 
 class FakeEngine:
-    def __init__(self, *answers):
+    def __init__(self, *answers, quick=None):
         self.answers = list(answers)
+        self.quick = quick  # the short summary's answer; None: that call fails, and the brief is said when ready
         self.asked = []
 
-    async def ask(self, system, content, max_tokens, fast=False, wait=True, background=False, effort=None):
+    async def ask(self, system, content, max_tokens, fast=False, wait=True, background=False, effort=None,
+                  small=False):
+        if small:
+            if self.quick is None:
+                raise RuntimeError("no quick summary here")
+            self.asked.append({"system": system, "content": content, "fast": fast, "small": True})
+            return self.quick
         self.asked.append({"system": system, "content": content, "fast": fast})
         return self.answers.pop(0)
 
@@ -66,9 +73,9 @@ def env(tmp_path):
     db = Database(":memory:")
     photos = PhotoStore(tmp_path / "photos")
 
-    def make(*answers, info=INFO, http=None, transcribe=None):
+    def make(*answers, info=INFO, http=None, transcribe=None, quick=None):
         store = VideoStore(db.conn, ROME)
-        engine = FakeEngine(*answers)
+        engine = FakeEngine(*answers, quick=quick)
         worker = VideoWorker(store, engine, photos, transcribe=transcribe, http=http or captions_http())
         worker.info = lambda url: info
         grabbed = []
@@ -311,3 +318,37 @@ def test_grab_frame_tries_again_after_youtubes_first_403(monkeypatch):
     calls.clear()
     assert asyncio.run(videos.grab_frame("https://x", {}, 600)) is None
     assert len(calls) == 1
+
+
+async def test_a_short_summary_is_said_first_and_the_card_fills_in_under_it(env):
+    """Muse answers in seconds: the fast model's summary is said as soon as the transcript is in, the card under it
+    shows how far the brief has got, and when it's ready the card fills in and nothing more is said."""
+    make, db, photos = env
+    worker, agent, engine = make(json.dumps({**BRIEF, "answer": "Not very."}), '{"keep": [5]}',
+                                 quick="Gradient descent, explained.\n\n- **The cost** averages over examples [5:10].")
+    v = worker.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION, "Is it hard?")
+    card = worker.store.card(v)
+    assert card["progress"] == 0.03 and card["summarized"] is False and card["step"] == "Waiting to start"
+
+    v = await worker.process(v)
+    quick = engine.asked[0]
+    assert quick["small"] and "The user asked: Is it hard?" in quick["content"][0]["text"]
+    assert "[5:10] Gradient descent" in quick["content"][0]["text"]  # the transcript, with its times
+    replies = [m for m in agent.visible_history(CONVERSATION) if m["role"] == "assistant"]
+    assert len(replies) == 1  # said once: the brief only fills the card in
+    said = replies[0]
+    assert said["text"] == ("Gradient descent, explained.\n\n- **The cost** averages over examples "
+                            "[5:10](https://www.youtube.com/watch?v=IHZwWFHWa-w&t=310s).")
+    assert said["attachments"][0]["videos"][0]["id"] == v["public_id"]
+    card = worker.store.card(v)
+    assert v["status"] == "ready" and card["summarized"] and card["progress"] is None and card["frames"] == 1
+    assert worker.store.full(v)["answer"] == "Not very."  # the page has the brief's own answer
+
+    # A brief that then fails leaves the summary to stand: the card says so, the chat isn't told twice.
+    worker2, agent2, _ = make("not json", quick="Short.")
+    w = worker2.start("https://youtu.be/IHZwWFHWa-w", CONVERSATION, None)
+    with pytest.raises(Exception):
+        await worker2.process(w)
+    await worker2._failed(worker2.store.get(w["public_id"]), "Something went wrong while I was reading the video.")
+    texts = [m["text"] for m in agent2.visible_history(CONVERSATION) if m["role"] == "assistant"]
+    assert texts[-1] == "Short." and worker2.store.card(worker2.store.get(w["public_id"]))["status"] == "failed"

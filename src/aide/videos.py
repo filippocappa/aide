@@ -52,6 +52,19 @@ FRAME_TRIES = 4  # YouTube answers 403 for a stream URL's first ~2 s (2026-12-21
 FRAME_RETRY = 2.0  # seconds between tries after a 403
 LOOK_TOKENS = 4000  # Haiku thinks first: 300 went on the thinking and the answer came back empty
 NOTE = "[Video #"  # the note before a video's post: the app doesn't show it (agent.py)
+QUICK_TOKENS = 1200
+# What the card's bar shows for each step (docs/API.md, "Videos"): the quick summary comes at about a third.
+READING, TRANSCRIBING, SUMMARY, BRIEF_STEP, FRAMES_STEP = ("Reading the video", "Transcribing", "Writing the summary",
+                                                           "Writing the full brief", "Picking frames")
+PROGRESS = {"Waiting to start": 0.03, READING: 0.1, TRANSCRIBING: 0.2, SUMMARY: 0.3, BRIEF_STEP: 0.5, FRAMES_STEP: 0.8}
+TIME = re.compile(r"\[((?:\d+:)?\d{1,2}:\d{2})\](?!\()")
+
+QUICK = """You get a YouTube video's transcript, with times as [m:ss]. Write a short summary for the user to read \
+in a chat while the full brief is being made, in English whatever the video's language. First a sentence or two on \
+what it is and its main point, then the 3 to 5 things most worth knowing as short bullets, each with the time it \
+comes at ([12:30]). If the user asked something of it, answer that first instead, from the video (say so if the \
+video doesn't say), with the time, then at most 3 bullets of what else matters. At most 150 words, markdown, no \
+headings, no preamble or sign-off, and nothing the video doesn't say."""
 
 ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be",
@@ -119,6 +132,14 @@ def _seconds(t: str | None) -> int | None:
         return None
     h, mi, s = (int(g or 0) for g in m.groups())
     return h * 3600 + mi * 60 + s
+
+
+def _clock(t: str) -> int:
+    """[1:02:03] or [12:30] in seconds."""
+    n = 0
+    for part in t.split(":"):
+        n = n * 60 + int(part)
+    return n
 
 
 def find_link(text: str) -> str | None:
@@ -206,6 +227,7 @@ class VideoStore:
         chapters     TEXT,              -- JSON [{t, title}]
         transcript   TEXT,              -- [m:ss] paragraphs
         summary      TEXT,              -- JSON: gist, tldr, know, moments [{t, title, text, frame}], takeaway, answer
+        quick        TEXT,              -- the short summary said in the chat while the brief was written
         created_at   TEXT NOT NULL,
         updated_at   TEXT NOT NULL
     );
@@ -215,6 +237,8 @@ class VideoStore:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo):
         self.conn, self.tz = conn, tz
         conn.executescript(self.SCHEMA)
+        if "quick" not in {r[1] for r in conn.execute("PRAGMA table_info(videos)")}:
+            conn.execute("ALTER TABLE videos ADD COLUMN quick TEXT")
         self.on_ready: list[Callable[[], None]] = []  # the vault, to write the note
 
     def create(self, url: str, youtube_id: str, conversation: str | None, question: str | None) -> dict:
@@ -279,6 +303,8 @@ class VideoStore:
         moments = s.get("moments") or []
         return {"id": v["public_id"], "youtube_id": v["youtube_id"], "url": v["url"], "status": v["status"],
                 "step": v["step"] if v["status"] in ("queued", "working") else None, "error": v["error"],
+                "progress": (PROGRESS.get(v["step"], 0.05) if v["status"] in ("queued", "working") else None),
+                "summarized": bool(v.get("quick")),
                 "title": v["title"], "channel": v["channel"], "duration": v["duration"],
                 "thumbnail": v["thumbnail"], "gist": s.get("gist"), "moments": len(moments),
                 "frames": sum(1 for m in moments if m.get("frame")),
@@ -445,7 +471,7 @@ class VideoWorker:
 
     async def process(self, v: dict) -> dict:
         vid = v["public_id"]
-        self._step(v, "Reading the video")
+        self._step(v, READING)
         info = await asyncio.to_thread(self.info, watch_url(v["youtube_id"]))
         duration = int(info.get("duration") or 0)
         published = info.get("upload_date")
@@ -472,15 +498,51 @@ class VideoWorker:
             raise VideoError("The video has no speech I could read.")
         v = self.store.update(vid, transcript=text, source=source, language=language)
 
-        self._step(v, "Writing the brief")
-        summary = await self._write(v, info, text)
+        # The brief takes a minute or more: a short summary is said in the chat first, the card under it showing
+        # how far the rest has got; when it's ready the card fills in and nothing more is said.
+        brief = asyncio.create_task(self._write(v, info, text))
+        try:
+            if not v.get("quick"):
+                self._step(v, SUMMARY)
+                v = await self._quick(v, text)
+            if not brief.done():
+                self._step(v, BRIEF_STEP)
+            summary = await brief
+        finally:
+            brief.cancel()
 
-        self._step(v, "Picking frames")
+        self._step(v, FRAMES_STEP)
         summary["moments"] = await self._frames(info, summary["moments"], duration)
         v = self.store.update(vid, status="ready", step=None, summary=summary)
         for hook in self.store.on_ready:
             hook()
-        await self._post(v)
+        if not v.get("quick"):
+            await self._post(v)
+        return v
+
+    async def _quick(self, v: dict, text: str) -> dict:
+        """The short summary (or the answer to the user's question) from the fast model, said in the video's chat
+        with its card and pushed; the times in it open the video there. On failure nothing is said: the brief's
+        message comes when it's ready, as before."""
+        if self.agent is None or not v["conversation"]:
+            return v
+        head = [f"Title: {v['title']}", f"Channel: {v['channel']}", f"Length: {stamp(v['duration'] or 0)}"]
+        if v["question"]:
+            head.append(f"The user asked: {v['question']}")
+        try:
+            said = (await self.engine.ask(QUICK, [{"type": "text", "text": "\n".join(head) + "\n\nTranscript:\n" + text}],
+                                          QUICK_TOKENS, fast=True, small=True)).strip()
+        except Exception as e:
+            log.warning("video %s: no quick summary: %s", v["public_id"], e)
+            return v
+        if not said:
+            return v
+        plain = " ".join(said.replace("**", "").replace("- ", "").split())  # for the push
+        said = TIME.sub(lambda m: f"[{m.group(1)}]({watch_url(v['youtube_id'], _clock(m.group(1)))})", said)
+        v = self.store.update(v["public_id"], quick=said, step=BRIEF_STEP)
+        note = (f"{NOTE}{v['public_id']}: a short summary of {v['title']} ({v['channel']}) from its transcript, said "
+                "while the full brief is made; the card shows it when ready. For more, read_video]")
+        await self._send(v, note, said, v["title"] or "Summary ready", plain)
         return v
 
     async def _transcript(self, v: dict, info: dict) -> tuple[str, str, str | None]:
@@ -499,7 +561,7 @@ class VideoWorker:
                     log.warning("captions for %s: %s", v["public_id"], e)
         if self.transcribe is None:
             raise VideoError("The video has no captions, and Whisper isn't installed on the server to transcribe it.")
-        self._step(v, "Transcribing")
+        self._step(v, TRANSCRIBING)
         folder = Path(tempfile.mkdtemp(prefix="aide-video-"))
         try:
             path = await asyncio.to_thread(self.audio, watch_url(v["youtube_id"]), folder)
@@ -602,6 +664,8 @@ class VideoWorker:
     async def _failed(self, v: dict, reason: str) -> None:
         v = self.store.update(v["public_id"], status="failed", step=None, error=reason)
         title = v["title"] or "the video"
+        if v.get("quick"):  # the summary is in the chat: only the card says the rest didn't come
+            return
         await self._send(v, f"{NOTE}{v['public_id']}: couldn't read it]", f"I couldn't read {title}. {reason}",
                          "Couldn't read the video", reason)
 
