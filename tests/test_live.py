@@ -90,6 +90,15 @@ async def test_headers_timestamps_and_a_token_apns_refuses(env):
     assert not await live.update("agent:main", state) and len(apns.requests) == 3  # no token: nothing sent
 
 
+async def test_a_start_token_of_the_other_host_is_sent_there_and_kept_so(env):
+    _, _, live, apns = env
+    live.set_start_token("agent", START, "production")  # a Release build signed for development (Dec 2026)
+    apns.replies[("api.push.apple.com", START)] = (400, "BadDeviceToken")
+    assert await live.start("agent", {"key": "agent:main"}, {}, {"title": "t", "body": "b"})
+    assert [r.url.host for r in apns.requests] == ["api.push.apple.com", "api.sandbox.push.apple.com"]
+    assert live.start_token("agent")["environment"] == "sandbox"
+
+
 async def test_nothing_is_sent_without_a_key():
     db = Database(":memory:")
     live = LiveActivities(db.conn, Push(db.conn))

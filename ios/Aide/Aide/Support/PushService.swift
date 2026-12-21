@@ -155,11 +155,37 @@ final class PushService: ObservableObject {
 
     init(api: APIClient) { self.api = api }
 
-    #if DEBUG
-    static let environment = "sandbox"
-    #else
-    static let environment = "production"
-    #endif
+    /// Which APNs host has this build's tokens: the signing profile's `aps-environment`, not the configuration. A
+    /// Release build signed for development (the phone's since 2026-12-14) has sandbox tokens; `#if DEBUG` called
+    /// them production and APNs refused every push to the phone for a week.
+    static let environment: String = {
+        #if os(iOS)
+        let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+        #else
+        let url: URL? = Bundle.main.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile")
+        #endif
+        if let url, let aps = apsEnvironment(profile: url) {
+            return aps == "production" ? "production" : "sandbox"
+        }
+        // No profile: the App Store's build (production), or one that can't push anyway.
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }()
+
+    /// The profile's `aps-environment` ("development" or "production"). It's a signed plist: the XML is inside as is.
+    static func apsEnvironment(profile url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: data.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any]
+        else { return nil }
+        return (entitlements["aps-environment"] ?? entitlements["com.apple.developer.aps-environment"]) as? String
+    }
 
     static func hex(_ token: Data) -> String {
         token.map { String(format: "%02x", $0) }.joined()

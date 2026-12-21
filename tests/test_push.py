@@ -36,7 +36,8 @@ class APNs:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        status, reason = self.replies.get(request.url.path.rsplit("/", 1)[1], (200, ""))
+        token = request.url.path.rsplit("/", 1)[1]
+        status, reason = self.replies.get((request.url.host, token)) or self.replies.get(token, (200, ""))
         return httpx.Response(status, json={"reason": reason} if reason else None)
 
     def payloads(self) -> list[dict]:
@@ -131,6 +132,19 @@ async def test_invalid_tokens_are_removed(env):
     assert await push.send_test() == (0, 3)
     # throttled, not invalid: kept; BadDeviceToken may only be the wrong APNs host for this build: kept
     assert [d["token"] for d in push.devices()] == [PROD, "c3" * 32]
+
+
+async def test_a_token_of_the_other_host_is_sent_there_and_kept_so(env):
+    # A Release build signed for development: a sandbox token, said to be production (from 14 Dec 2026)
+    _, push, apns = env
+    push.register(SANDBOX, "production", "Phone")
+    apns.replies = {("api.push.apple.com", SANDBOX): (400, "BadDeviceToken")}
+    assert await push.send_test() == (1, 0)
+    assert [r.url.host for r in apns.requests] == ["api.push.apple.com", "api.sandbox.push.apple.com"]
+    assert push.devices()[0]["environment"] == "sandbox"
+    apns.requests.clear()
+    assert await push.send_test() == (1, 0)
+    assert [r.url.host for r in apns.requests] == ["api.sandbox.push.apple.com"]
 
 
 async def test_digest_and_message_payloads(env):
@@ -243,7 +257,7 @@ async def test_a_push_that_fails_is_tried_once(env, monkeypatch):
     apns.replies = {SANDBOX: (400, "BadDeviceToken")}
     store.create("Pills", datetime.now(timezone.utc) - timedelta(hours=1))
     await run_fallback(store, push, monkeypatch)
-    assert len(apns.requests) == 1  # Bins was already given up on; Pills tried once
+    assert len(apns.requests) == 2  # Bins was already given up on; Pills tried once, on each host
     assert store.unsynced_due(datetime.now(timezone.utc)) == []
 
 

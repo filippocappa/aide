@@ -148,8 +148,11 @@ class LiveActivities:
         return now
 
     async def _send(self, key: str, row: dict, aps: dict, priority: int) -> bool:
+        def moved(environment: str) -> None:  # the token is the other APNs host's: kept so, for the next push
+            self.conn.execute("UPDATE live_tokens SET environment = ? WHERE token = ?", (environment, row["token"]))
+
         status, reason = await self.push.send_live(row["token"], row["environment"],
-                                                   {"aps": {"timestamp": self._stamp(key), **aps}}, priority)
+                                                   {"aps": {"timestamp": self._stamp(key), **aps}}, priority, moved)
         if status == 200:
             return True
         if Push.gone(status, reason):

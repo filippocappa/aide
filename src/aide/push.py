@@ -10,6 +10,7 @@ import logging
 import sqlite3
 import sys
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -208,28 +209,50 @@ class Push:
         """A failure that can pass: no answer, throttled, APNs down, or a JWT that expired (it's signed afresh)."""
         return status in (0, 429) or status >= 500 or reason == "ExpiredProviderToken"
 
+    async def _post_either(self, token: str, environment: str, payload: dict,
+                           headers: dict) -> tuple[int, str, str]:
+        """`_post`, and on BadDeviceToken the other APNs host: (status, reason, the host's environment). A Release
+        build signed for development has a sandbox token but said "production" (`#if DEBUG`), so from 14 Dec 2026
+        every push to the phone was refused (440 of them) until this."""
+        status, reason = await self._post(token, environment, payload, headers)
+        if reason != "BadDeviceToken":
+            return status, reason, environment
+        other = "sandbox" if environment == "production" else "production"
+        status2, reason2 = await self._post(token, other, payload, headers)
+        if status2 == 200 or (status2 and reason2 != "BadDeviceToken"):
+            log.info("APNs token %s… is %s's, not %s's: sent there", token[:8], other, environment)
+            return status2, reason2, other
+        return status, reason, environment
+
     async def _send_one(self, device: dict, payload: dict, headers: dict) -> tuple[int, str]:
         token = device["token"]
-        status, reason = await self._post(token, device["environment"], payload, headers)
+        status, reason, environment = await self._post_either(token, device["environment"], payload, headers)
+        if environment != device["environment"]:
+            self.conn.execute("UPDATE devices SET environment = ? WHERE token = ?", (environment, token))
         if status == 200:
             self.conn.execute("UPDATE devices SET last_push_at = ? WHERE token = ?", (_now(), token))
         elif self.gone(status, reason):
             log.info("APNs says device %s… is gone (%s): removing it", token[:8], reason or status)
             self.remove(token)
         elif reason == "BadDeviceToken":
-            log.warning("APNs says device %s… is a bad token for %s: kept, the app's next registration fixes the "
-                        "environment if that's it", token[:8], device["environment"])
+            log.warning("APNs says device %s… is a bad token on both hosts: kept, the app's next registration may "
+                        "replace it", token[:8])
         elif status:
             log.warning("APNs refused a push to %s…: %s %s", token[:8], status, reason)
         return status, reason
 
-    async def send_live(self, token: str, environment: str, payload: dict, priority: int = 5) -> tuple[int, str]:
-        """A Live Activity push (docs/API.md, "Live Activities") to a push-to-start or an activity's token."""
+    async def send_live(self, token: str, environment: str, payload: dict, priority: int = 5,
+                        moved: Callable[[str], None] | None = None) -> tuple[int, str]:
+        """A Live Activity push (docs/API.md, "Live Activities") to a push-to-start or an activity's token.
+        `moved(environment)` when the token turned out to be the other host's (`_post_either`)."""
         if not self.enabled:
             return 0, ""
         headers = {"apns-topic": f"{self.bundle_id}.push-type.liveactivity", "apns-push-type": "liveactivity",
                    "apns-priority": str(priority)}
-        return await self._post(token, environment, payload, headers)
+        status, reason, used = await self._post_either(token, environment, payload, headers)
+        if used != environment and moved is not None:
+            moved(used)
+        return status, reason
 
     @staticmethod
     def _alert_payload(kind: str, title: str, body: str, level: str | None = None, **extra) -> dict:
