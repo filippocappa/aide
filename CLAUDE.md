@@ -62,7 +62,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   and a week or more comes from shared 28-day blocks).
 - `channels/api.py` (FastAPI): the app's API, the only way in since the Discord bot was removed (2026-10-21).
 - `reminders.py`: reminders store and the sync rules. `scheduler.py`: background jobs (a push for reminders not yet on the phone).
-- `push.py`: APNs sender and the devices table (off without `APNS_*` in `.env`; then nothing is pushed). Every alert
+- `push.py`: APNs sender and the devices table (off without `APNS_*` in `.env`; then nothing is pushed). A token APNs calls
+  `BadDeviceToken` is tried on the other host and kept there if it works (the phone's Release build has sandbox tokens:
+  every push refused 14–21 Dec 2026; the app now reads `aps-environment` from its profile). Every alert
   is kept 90 days in `pushes`: "how many notifications" means `ssh cappa 'cd ~/Developer/aide && uv run --no-sync
   python -m aide.push 1'` (the last 24 hours). The evening is two notifications at 21:00: the evening digest and
   tomorrow's plan question, each its own (together, the question went unseen: 2026-11-30), and never miss twice says
@@ -180,7 +182,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   Trust (2026-12-13): each confirmed send is kept in the errand's `progress` and needs the site's own words
   (`confirm_done`, checked on the page), else the result says the site didn't confirm it (`verified`); later phases
   are told what was sent; at the limit it asks "Go on?"; a broken phase is tried again once, while the plan's turn cap isn't a break: the phase carries on from the page; what only the user knows
-  is asked once, first. `siteaccounts.py`: whether the browser is still logged in on each site (once a day and after a
+  is asked once, first; `do_steps` does up to 8 page actions in one model call, each through its own tool's guard. `siteaccounts.py`: whether the browser is still logged in on each site (once a day and after a
   login, the fast model on its home page), on the Browser page and in an errand's first prompt.
   `browsing.py`: the page tools and their read-only guard, shared by errands and chat; in chat (#77) Aide's
   `look_at_page` (screenshots the model sees, the latest two in a turn, a line in the history) and `browse_page`

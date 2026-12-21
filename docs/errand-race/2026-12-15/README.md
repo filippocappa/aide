@@ -92,7 +92,7 @@ Flight (66 s against 26 s): a chat turn reading Google Flights over several mode
 option for the return times. Claude in Chrome put the whole search in the address (`?q=flights from Turin to London
 2027-01-15 to 2027-01-17`) and read the results in one call.
 
-## Possible fixes (1, 3 and 4 made 2026-12-21; 2 still to do)
+## Possible fixes (all four made 2026-12-21)
 
 1. **The crash:** the SDK's turn cap at least the errand's action allowance, or a retried phase that carries on from
    where it got to instead of starting over. The biggest and quickest win.
@@ -111,7 +111,13 @@ rounds asks "Go on?" instead of reporting done. (3, 4) the errand prompt puts se
 trip. Rerun the same day: train (8 Jan) 228 s, right, through one turn cap with no restart; hotel 20 s (was 32 s),
 filters in the address, hotels only. The train is still slow: one action per model call (fix 2).
 
-Also seen in the log, unrelated: APNs `BadDeviceToken` for the errand's Live Activities.
+Then (2): `do_steps`, up to 8 page actions in one model call, each through its own tool and guard, stopping at the
+first that fails or when the page moves to another address, and giving back the page after them.
+
+Also seen in the log: APNs `BadDeviceToken` for the errand's Live Activities. Not the errands' at all: every push to the
+phone had been refused since 14 Dec (the Release build is signed for development, so its tokens are sandbox ones, but
+`#if DEBUG` told the server "production"). The server now tries the other host on `BadDeviceToken` and keeps the one
+that works; the app reads `aps-environment` from its profile.
 
 ## Raw data (`raw/`)
 
