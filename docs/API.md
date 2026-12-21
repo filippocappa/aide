@@ -942,7 +942,9 @@ draws cards instead of parsing text.
 
 **Digests aren't chat messages** (since 2026-10-26): the app no longer opens a chat with the greeting from a
 notification. `POST /v1/conversations` with `digest` still works (the app's "Reply" under the card uses it: a chat
-you start, about that digest).
+you start, about that digest). Since 2026-12-21 a digest the schedule sends (and the wake-up briefing) is also
+written at the end of Aide's home chat when it goes out, so opening the app after the notification shows it; the
+"Reply" then doesn't add it a second time.
 
 `GET /v1/digest?kind=daily` (`daily` default, `wake`, `evening`, `weekly`, `monthly`, or `latest`: whichever was
 made last, since 2026-10-26) →

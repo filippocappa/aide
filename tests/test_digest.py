@@ -414,3 +414,39 @@ async def test_a_study_block_is_not_a_trip(env):
     service.conn.execute("INSERT INTO memory (text, created_at) VALUES ('Lectures are at Campus Luigi Einaudi, by tram', '2026-11-01')")
     plan = await service.travel_plan({"title": "Study: Macroeconomics", "location": "", "calendar": "Work"})
     assert plan == digest_mod.Travel("Via Roma 1, Torino") and client.requests == []  # no place, no model call
+
+
+async def test_a_scheduled_digest_is_written_in_the_home_chat_without_its_tags(env, monkeypatch):
+    """2026-12-21: the evening push said "<greeting>…</greeting>" and the home chat didn't have it at all."""
+    make, _, _ = env
+    _, service, _ = make([done("<greeting>\nTomorrow is light.\n</greeting>\n---\n<looking ahead>\n- x\n</looking ahead>")])
+    now = datetime.now(ROME)
+    off = {"enabled": False, "time": "00:00"}
+    service.save_settings({"daily": off, "evening": {"enabled": True, "time": f"{now - timedelta(minutes=1):%H:%M}"},
+                           "weekly": {**off, "weekday": 1}, "monthly": {**off, "day": 1}})
+    posted, pushed = [], []
+
+    async def home_post(kind, text):
+        posted.append((kind, text))
+
+    class Push:
+        async def send_digest(self, kind, greeting, month=None):
+            pushed.append(greeting)
+    service.home_post = home_post
+    monkeypatch.setattr(digest_mod, "TICK", 0)
+    task = asyncio.create_task(digest_mod.digest_schedule(service, Push()))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    task.cancel()
+    assert posted == [("evening", "Tomorrow is light.")] and pushed == ["Tomorrow is light."]
+
+
+def test_opening_from_the_digest_doesnt_repeat_a_greeting_already_in_the_home_chat(env):
+    make, _, _ = env
+    client, service, _ = make([done("Tomorrow is light.\n---\n- x")], Calendar([]))
+    client.post("/v1/digest/run", json={"kind": "evening"}, headers=AUTH)
+    first = client.post("/v1/conversations", json={"digest": "evening"}, headers=AUTH).json()
+    again = client.post("/v1/conversations", json={"digest": "evening"}, headers=AUTH).json()
+    assert first["id"] == again["id"]
+    history = client.get(f"/v1/history?conversation_id={again['id']}", headers=AUTH).json()["messages"]
+    assert [m["text"] for m in history] == ["Tomorrow is light."]

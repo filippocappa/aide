@@ -252,6 +252,9 @@ class DigestService:
         # After the schedule makes the evening digest: True when it went out with tomorrow's plan question, in one
         # push (dayplan.py), so the digest's own push isn't sent.
         self.evening_hook: "Callable[[dict], Awaitable[bool]] | None" = None
+        # Writes a sent digest's greeting at the end of Aide's home chat (`agent.post`), so opening the app after the
+        # notification shows what it said (2026-12-21: the chat only had it after the card's Reply). Set by the app.
+        self.home_post: "Callable[[str, str], Awaitable[None]] | None" = None
         self._spots: dict[str, tuple[float, float] | None] = {}  # an address (home, a place) -> where it is
         self.conn.executescript(SCHEMA)
 
@@ -465,8 +468,17 @@ class DigestService:
         parts = re.split(r"\n-{3,}[ \t]*\n", text, maxsplit=1)
         if len(parts) == 1:  # no separator: the first paragraph is the greeting
             parts = text.split("\n\n", 1)
-        greeting, ahead = parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
+        greeting, ahead = _untag(parts[0]), _untag(parts[1]) if len(parts) > 1 else ""
         return greeting or _fallback_greeting(now, sections), ahead
+
+    async def announce(self, kind: str, greeting: str) -> None:
+        """A digest the schedule (or the wake) sends: its greeting at the end of Aide's home chat. Never raises."""
+        if self.home_post is None:
+            return
+        try:
+            await self.home_post(kind, greeting)
+        except Exception:
+            log.exception("%s digest: writing it in the home chat failed", kind)
 
     async def travel_plan(self, event: dict) -> Travel:
         """How the user gets to this event, from memory; else from AIDE_HOME_ADDRESS, with nothing else fixed.
@@ -667,6 +679,15 @@ class DigestService:
         return out
 
 
+_TAG = re.compile(r"^\s*<\s*[a-z][a-z ()-]*\s*(?:>|:)\s*|\s*(?:</\s*[a-z][a-z ()-]*\s*>|>)\s*$", re.I)
+
+
+def _untag(text: str) -> str:
+    """The prompt's form wrapped each part in <greeting: …>; the model sometimes copies the brackets
+    ("<greeting>\nTomorrow…\n</greeting>" in the push, 2026-12-21). Off with them."""
+    return _TAG.sub("", text.strip()).strip()
+
+
 def _fallback_greeting(now: datetime, sections: list[dict]) -> str:
     part = "morning" if now.hour < 12 else "afternoon" if now.hour < EVENING else "evening"
     counts = []
@@ -820,6 +841,7 @@ async def digest_schedule(service: DigestService, push: Push | None = None) -> N
                             continue  # it went out with tomorrow's plan question, in one push
                     except Exception:
                         log.exception("evening digest: tomorrow's plan question failed")
+                await service.announce(kind, digest["greeting"])
                 if push:
                     try:
                         await push.send_digest(kind, digest["greeting"], period(kind, now).start)

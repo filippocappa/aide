@@ -483,6 +483,9 @@ def main() -> None:
     digest.nudges = nudges
     digest.drafts = drafts if gmail else None
     digest.deliveries = finds if gmail else None
+    digest.home_post = lambda kind, text: agent.post(
+        agent.home_chat(), f"[The {kind} digest, sent to the user as a notification: you wrote it.]", text,
+        record=False)
 
     if not whisper_available():
         log.warning("faster-whisper not installed (uv sync --extra whisper): lecture recordings not accepted")

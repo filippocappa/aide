@@ -94,6 +94,7 @@ class WakeService:
             digest = await self.digest.generate("wake", self.now(), at)
             self._mark_done(day)
             log.info("wake-up briefing generated")
+            await self.digest.announce("wake", digest["greeting"])
             if self.push:
                 try:
                     await self.push.send_digest("wake", digest["greeting"])

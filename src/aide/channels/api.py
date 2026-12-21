@@ -1484,8 +1484,11 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
     async def new_conversation(body: NewConversationIn | None = None):
         body = body or NewConversationIn()
         if body.digest:  # the greeting goes at the end of Aide's home chat (2026-12-09), which is returned
-            await agent.post(agent.home_chat(), f"[The user opened the app from the {check_kind(body.digest)} digest: "
-                             "greet them with it.]", await digest.opening(check_kind(body.digest)), record=False)
+            greeting = await digest.opening(check_kind(body.digest))
+            last = agent.visible_history(CONVERSATION, 1, agent.home_chat())
+            if not (last and last[-1]["role"] == "assistant" and last[-1]["text"] == greeting):  # sent there already
+                await agent.post(agent.home_chat(), f"[The user opened the app from the {check_kind(body.digest)} "
+                                 "digest: greet them with it.]", greeting, record=False)
             return conversation_json(agent.home_conversation())
         return conversation_json(agent.new_conversation(agent=check_agent(body.agent)))
 
