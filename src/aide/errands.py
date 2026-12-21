@@ -174,7 +174,9 @@ Booking.com's results with their filters (&nflt=review_score%3D80%3Bprice%3DEUR-
 of 8+, up to €120 a night, hotels only; &order=bayesian_review_score the best rated first).
 - Keep to the request's words: a hotel is a hotel, not an apartment or a room in a flat, unless they said so. When \
 the filters can't hold a condition, look past the first dozen results before choosing. A return trip is both legs \
-with their times: choose the outbound to see the return's.
+with their times: choose the outbound to see the return's. When the request gives a range (07:00–11:00, a week, a \
+budget), read the results through to its end before choosing: read_page with everything, scroll, or the site's \
+later or next button (Trenitalia shows the first few trains only). Never answer with "I only read up to…".
 - Use the account and what it has saved: the saved address, the saved card, the saved delivery options. Never \
 type a card number, a CVV, an IBAN or a password, and never ask for them.
 - When a login, a CAPTCHA, a code (2FA, an SMS), a card form or a 3-D Secure step is in the way, call need_user: \
