@@ -11,3 +11,6 @@ cp brand/png/pebble-3d-ball.png brand/png/lockup-slate.png brand/png/lockup-whit
 cp brand/promo/iphone.png brand/promo/mac.png brand/promo/social-preview.png _site/brand/promo/
 cp -R brand/screenshots/iphone _site/brand/screenshots/
 touch _site/.nojekyll
+# A new page never takes an old stylesheet or script from the browser's cache (Pages lets them be kept 10 min).
+v=$(git rev-parse --short HEAD 2>/dev/null || date +%s)
+sed -i.bak "s/?v=dev/?v=$v/g" _site/index.html && rm _site/index.html.bak
