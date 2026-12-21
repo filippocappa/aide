@@ -99,8 +99,14 @@ def test_list_events_and_calendars_show_birthday(parts):
     assert merged.calendars() == ["Home", "Work"]  # nothing is created on the phone's calendars
 
 
-def test_free_time_ignores_all_day_phone_events(parts):
+def test_free_time_ignores_all_day_phone_events(parts, monkeypatch):
     store, merged, _ = parts
+
+    class Before(datetime):  # the days asked about still ahead, whenever the test runs (today's free time starts now)
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 20, 9, tzinfo=tz)
+    monkeypatch.setattr("aide.tools.calendar.datetime", Before)
     put(store, [BIRTHDAYS], [DOME])
     free = run(tools(merged)["free_time"].handler(start_date="2026-12-22", end_date="2026-12-22"))
     assert "08:30–21:00" in free

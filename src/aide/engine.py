@@ -186,11 +186,16 @@ class Engine:
 
     async def run(self, system: str, prompt: str, tools: "list[Tool]",
                   call: Callable[[str, dict], Awaitable[tuple[str, bool]]], fast: bool = True, max_turns: int = 12,
-                  effort: str | None = None, images: list[dict] | None = None) -> str:
+                  effort: str | None = None, images: list[dict] | None = None,
+                  parallel: "frozenset[str] | set[str]" = frozenset()) -> str:
         """A tool loop on the plan: Claude Code through the Claude Agent SDK, with `tools` served in this process
         (an in-process MCP server) and each call run by `call(name, args)` -> (text, is_error), so the queue for
         confirmation and a watch's read-only rule stay in Aide's code. Claude Code's own tools are off. Returns the
-        final text; PlanLimit at the limit (and later calls skip the plan until the reset)."""
+        final text; PlanLimit at the limit (and later calls skip the plan until the reset).
+        `parallel`: the tools that may run alongside others. Claude Code runs a step's calls one after another unless
+        a tool says it only reads (readOnlyHint), even when the model asks for them together (2026-12-21: two 3 s
+        tools took 7.6 s, 4.8 s with the hint)."""
+        from mcp.types import ToolAnnotations
         from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, RateLimitEvent, ResultMessage,
                                       create_sdk_mcp_server, query, tool)
 
@@ -201,7 +206,8 @@ class Engine:
                 for image in getattr(out, "images", None) or []:  # browser screenshots
                     content.append({"type": "image", "data": image["data"], "mimeType": image["media_type"]})
                 return {"content": content, "is_error": err}
-            return tool(t.name, t.description, t.input_schema)(handler)
+            hint = ToolAnnotations(readOnlyHint=True) if t.name in parallel else None
+            return tool(t.name, t.description, t.input_schema, annotations=hint)(handler)
 
         self.workdir.mkdir(parents=True, exist_ok=True)
         options = ClaudeAgentOptions(

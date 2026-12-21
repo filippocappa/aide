@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -470,10 +471,14 @@ def test_painted_lock_on_now_cant_move(store):
 
 
 def test_windows_through_the_api(client):
-    body = {"title": "Work", "windows": [{"day": 1, "start": "09:00", "end": "12:00"},
-                                         {"day": 3, "start": "14:00", "end": "16:00"}]}
+    # Days that aren't today: a window on now holds the lock, and a holding lock can't change (a Monday morning
+    # failed this on 2026-12-21).
+    names = {1: "Mon", 3: "Wed", 5: "Fri"}
+    a, b = [d for d in names if d != datetime.now(ZoneInfo("Europe/Rome")).isoweekday()][:2]
+    body = {"title": "Work", "windows": [{"day": a, "start": "09:00", "end": "12:00"},
+                                         {"day": b, "start": "14:00", "end": "16:00"}]}
     lock = client.post("/v1/locks", json=body, headers=AUTH).json()
-    assert lock["once"] is False and lock["summary"] == "Mon 09:00–12:00, Wed 14:00–16:00"
+    assert lock["once"] is False and lock["summary"] == f"{names[a]} 09:00–12:00, {names[b]} 14:00–16:00"
     assert lock["windows"] == body["windows"]
     windows = [{"day": 2, "start": "08:00", "end": "10:00"}]
     lock = client.patch(f"/v1/locks/{lock['id']}", json={"windows": windows}, headers=AUTH).json()

@@ -207,15 +207,28 @@ class FakePlan:
     def plan_now(self) -> bool:  # the notes are on the plan too (Professor's chat follows them)
         return True
 
-    async def run(self, system, prompt, tools, call, fast=True, max_turns=12, effort=None, images=None):
+    async def run(self, system, prompt, tools, call, fast=True, max_turns=12, effort=None, images=None,
+                  parallel=frozenset()):
         self.runs.append({"system": system, "prompt": prompt, "tools": [t.name for t in tools], "fast": fast,
-                          "images": len(images or [])})
+                          "images": len(images or []), "parallel": set(parallel)})
         for name, args in self.script:
             self.results.append(await call(name, args))
         if self.fail:
             raise self.fail
         return self.reply
 
+
+def test_on_the_plan_reads_run_together_and_changes_one_at_a_time(env):
+    """Claude Code runs a step's calls in turn unless a tool is marked read-only: reads and asks are, changes and
+    the shared browser page aren't."""
+    client, agent, store, push = env()
+    agent.engine = FakePlan([("list_reminders", {})], "Nothing due.")
+    r = client.post("/v1/routines", json={**RECAP, "agent": "secretary", "title": "Look"}, headers=AUTH).json()
+    client.post(f"/v1/routines/{r['id']}/run", json={}, headers=AUTH)
+    run = agent.engine.runs[0]
+    assert "list_reminders" in run["parallel"]
+    assert "delete_reminder" in run["tools"] and "delete_reminder" not in run["parallel"]
+    assert "create_reminder" not in run["parallel"]
 
 def test_a_routine_runs_on_the_claude_plan_when_chosen(env):
     client, agent, store, push = env()

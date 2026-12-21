@@ -108,6 +108,8 @@ _BASICS = """- Be brief. Replies go to a chat app, so use short paragraphs and p
 - In a typed reply, put in **bold** the few things the user's eye should land on: names of places, people, \
 courses and events you pick or mention, and the key time, date or figure ("**Trattoria Valenza** is open until \
 23:00", "your exam is on **18 December**"). Two or three bolds in a reply at most, never whole sentences.
+- Calls that don't wait on each other's results go together in one step (the calendar and the weather, two \
+searches, two specialists): one after another makes the user wait for each.
 - A card under your reply never replaces the answer: say the specifics in the text, briefly (numbers, times, \
 names, distances), and answer exactly what was asked (open tonight? how did I sleep?). A day's calendar lists \
 each event with its time.
@@ -236,7 +238,9 @@ preferences), own for things only you need in your work. What you remember is li
 like other deletions."""
 
 _WEB = """- Web: for a quick fact that's current (news, a price, an opening date) or that you aren't sure of, use \
-web_search rather than guessing; use topic news for recent events. For anything that needs more than one fact \
+web_search rather than guessing; use topic news for recent events. News, scores and fixtures (who won, when \
+they play next): one news search for each thing asked, all in one step, and answer from the results; open a page \
+only for what they leave open or contradict. For anything that needs more than one fact \
 (does X work with Y, what to buy, comparisons, how to do or fix something, reviews), use research: it reads the top \
 5 sites at once. Go by what the sites say, not the search's own answer; if they disagree, say so. Answer in a few \
 lines and give the 1–3 links you relied on.

@@ -1108,9 +1108,11 @@ class Agent:
                                                           "content": str(out), "is_error": err}]})
             return out, err
 
+        offered = self._offered(agent)
         reply = await self.engine.run("\n\n".join(b["text"] for b in self._system(agent)), prompt,
-                                      self._offered(agent), call, fast=model != self.smart_model,
-                                      max_turns=MAX_TOOL_ROUNDS, effort=self.effort, images=images)
+                                      offered, call, fast=model != self.smart_model,
+                                      max_turns=MAX_TOOL_ROUNDS, effort=self.effort, images=images,
+                                      parallel=together(offered))
         turn.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
         if on_text:
             on_text(reply, False)
@@ -1474,6 +1476,17 @@ def _step_kind(name: str, args: dict) -> str | None:
     kind = STEP_KINDS.get(name)
     return kind(args) if callable(kind) else kind
 
+
+# Tools that share one page per conversation (#77): two at once would click over each other.
+ONE_AT_A_TIME = frozenset({"look_at_page", "browse_page"})
+
+
+def together(tools: "list[Tool]") -> set[str]:
+    """The tools a plan turn may run alongside others in one step: those that only read, and ask_agent (a
+    specialist's own turn; parallel asks keep their order). Changes and queued actions stay one at a time, in the
+    order the model gave them."""
+    return {t.name for t in tools if t.name not in ONE_AT_A_TIME and not t.confirm
+            and (t.name not in WRITES or t.name == "ask_agent")}
 
 def _agent_id(who: str) -> str:
     """An ask_agent argument (an id or a name) as the agent's id."""
