@@ -115,7 +115,7 @@ def test_captions_become_marked_paragraphs():
 
 async def test_a_video_is_read_briefed_and_posted_with_its_frames(env):
     make, db, photos = env
-    worker, agent, engine = make(json.dumps(BRIEF), '```json\n{"keep": [2]}\n```')
+    worker, agent, engine = make(json.dumps(BRIEF), '```json\n{"keep": [5, 6]}\n```')
     out = await agent.registries["aide"].get("summarize_video").handler(
         url="https://youtu.be/IHZwWFHWa-w", question=None)
     card = out.attachment["videos"][0]
@@ -130,11 +130,16 @@ async def test_a_video_is_read_briefed_and_posted_with_its_frames(env):
     prompt = engine.asked[0]["content"][0]["text"]
     assert "[5:10] Gradient descent" in prompt and "Chapters: [0:00] Intro; [5:00] Gradient descent" in prompt
     assert "Write in English" in engine.asked[0]["system"]
-    # Moments in order, clamped to the video; a frame at each, the quick look keeps the second.
+    # Moments in order, clamped to the video; frames just past each start and spread through it (none past the
+    # end), shown under their moment; the quick look keeps one of the second's, and only one a moment.
     s = v["summary"]
     assert [m["t"] for m in s["moments"]] == [2, 305, 1260]
-    assert [round(at) for _, at in worker.grabbed] == [5, 308, 1259]
-    assert engine.asked[1]["fast"] and sum(b["type"] == "image" for b in engine.asked[1]["content"]) == 3
+    assert [round(at) for _, at in worker.grabbed] == [5, 108, 214, 308, 639, 974, 1259]
+    look = engine.asked[1]["content"]
+    assert engine.asked[1]["fast"] and sum(b["type"] == "image" for b in look) == 7
+    labels = [b["text"] for b in look if b["type"] == "text"]
+    assert labels[:5] == ["Moment 0:02, Recap: The structure of the network.", "Frame 1 (0:05)", "Frame 2 (1:48)",
+                          "Frame 3 (3:34)", "Moment 5:05, Gradient descent: Walk downhill on the cost."]
     assert [bool(m.get("frame")) for m in s["moments"]] == [False, True, False]
     assert photos.load(s["moments"][1]["frame"])[0] == JPEG
 

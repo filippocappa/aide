@@ -43,6 +43,8 @@ MAX_SECONDS = 4 * 3600  # longer videos aren't read
 PARAGRAPH = 30  # seconds: a [m:ss] mark starts a paragraph of the transcript about this often
 MAX_MOMENTS = 10
 FRAME_AFTER = 3  # seconds into a moment: past the cut that starts it
+FRAME_SPREAD = (0.35, 0.7)  # and these far through it: a slide built up, the product after its title card
+FRAME_GAP = 8  # seconds at least between two frames of a moment
 FRAME_WIDTH = 1280
 FRAMES_AT_ONCE = 4
 FRAME_TIMEOUT = 60  # seconds for one ffmpeg seek
@@ -73,10 +75,13 @@ Moments: the key moments in order, spread over the whole video: 4 to 10 (2 to 4 
 in seconds, where the moment starts, from the [m:ss] marks and the chapters. If the video doesn't say something \
 they asked, `answer` says so."""
 
-LOOK = """These are frames from a YouTube video, one at each key moment. Keep the frames worth showing next to the \
-moment's summary: a slide, a diagram, a chart, code, text on screen, a product, a demo, a map, a place or an object \
-the moment is about. Drop someone just talking to the camera, a blank or blurred frame, a transition, a logo or an \
-intro card. Answer with JSON only: {"keep": [the numbers of the frames to keep]}"""
+LOOK = """These are frames from a YouTube video, a few from each key moment (its title and summary say what it's \
+about). For each moment keep at most one frame, the one worth showing next to its summary: a slide with its content \
+in (not one still being built, with only its title), a diagram, a chart, code, text on screen, the product itself, a \
+demo, a map, a place or an object the moment is about. Drop someone just talking to the camera, a blank or blurred \
+frame, a transition, a logo, an intro, title or chapter card (one naming a product is not the product), and a frame \
+about something else. A moment with nothing worth showing keeps none. Answer with JSON only: {"keep": [the numbers \
+of the frames to keep]}"""
 
 
 def parse_url(text: str) -> tuple[str, int | None] | None:
@@ -378,6 +383,24 @@ async def grab_frame(url: str, headers: dict, at: float) -> bytes | None:
 Transcribe = Callable[[Path], Awaitable[tuple[str, str | None, int | None]]]
 
 
+def frame_times(moments: list[dict], i: int, last: float | None) -> list[float]:
+    """When to take a moment's frames: just past its start, then spread through it (to the next moment's start, or
+    a minute for the last without a length), at least FRAME_GAP apart, never past the video's end."""
+    t = moments[i]["t"]
+    end = moments[i + 1]["t"] if i + 1 < len(moments) else (last if last is not None else t + 60)
+    first = t + FRAME_AFTER
+    if last is not None:
+        first = min(first, last)
+    times = [first]
+    for f in FRAME_SPREAD:
+        at = t + (end - t) * f
+        if last is not None and at > last:
+            break
+        if at - times[-1] >= FRAME_GAP:
+            times.append(at)
+    return times
+
+
 class VideoWorker:
     """Reads the videos one at a time and posts each brief in its chat."""
 
@@ -512,27 +535,32 @@ class VideoWorker:
                 "answer": data.get("answer") or None}
 
     async def _frames(self, info: dict, moments: list[dict], duration: int) -> list[dict]:
-        """A frame for each moment that shows something; the others have none."""
+        """A frame for each moment that shows something; the others have none. A few are taken through each moment
+        (the first seconds are often a title card, or a slide before it fills in) and the quick look keeps the best."""
         stream = _stream(info)
         if not moments or stream is None:
             return moments
         url, headers = stream
         gate = asyncio.Semaphore(FRAMES_AT_ONCE)
+        last = max(0, duration - 1) if duration else None
 
-        async def one(m: dict) -> bytes | None:
-            at = m["t"] + FRAME_AFTER
-            if duration:
-                at = min(at, max(0, duration - 1))
+        async def one(at: float) -> bytes | None:
             async with gate:
                 return await self.frame(url, headers, at)
 
-        frames = await asyncio.gather(*(one(m) for m in moments))
-        shots = [(i, f) for i, f in enumerate(frames) if f]
+        wanted = [(i, at) for i, m in enumerate(moments) for at in frame_times(moments, i, last)]
+        frames = await asyncio.gather(*(one(at) for _, at in wanted))
+        shots = [(i, at, f) for (i, at), f in zip(wanted, frames) if f]
         if not shots:
             return moments
         content: list[dict] = []
-        for n, (i, f) in enumerate(shots, 1):
-            content += [{"type": "text", "text": f"Frame {n} ({stamp(moments[i]['t'])}, {moments[i]['title']})"},
+        shown = None
+        for n, (i, at, f) in enumerate(shots, 1):
+            if i != shown:
+                m = moments[i]
+                content.append({"type": "text", "text": f"Moment {stamp(m['t'])}, {m['title']}: {m.get('text', '')}"})
+                shown = i
+            content += [{"type": "text", "text": f"Frame {n} ({stamp(at)})"},
                         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                      "data": base64.b64encode(f).decode()}}]
         try:
@@ -541,8 +569,8 @@ class VideoWorker:
             log.warning("couldn't pick the frames: %s", e)
             return moments
         out = [dict(m) for m in moments]
-        for n, (i, f) in enumerate(shots, 1):
-            if n in keep:
+        for n, (i, at, f) in enumerate(shots, 1):
+            if n in keep and not out[i].get("frame"):  # one a moment: the first kept
                 try:
                     out[i]["frame"] = self.photos.save(f, "image/jpeg")
                 except ValueError as e:
