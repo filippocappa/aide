@@ -617,3 +617,47 @@ its blinks and glances (60), its tricks and its faces at work (30): 25%; and on 
 controller of its own, its clock its own: 12% (on the Mac AppKit lays the window out again for a nested hosting view,
 tried before). The probes were 10-second turns in one build (still, inline, hosted) read from the log, since
 Instruments over Wi-Fi lost the phone after a second.
+
+**Done, Mac (2026-12-15):** Screen Time. Locks are made in three steps on both devices: what it blocks (a list, or a
+new one), when (the week), how hard on each device (strict, free time; different settings make a lock in two parts).
+Safari was closed under the Macro lock three ways, each fixed: a stray copy of the extension from another build took
+its native messages (Aide Guard now unregisters any copy but the installed one), Safari lets its extension sleep while
+it's behind other apps (a quiet one counts as asleep until Safari has been in front 150 s without a beat), and the
+first fix gave Safari Chromium's 45 s, when it beats about once a minute. Aide Guard got its own icon, Pebble asleep.
+On 2026-12-17 the Rules page (#93) opens on Right now: a line per device, what's locked until when, or the next lock.
+
+**Done, both sides (2026-12-16):** a video's short (`shorts.py`): the brief's script read by ElevenLabs over clips
+of each key moment, a vertical MP4 (NVENC, ~15 s to make) that the app plays instead of the slides
+(`VideoShortPlayer`). The same day, study questions stopped turning on a slide's numbers (a Macro question asked
+which row of a table on p. 42 was largest): questions give the data and ask what it means; seven were rewritten.
+
+**Done, both sides (2026-12-16/17):** chats that opened blank for 8–14 s (#95). On the server, calendar reads: the
+apps ask for the same week many times as they open, and those reads took turns on the one iCloud session (13 at once
+took 13 s); now reads of the same window share one, kept 30 s. Each listing also started 8 threads unrolling repeating
+events in Python, so the API's loop barely got the GIL (a health check mid-burst: 1.3 s): one pool, and a week or more
+from shared 28-day blocks. Parsing still held the GIL (1.5 s waits), so the listings moved into two `aide.calworker`
+processes: the loop's worst stall went from 0.32 s to 2 ms. In the app: a chat opens on the copy kept on the device and
+the server's replaces it; a streamed reply no longer redraws every tab (the frame and the headers observed the chat,
+up to 28 times a second); the keyboard no longer animates every tab's margin (a 300 ms freeze); the history arriving
+keeps the rows' ids, so only new ones are built. Two Mac launches after: no hang over 250 ms, the home chat in 1.6 s.
+
+**Done, app (2026-12-20):** the pages rethought (#94, option B). Five tabs on both devices, Chat · Today · Study ·
+Health · Screen: Goals became Today's Week (Day | Week), Health is Body | Food with the food targets as a card on Food,
+Screen Time a tab of its own. Study is one Next card (the thing to do now, then up to four more), a line per coming
+exam, This week's study plans, then the courses. The tab bar: on 2026-12-17 our capsule learnt to slide, a lens under
+the finger (#92); on 2026-12-21 the phone took the system's TabView on iOS 26 instead, as Lapis has it, since its
+Liquid Glass bar does that itself and better. The capsule stays before iOS 26 and on the Mac.
+
+**Done, both sides (2026-12-20):** the iPhone's own calendars (Birthdays, subscribed, holidays, other accounts): the
+app uploads their events (`PUT /v1/calendar/phone`) and every calendar read merges them, read-only (`phonecal.py`).
+A night's awakenings go up with the Health day and into the sleep line.
+
+**Done, server (2026-12-20/21):** chat on the Claude plan. Every typed turn runs on the plan with Sonnet (only
+Professor's did), photos and files too (image blocks, a PDF's text or a scan's pages); OpenRouter's Haiku while the
+plan is at its limit and for voice. Answers carry the specifics (places open at the asked time with hours and distance,
+weather numbers, sleep stages) instead of leaving them to the cards. Then speed: the plan ran every tool call in turn,
+so reads and asks are marked read-only and run together; turns in different chats run at once (a lock per chat, each
+turn's state in a context variable: one lock for all made questions asked together wait); a course is found by its
+Italian or short name (an Italian question cost a `list_courses` round); and Health compares a period with the one
+before in code (`compare: true`), since the model picked its own weeks and the same question gave different averages.
+

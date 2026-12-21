@@ -55,8 +55,9 @@ What it does, day to day:
   helper that closes apps and websites itself, with a browser extension.
 - **Voice.** Dictation, and live calls on a voice that runs on your own GPU.
 
-On the phone the app has five tabs: **Chat** (Aide's home chat, one endless conversation), **Today**, **Goals**,
-**Study** and **You** (Health, Screen and Settings). The **Mac app** is the same app in a window, with Pebble in the
+On the phone the app has five tabs in the system's Liquid Glass bar: **Chat** (Aide's home chat, one endless
+conversation), **Today** (the day, and the week's goals), **Study**, **Health** (body and food) and **Screen**
+(Screen Time); Settings is behind the sidebar's gear. The **Mac app** is the same app in a window, with Pebble in the
 menu bar and [Peek](#peek-on-the-mac): hold **fn ⌥** anywhere for Aide's board over whatever is on screen. Chats are
 kept on the device, so you can read and write them offline; what you write is sent when the server is back.
 
