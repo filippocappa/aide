@@ -25,7 +25,9 @@ Both machines run Claude Code on the same GitHub repo (`filippocappa/aide`).
 
 Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 
-- `agent.py`: Claude tool-use loop (via OpenRouter, Anthropic SDK), conversation history, the confirmation queue.
+- `agent.py`: Claude tool-use loop (via OpenRouter, Anthropic SDK), conversation history, the confirmation queue; turns in different chats run at
+  the same time (a lock per chat, each turn its state in a context variable, 2026-12-21), and on the plan the tools
+  that only read run together (`readOnlyHint`).
 - `agents.py`: the agents (Aide and the specialists): prompts, tool sets, colours, starters.
 - `router.py`: before Aide runs on a typed message, one
   call picks the specialist (never shown: the user sees only Aide); at `p` ≥ 0.6 that specialist answers directly (#59; fails open in 1.5 s, each pick a row
