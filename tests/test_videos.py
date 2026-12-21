@@ -275,3 +275,34 @@ async def test_a_ready_video_is_a_page_in_the_vault(env, tmp_path):
     assert await vault.sync() == {"written": 0, "removed": 0}
     worker.store.delete(v["public_id"])  # deleted: its page and frame go
     assert await vault.sync() == {"written": 0, "removed": 2}
+
+
+def test_grab_frame_tries_again_after_youtubes_first_403(monkeypatch):
+    """A stream URL just handed out answers 403 for a couple of seconds, then serves it."""
+    import asyncio
+    from aide import videos
+
+    class Proc:
+        def __init__(self, code, out, err):
+            self.returncode, self.out, self.err = code, out, err
+
+        async def communicate(self):
+            return self.out, self.err
+
+    answers = [Proc(1, b"", b"Server returned 403 Forbidden (access denied)"), Proc(0, JPEG, b"")]
+    calls = []
+
+    async def fake_exec(*args, **kw):
+        calls.append(args)
+        return answers.pop(0)
+
+    monkeypatch.setattr(videos.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(videos, "FRAME_RETRY", 0)
+    assert asyncio.run(videos.grab_frame("https://x", {}, 600)) == JPEG
+    assert len(calls) == 2
+
+    # Anything else isn't tried again.
+    answers[:] = [Proc(1, b"", b"Invalid data found when processing input")]
+    calls.clear()
+    assert asyncio.run(videos.grab_frame("https://x", {}, 600)) is None
+    assert len(calls) == 1

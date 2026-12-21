@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,8 @@ FRAME_AFTER = 3  # seconds into a moment: past the cut that starts it
 FRAME_WIDTH = 1280
 FRAMES_AT_ONCE = 4
 FRAME_TIMEOUT = 60  # seconds for one ffmpeg seek
+FRAME_TRIES = 4  # YouTube answers 403 for a stream URL's first ~2 s (2026-12-21), then serves it
+FRAME_RETRY = 2.0  # seconds between tries after a 403
 LOOK_TOKENS = 4000  # Haiku thinks first: 300 went on the thinking and the answer came back empty
 NOTE = "[Video #"  # the note before a video's post: the app doesn't show it (agent.py)
 
@@ -293,9 +296,16 @@ class VideoError(Exception):
     """Why a video can't be read, in words for the user."""
 
 
+def _deno() -> dict:
+    """yt-dlp's JavaScript runtime for YouTube's challenges (yt-dlp-ejs): the venv's deno (the deno package), which
+    the service's PATH doesn't reach; without one YouTube refuses reads past a video's start (403)."""
+    deno = Path(sys.executable).parent / "deno"
+    return {"deno": {"path": str(deno)}} if deno.exists() else {"deno": {}}
+
+
 def _ydl_options(**more) -> dict:
     return {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True, "noplaylist": True,
-            "socket_timeout": 30, **more}
+            "socket_timeout": 30, "js_runtimes": _deno(), **more}
 
 
 def _info(url: str) -> dict:
@@ -342,21 +352,27 @@ def _stream(info: dict) -> tuple[str, dict] | None:
 
 
 async def grab_frame(url: str, headers: dict, at: float) -> bytes | None:
-    """One JPEG frame at `at` seconds, sought straight in the stream."""
+    """One JPEG frame at `at` seconds, sought straight in the stream. A fresh URL is refused (403) for its first
+    couple of seconds, so a 403 is tried again a little later."""
     head = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-v", "error", *(["-headers", head] if head else []), "-ss", f"{at:.1f}", "-i", url,
-        "-frames:v", "1", "-vf", f"scale='min({FRAME_WIDTH},iw)':-2", "-q:v", "3", "-f", "image2", "-c:v", "mjpeg",
-        "pipe:1", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), FRAME_TIMEOUT)
-    except asyncio.TimeoutError:
-        proc.kill()
-        return None
-    if proc.returncode != 0 or not out:
-        log.info("no frame at %.0f s: %s", at, err.decode(errors="replace")[-200:])
-        return None
-    return out
+    for attempt in range(FRAME_TRIES):
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-v", "error", *(["-headers", head] if head else []), "-ss", f"{at:.1f}", "-i", url,
+            "-frames:v", "1", "-vf", f"scale='min({FRAME_WIDTH},iw)':-2", "-q:v", "3", "-f", "image2",
+            "-c:v", "mjpeg", "pipe:1", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), FRAME_TIMEOUT)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return None
+        if proc.returncode == 0 and out:
+            return out
+        text = err.decode(errors="replace")
+        if "403" not in text or attempt == FRAME_TRIES - 1:
+            log.info("no frame at %.0f s: %s", at, text[-200:])
+            return None
+        await asyncio.sleep(FRAME_RETRY)
+    return None
 
 
 Transcribe = Callable[[Path], Awaitable[tuple[str, str | None, int | None]]]

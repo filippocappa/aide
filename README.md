@@ -793,7 +793,11 @@ page in the Obsidian vault under `Aide/Videos/`.
 It reads the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp), or, with no captions, transcribes the
 audio with Whisper (the `whisper` extra). Frames are taken with `ffmpeg`, so the server needs it. YouTube changes
 often and old yt-dlp versions stop working: when videos start failing to load, update it with
-`uv lock --upgrade-package yt-dlp && uv sync --extra whisper` and restart.
+`uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs && uv sync --extra whisper` and restart. YouTube asks
+a JavaScript puzzle before it serves a video past its start (without an answer every frame is a 403), so yt-dlp comes
+with its solver (`yt-dlp-ejs`, the `[default]` extra) and Deno to run it (the `deno` package, in the venv; the
+service is pointed at it, since its PATH doesn't reach the venv). A stream link just handed out still answers 403 for
+a couple of seconds, so a frame refused that way is tried again.
 
 ## Banks
 

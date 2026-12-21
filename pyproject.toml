@@ -9,6 +9,7 @@ dependencies = [
     "cheroot>=10",
     "claude-agent-sdk>=0.2.174",
     "cryptography>=50.0.2",
+    "deno>=2.9.9",  # the JavaScript runtime yt-dlp-ejs runs in (videos.py points yt-dlp at the venv's deno)
     "fastapi>=0.143.5",
     "gtfs-realtime-bindings>=1.0",
     "h2>=4.4.1",
@@ -21,7 +22,9 @@ dependencies = [
     "uvicorn>=0.54.0",
     "websockets>=15.0",  # uvicorn serves the browser live view (/v1/browser/live) with it
     "wsgidav>=4.3",
-    "yt-dlp>=2026.10.26",  # YouTube videos (videos.py); YouTube breaks old ones: uv lock --upgrade-package yt-dlp
+    "yt-dlp[default]>=2026.12.12",  # YouTube videos (videos.py); [default] brings yt-dlp-ejs, the solver for YouTube's
+    # JavaScript challenges (without it YouTube refuses a read past the start: 403). YouTube breaks old ones:
+    # uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs
 ]
 
 [project.optional-dependencies]
