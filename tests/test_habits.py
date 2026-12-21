@@ -349,8 +349,8 @@ async def test_never_miss_twice_nudges_once_in_the_evening(api):
     chat = nudges.chat()
     assert agent.db.app_conversation(chat)["home"]  # Aide's home chat, written as Coach's
     said = client.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"]
-    assert said[-1]["text"] == ("Never miss twice: Read slipped yesterday. Today keeps it going, even just the "
-                                "two-minute version: one page.")
+    assert said[-1]["text"] == ("Never miss twice: Read slipped yesterday: doing it today keeps it going. Even the "
+                                "two-minute version counts: one page.")
     assert said[-1]["by"] == "coach" and "routed" not in said[-1]
     assert fresh.id not in {h.id for h in nudges.due(evening)}
 
@@ -376,3 +376,22 @@ async def test_never_miss_twice_has_no_push_of_its_own_while_the_evening_digest_
     _began(habits, walk.id, 5)
     await nudges.tick(evening)
     assert Push.sent == ["Aide · Habits"]
+
+
+def test_habits_missed_all_week_are_said_once_a_week_as_a_restart(api):
+    """2026-12-21: four "X slipped yesterday. Today keeps it going." lines every evening for habits missed all week."""
+    _, agent, habits = api()
+    read, stretch, walk = habits.add("Read"), habits.add("Stretch"), habits.add("Walk")
+    for h in (read, stretch):
+        _began(habits, h.id, 10)
+    _began(habits, walk.id, 5)
+    due = [habits.get(h.id) for h in (read, stretch, walk)]
+    assert HabitNudges.text(due) == ("Never miss twice: Walk slipped yesterday: doing it today keeps it going. "
+                                     "Read and Stretch haven't happened all week. Want a two-minute version of one "
+                                     "to start again?")
+    nudges = HabitNudges(habits, agent)
+    evening = datetime.now(ROME).replace(hour=20, minute=0)
+    day = evening.date()
+    habits.conn.executemany("INSERT INTO habit_nudges (habit_id, day) VALUES (?, ?)",
+                            [(h.id, (day - timedelta(days=3)).isoformat()) for h in (read, walk)])
+    assert [h.name for h in nudges.due(evening)] == ["Stretch", "Walk"]  # Read was said three days ago

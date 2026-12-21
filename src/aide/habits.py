@@ -454,6 +454,18 @@ class HabitStore:
         return self.conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,)).rowcount > 0
 
 
+def _names(habits: list[Habit]) -> str:
+    names = [h.name for h in habits]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _minimums(habits: list[Habit]) -> str:
+    if len(habits) == 1:
+        return f" Even the two-minute version counts: {habits[0].minimum}." if habits[0].minimum else ""
+    small = [f"{h.name}: {h.minimum}" for h in habits if h.minimum]
+    return f" Even the two-minute version counts ({'; '.join(small)})." if small else ""
+
+
 class HabitNudges:
     """Never miss twice (#52): in the evening, one message from Coach for the habits missed yesterday and not done
     yet today, in Coach's Habits chat (made the first time, again if deleted), with a push unless the evening digest
@@ -469,19 +481,31 @@ class HabitNudges:
             return []
         sent = {r["habit_id"] for r in self.store.conn.execute("SELECT habit_id FROM habit_nudges WHERE day = ?",
                                                                (local.date().isoformat(),))}
+        week = {r["habit_id"] for r in self.store.conn.execute(
+            "SELECT habit_id FROM habit_nudges WHERE day > ?", ((local.date() - timedelta(days=7)).isoformat(),))}
         return [h for h in self.store.all()
-                if h.max_count is None and h.missed_yesterday and not h.done_today and h.id not in sent]
+                if h.max_count is None and h.missed_yesterday and not h.done_today and h.id not in sent
+                and not (h.misses_7d >= 7 and h.id in week)]  # a habit stalled all week: once a week, not nightly
 
     @staticmethod
     def text(habits: list[Habit]) -> str:
-        """What Coach says: no guilt, today keeps it going, and the two-minute version when there is one."""
-        lines = []
-        for h in habits:
-            line = f"{h.name} slipped yesterday. Today keeps it going"
-            lines.append(line + (f", even just the two-minute version: {h.minimum}." if h.minimum else "."))
-        if len(habits) == 1:
-            return "Never miss twice: " + lines[0]
-        return "Never miss twice:\n" + "\n".join(f"- {l}" for l in lines)
+        """What Coach says, as one short message: the habits that slipped yesterday in one sentence (today keeps them
+        going), and apart the ones missed every day of the last week, which have no streak to keep: a restart, with
+        the two-minute version when there is one. Four identical "X slipped yesterday. Today keeps it going." lines
+        for habits missed all week read as a machine (2026-12-21)."""
+        slipped = [h for h in habits if h.misses_7d < 7]
+        stalled = [h for h in habits if h.misses_7d >= 7]
+        parts = []
+        if slipped:
+            them = "it" if len(slipped) == 1 else "them"
+            parts.append(f"{_names(slipped)} slipped yesterday: doing {them} today keeps {them} going."
+                         + _minimums(slipped))
+        if stalled:
+            what = "hasn't" if len(stalled) == 1 else "haven't"
+            parts.append(f"{_names(stalled)} {what} happened all week."
+                         + (_minimums(stalled) or f" Want a two-minute version of {'it' if len(stalled) == 1 else 'one'}"
+                                                   " to start again?"))
+        return "Never miss twice: " + " ".join(parts)
 
     def chat(self) -> str:
         """Aide's home chat: Coach writes there (2026-12-09; it was its own Habits chat)."""
