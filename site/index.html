@@ -25,7 +25,9 @@
   </a>
   <nav class="nav-links" aria-label="Sections">
     <a href="#what">What it does</a>
+    <a href="#study">Study</a>
     <a href="#videos">Videos</a>
+    <a href="#phone">On the phone</a>
     <a href="#screens">Screens</a>
     <a href="#run">Run your own</a>
     <a class="nav-gh" href="https://github.com/filippocappa/aide">GitHub</a>
@@ -86,7 +88,7 @@
       <article class="card">
         <h3>Study</h3>
         <p>Course files, lecture notes from recordings, a notebook per course in Obsidian, practice rounds built from
-          the exam, spaced repetition, and an exam plan with the hours still needed.</p>
+          the exam, spaced repetition, lessons read aloud, focus sessions, and an exam plan. <a href="#study">See it</a>.</p>
       </article>
       <article class="card">
         <h3>Health and food</h3>
@@ -108,7 +110,110 @@
         <p>Dictation, and live calls on a voice that runs on your own GPU. A spoken yes or no to a queued action is
           decided in code, not by the model.</p>
       </article>
+      <article class="card">
+        <h3>Getting around</h3>
+        <p>Live arrivals for the trams and buses near you, alerts that say when to walk out of the door, and a ride
+          you can follow on the lock screen. Leave-now for events with a place, rain included.</p>
+      </article>
+      <article class="card">
+        <h3>Routines and goals</h3>
+        <p>Scheduled jobs and watches that post in the chat (“every Sunday, plan the week”), and goals for the day,
+          week and month in each area, with progress counted from what you actually did.</p>
+      </article>
+      <article class="card">
+        <h3>Make it yours</h3>
+        <p>Aide's personality is a text you can edit, or just say “call me Fil”. Its memory and instructions are pages
+          you can read and change, and small changes it makes come with Undo.</p>
+      </article>
     </div>
+  </section>
+
+
+  <section id="study" class="section">
+    <p class="eyebrow">Study</p>
+    <h2>Study the way the exam asks.</h2>
+    <p class="section-lede">Aide reads the course's files from the university's site and lecture recordings, writes a
+      notebook per course, and turns it into practice rounds of short cases, lessons, flashcards on a spaced-repetition
+      schedule, and an exam plan that counts the hours still needed against the days left.</p>
+    <div class="tiles">
+
+      <article class="tile">
+        <div class="mock ask" aria-hidden="true">
+          <div class="pdf">
+            <div class="pdf-bar"><span>Macroeconomics.pdf</span><span>p. 142 of 388</span></div>
+            <p class="pdf-h">5.3 Fiscal policy in the IS–LM model</p>
+            <p>An increase in government spending shifts the IS curve to the right. <mark>As output rises, so does the
+              demand for money, which pushes the interest rate up and lowers investment.</mark> The final increase in
+              output is therefore smaller than the multiplier alone would suggest.</p>
+            <span class="pdf-line w80"></span><span class="pdf-line w95"></span><span class="pdf-line w60"></span>
+          </div>
+          <div class="ask-panel">
+            <div class="ask-q">Why does output rise less than the multiplier says?</div>
+            <div class="ask-a"><b>Aide</b> Because the interest rate goes up. Higher output means people need more
+              money for transactions; with the money supply fixed, the rate rises and some investment is pushed out
+              (crowding out). <span class="cite">p. 142</span></div>
+          </div>
+        </div>
+        <h3>Ask beside the PDF</h3>
+        <p>Select a passage in a course file, a lesson or the notes, and ask. The answer cites the page, and a tap
+          takes you there with the words highlighted. Each thread is kept in the course's chat.</p>
+      </article>
+
+      <article class="tile">
+        <div class="mock listen" aria-hidden="true">
+          <div class="art"><img src="brand/png/pebble-3d-ball.png" alt="" width="64" height="64"></div>
+          <div class="l-title">The IS curve</div>
+          <div class="l-sub">Macroeconomics · step 3 of 6</div>
+          <div class="l-bar"><i></i></div>
+          <div class="l-times"><span>4:12</span><span>−9:48</span></div>
+          <div class="l-controls"><span>↺15</span><span class="play">❚❚</span><span>15↻</span></div>
+          <div class="l-foot">Kept for offline · plays with the screen locked</div>
+        </div>
+        <h3>Lessons read aloud</h3>
+        <p>A lesson per topic, with checks after each step. Listen to the whole lesson on the tram: every step read
+          aloud, then its questions, a pause to think, and the answer and why.</p>
+      </article>
+
+      <article class="tile">
+        <div class="mock lock" aria-hidden="true">
+          <div class="la">
+            <div class="la-icon focus"><img src="brand/png/pebble-3d-ball.png" alt="" width="34" height="34"></div>
+            <div class="la-text"><b>Focusing · IS–LM</b><span>Round 2 of 4 · then a 5-min break</span></div>
+            <div class="la-time">18:42</div>
+            <div class="la-bar"><i style="width:38%"></i></div>
+          </div>
+          <div class="shield">
+            <img src="brand/logo/pebble-white.svg" alt="" width="40" height="40">
+            <b>Instagram is closed</b>
+            <span>Round 2 of 4 ends at 16:30</span>
+          </div>
+        </div>
+        <h3>Focus sessions</h3>
+        <p>Rounds and breaks, each round a lock over everything but the apps you study with, on the phone and the Mac.
+          At the end, a quick check of how it went, posted in the course's chat.</p>
+      </article>
+
+      <article class="tile">
+        <div class="mock chart" aria-hidden="true">
+          <div class="c-head"><b>The market for coffee</b><span>Demand and supply</span></div>
+          <svg viewBox="0 0 300 190" role="img">
+            <line x1="40" y1="165" x2="290" y2="165" class="axis"/><line x1="40" y1="10" x2="40" y2="165" class="axis"/>
+            <path d="M50 25 L270 150" class="d"/><path d="M50 150 L270 35" class="s"/>
+            <line x1="40" y1="96" x2="163" y2="96" class="guide"/><line x1="163" y1="96" x2="163" y2="165" class="guide"/>
+            <circle cx="163" cy="96" r="5" class="eq"/>
+            <text x="170" y="114">E</text><text x="8" y="100">€2.40</text><text x="150" y="182">60</text>
+            <text x="262" y="142" class="tl">D</text><text x="262" y="30" class="tl">S</text>
+            <text x="268" y="182" class="ax">Q</text><text x="18" y="18" class="ax">P</text>
+          </svg>
+          <div class="c-foot">Equilibrium at P = €2.40, Q = 60 cups an hour</div>
+        </div>
+        <h3>Charts in the chat</h3>
+        <p>Ask for a curve and Aide draws it: formulas checked, points sampled, equilibria worked out on the server,
+          then drawn natively in the app.</p>
+      </article>
+
+    </div>
+    <p class="fine">Drawn after the app's screens, with a made-up course.</p>
   </section>
 
   <section id="videos" class="section demo">
@@ -182,6 +287,56 @@
         </div>
       </div>
       <div class="composer"><span>+</span><span class="ph">Message Aide</span></div>
+    </div>
+  </section>
+
+
+  <section id="phone" class="section phoneside">
+    <div class="ps-text">
+      <p class="eyebrow">On the phone</p>
+      <h2>Aide on the lock screen.</h2>
+      <p>What's happening right now sits on the lock screen and in the Dynamic Island, counting down by itself: the
+        tram to catch, the next event, a lock while it holds, a focus round, tonight's bedtime, and Aide while it works
+        on something for you.</p>
+      <ul class="ticks">
+        <li><b>Widgets</b> for today, health, goals and the stops near you.</li>
+        <li><b>Control Center</b> buttons to log a meal or tick a habit, and <b>Shortcuts</b> for the rest.</li>
+        <li><b>Nudges</b> that get firmer toward bedtime, and one when you drift off your work in a study block.
+          They come only while you're using the phone.</li>
+        <li><b>The share sheet:</b> send a YouTube video straight from the app you watch it in.</li>
+      </ul>
+      <p class="fine">Drawn after the app's Live Activities, with a made-up evening.</p>
+    </div>
+    <div class="lockscreen" aria-label="A lock screen with Aide's Live Activities">
+      <div class="ls-date">Monday 21 December</div>
+      <div class="ls-time">21:47</div>
+      <div class="la">
+        <div class="la-icon tram">15</div>
+        <div class="la-text"><b>Tram 15 to Sassi</b><span>Vittorio Veneto · then 21:58</span></div>
+        <div class="la-time small">Leave in<br><em>3 min</em></div>
+      </div>
+      <div class="la">
+        <div class="la-icon moon">☾</div>
+        <div class="la-text"><b>Bedtime at 23:30</b><span>Wake 07:30 · 8 h in bed</span></div>
+        <div class="la-time">1:43</div>
+      </div>
+      <div class="note">
+        <img src="brand/png/app-icon-light.png" alt="" width="34" height="34">
+        <div><b>Aide</b><span>What else is on tomorrow? So far: the lecture at 10 and the gym at 18. I'll fit the study around it.</span></div>
+        <em>now</em>
+      </div>
+      <div class="widgets">
+        <div class="w">
+          <b>Today</b>
+          <span class="ev">10:00 Macroeconomics</span>
+          <span class="ev g">13:00 Lunch</span>
+          <span class="ev o">18:00 Gym</span>
+        </div>
+        <div class="w rings">
+          <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="24" class="r0"/><circle cx="30" cy="30" r="24" class="r1"/></svg>
+          <b>74%</b><span>Recovery</span>
+        </div>
+      </div>
     </div>
   </section>
 
