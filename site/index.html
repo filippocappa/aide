@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide: a personal assistant for one person, through chat</title>
+<meta name="description" content="Aide is a personal assistant backed by Claude that runs on your own server. It runs errands on the web, keeps your calendar, reminders and mail, plans your study and looks after your health, through one chat on the iPhone and the Mac.">
+<meta property="og:title" content="Aide">
+<meta property="og:description" content="A personal assistant for one person, through chat. On your own server, open source.">
+<meta property="og:image" content="https://filippocappa.github.io/aide/brand/promo/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ECE5D8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F0F0F" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="brand/logo/pebble-slate.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/png/app-icon-light.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="nav-brand" href="#top" aria-label="Aide, back to the top">
+    <img src="brand/logo/pebble-slate.svg" alt="" width="28" height="28" class="only-light">
+    <img src="brand/logo/pebble-white.svg" alt="" width="28" height="28" class="only-dark">
+    <span>Aide</span>
+  </a>
+  <nav class="nav-links" aria-label="Sections">
+    <a href="#what">What it does</a>
+    <a href="#videos">Videos</a>
+    <a href="#screens">Screens</a>
+    <a href="#run">Run your own</a>
+    <a class="nav-gh" href="https://github.com/filippocappa/aide">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <img class="hero-pebble" src="brand/png/pebble-3d-ball.png" alt="Pebble, Aide's face: a smooth stone with closed eyes in a dark glass ball" width="160" height="160">
+    <h1>Aide</h1>
+    <p class="lede">A personal assistant for one person, backed by Claude, on your own server.</p>
+    <p class="sub">It runs errands on the web, keeps your calendar, reminders and mail, plans your study and looks
+      after your health, through one chat on the iPhone and the Mac.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/filippocappa/aide">View on GitHub</a>
+      <a class="btn" href="#run">Run your own</a>
+    </div>
+    <img class="hero-shot" src="brand/promo/iphone.png" alt="Five iPhone screens: Health, an errand's results, the chat with a Glovo order waiting for Confirm, a booked train, Food" width="3200" height="1880">
+  </section>
+
+  <section class="band">
+    <div class="band-text">
+      <p class="eyebrow">The one rule</p>
+      <h2>Nothing outward-facing happens without you.</h2>
+      <p>Anything that sends, pays, books or deletes (a mail, an order, a moved event) is queued in code and runs only
+        after you tap <strong>Confirm</strong>. The model can't run it itself.</p>
+      <p>After a purchase Aide shows the site's own confirmation, the order number or the PNR, or says plainly that
+        the site didn't confirm it.</p>
+    </div>
+    <div class="band-shots">
+      <img src="brand/screenshots/iphone/chat.webp" alt="An order from Glovo waiting at the checkout for Confirm" loading="lazy" width="900" height="1950">
+      <img src="brand/screenshots/iphone/booking.webp" alt="A Frecciarossa booked, with the PNR the site gave" loading="lazy" width="900" height="1950">
+    </div>
+  </section>
+
+  <section id="what" class="section">
+    <p class="eyebrow">What it does</p>
+    <h2>One chat, the whole day.</h2>
+    <p class="section-lede">You talk to Aide. Inside the server its work is split into areas, each with its own prompt,
+      tools and memory, and a quick router picks the right one for each message, so a turn loads only the rules it needs.</p>
+    <div class="grid">
+      <article class="card">
+        <h3>Errands on the web</h3>
+        <p>Aide has its own Chrome on the server. Find the cheapest dumbbells, book the 07:00 train, order your usual
+          lunch: it searches, fills the cart and stops at the checkout for your Confirm. Price watches and timed drops too.</p>
+      </article>
+      <article class="card">
+        <h3>Calendar, reminders, mail</h3>
+        <p>iCloud Calendar, Apple Reminders with Apple's own alarms, Gmail read and replies drafted, tickets and
+          parcels found in the mail, and when to leave for the next event.</p>
+      </article>
+      <article class="card">
+        <h3>Briefings</h3>
+        <p>A wake-up briefing and evening, weekly and monthly digests. At 21:00 it asks what tomorrow holds and
+          proposes the day as one card.</p>
+      </article>
+      <article class="card">
+        <h3>Study</h3>
+        <p>Course files, lecture notes from recordings, a notebook per course in Obsidian, practice rounds built from
+          the exam, spaced repetition, and an exam plan with the hours still needed.</p>
+      </article>
+      <article class="card">
+        <h3>Health and food</h3>
+        <p>Strain, Recovery and Sleep from Apple Health against your own past, tonight's bedtime worked back from a
+          steady wake time, habits, and meals from a photo, a description or a barcode.</p>
+      </article>
+      <article class="card">
+        <h3>Screen Time</h3>
+        <p>Locks and daily limits held on both devices: Apple's Screen Time on the phone, and on the Mac a helper that
+          closes apps and websites itself, with a browser extension.</p>
+      </article>
+      <article class="card">
+        <h3>YouTube videos</h3>
+        <p>Share a video and a short summary arrives in seconds; the full brief follows, with the key moments, their
+          times and frames where the picture matters. <a href="#videos">See it</a>.</p>
+      </article>
+      <article class="card">
+        <h3>Voice</h3>
+        <p>Dictation, and live calls on a voice that runs on your own GPU. A spoken yes or no to a queued action is
+          decided in code, not by the model.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="videos" class="section demo">
+    <div class="demo-text">
+      <p class="eyebrow">Example</p>
+      <h2>A video, read for you.</h2>
+      <p>Paste a YouTube link in a chat, or share it from the YouTube app. A short summary comes back in a few seconds
+        while a bar shows how far the rest has got; then the card fills in with the full brief: what it's about, what to
+        know, the key moments, and frames picked from the video.</p>
+      <p>Every time is a link that opens YouTube at that second. Briefs are in English, whatever the video's language.</p>
+      <dl class="timings">
+        <div><dt>4 s</dt><dd>the short summary</dd></div>
+        <div><dt>34 s</dt><dd>the full brief, with frames</dd></div>
+      </dl>
+      <p class="fine">Real output for 3Blue1Brown's <a href="https://www.youtube.com/watch?v=aircAruvnKk">But what is a
+        neural network?</a> (18 min), timed on the server on 21 December 2026. The demo plays it a little faster.</p>
+      <button class="btn" type="button" id="replay">Play again</button>
+    </div>
+
+    <div class="phone" aria-label="The chat, as the app shows it">
+      <div class="phone-head">
+        <img src="brand/png/pebble-3d-ball.png" alt="" width="44" height="44">
+        <span class="tag">Aide</span>
+      </div>
+      <div class="chat" id="chat" aria-live="polite">
+        <div class="msg me" data-at="0">https://youtu.be/aircAruvnKk</div>
+        <div class="msg aide" data-at="700">Reading it now.</div>
+
+        <div class="vcard" data-at="1200" id="vcard">
+          <div class="vcard-top">
+            <div class="thumb" aria-hidden="true"><span>▶</span><em>18:40</em></div>
+            <div>
+              <div class="vtitle">But what is a neural network? | Deep learning chapter 1</div>
+              <div class="vchan">3Blue1Brown</div>
+            </div>
+          </div>
+          <div class="vprogress" id="vprogress">
+            <div class="bar"><i id="bar"></i></div>
+            <div class="step" id="step">Reading the video</div>
+          </div>
+          <div class="vbrief" id="vbrief" hidden>
+            <p class="gist">3Blue1Brown's introduction to a plain feedforward neural network, using handwritten-digit
+              recognition as the example: a network is just a big function built from layers of neurons, weights,
+              biases and a squashing function.</p>
+            <ol class="moments">
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=163s">2:43</a> Neurons, activations and layers</li>
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=331s">5:31</a> Why layers should work</li>
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=614s">10:14</a> Sigmoid and bias</li>
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=691s">11:31</a> Counting 13,000 parameters</li>
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=806s">13:26</a> Matrix and vector notation</li>
+              <li><a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=1030s">17:10</a> ReLU vs sigmoid</li>
+            </ol>
+            <div class="vfoot">9 moments · 8 frames · <span>Open as slides</span></div>
+          </div>
+        </div>
+
+        <div class="msg aide long" data-at="3200">
+          <p>An introduction to what a neural network is, using digit recognition: a network that takes a 28×28 pixel
+            image and says which digit it shows. The structure is a function built from weighted sums, biases and
+            squishing functions, and its roughly 13,000 weights and biases are what “learning” adjusts.</p>
+          <ul>
+            <li>The input layer has 784 neurons, one per pixel, each a grayscale value between 0 and 1
+              <a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=194s">3:14</a></li>
+            <li>The hoped-for structure is layered: edges combine into loops and lines, which combine into digits
+              <a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=417s">6:57</a></li>
+            <li>Each neuron takes a weighted sum of the previous layer plus a bias, then squashes it with a sigmoid
+              <a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=614s">10:14</a></li>
+            <li>Modern networks mostly use ReLU instead of sigmoid, since it is easier to train
+              <a href="https://www.youtube.com/watch?v=aircAruvnKk&amp;t=1030s">17:10</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="composer"><span>+</span><span class="ph">Message Aide</span></div>
+    </div>
+  </section>
+
+  <section id="screens" class="section">
+    <p class="eyebrow">Screens</p>
+    <h2>On the iPhone.</h2>
+    <p class="section-lede">Five tabs in the system's Liquid Glass bar: Chat, Today, Study, Health and Screen. The
+      chat, errands, Health and Food show a made-up day on a copy of the server; Study and Screen are real.</p>
+    <div class="strip" tabindex="0" aria-label="iPhone screenshots, scrolls sideways">
+      <figure><img src="brand/screenshots/iphone/errands.webp" alt="The cheapest dumbbells, with the products" loading="lazy" width="900" height="1950"><figcaption>An errand's results</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/checkout.webp" alt="Review and confirm: the items, the delivery time and the total" loading="lazy" width="900" height="1950"><figcaption>Review and confirm</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/places.webp" alt="Places to eat, picked from the web" loading="lazy" width="900" height="1950"><figcaption>Places, from the web</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/health.webp" alt="Health: Strain, Recovery and Sleep, last night" loading="lazy" width="900" height="1950"><figcaption>Health</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/food.webp" alt="Food: the day's calories, macros, Log a meal" loading="lazy" width="900" height="1950"><figcaption>Food</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/study.webp" alt="Study: practice rounds, the plan, the courses" loading="lazy" width="900" height="1950"><figcaption>Study</figcaption></figure>
+      <figure><img src="brand/screenshots/iphone/screen.webp" alt="Screen: time a day, the apps" loading="lazy" width="900" height="1950"><figcaption>Screen Time</figcaption></figure>
+    </div>
+
+    <h2 class="mac-title">And on the Mac.</h2>
+    <p class="section-lede">The same app in a window, with Pebble in the menu bar. Hold <kbd>fn</kbd> <kbd>⌥</kbd>
+      anywhere and Peek lays Aide's board over whatever is on screen: the week, the chat, what's waiting, habits, web
+      pages. Ask from there and the reply is written on the board.</p>
+    <img class="wide-shot" src="brand/promo/mac.png" alt="The Mac app: Study, Health and the chat" loading="lazy">
+  </section>
+
+  <section class="section how">
+    <p class="eyebrow">How it fits together</p>
+    <h2>Your server, your tailnet, your keys.</h2>
+    <div class="flow">
+      <div class="node"><h3>iPhone and Mac</h3><p>The app, in SwiftUI. Apple Health, Reminders, Screen Time and Live
+        Activities stay on the phone. Chats are kept on the device, so they read and write offline.</p></div>
+      <div class="link"><span>Tailscale</span></div>
+      <div class="node"><h3>A machine at home</h3><p>A Python server, always on: the agent loop, the confirmation
+        queue, SQLite, the scheduler for digests and routines, study workers, and Aide's own Chrome.</p></div>
+      <div class="link"><span>reads; acts after Confirm</span></div>
+      <div class="node"><h3>Outside</h3><p>Claude (through OpenRouter or the Claude plan), iCloud Calendar, Gmail, web
+        search and Maps, shops and trains, and Apple's push.</p></div>
+    </div>
+    <p class="fine center">The server listens on localhost only; <code>tailscale serve</code> publishes it to your
+      devices with a real certificate. Nothing is open to the internet.</p>
+  </section>
+
+  <section id="run" class="section run">
+    <p class="eyebrow">Run your own</p>
+    <h2>Set it up with an AI agent.</h2>
+    <p class="section-lede">Aide is built for one person on their own machine. The quickest way in is a coding agent
+      such as <a href="https://claude.com/claude-code">Claude Code</a>: open it in an empty folder on the machine
+      that will be the server, and paste this.</p>
+    <div class="prompt">
+      <button type="button" class="copy" id="copy">Copy</button>
+<pre id="prompt-text">I want to run Aide (https://github.com/filippocappa/aide), a personal assistant, on my own machine.
+
+1. Clone it to ~/Developer/aide (its systemd units expect that path). Read README.md, the "Run your own" part and
+   the sections it links to, and CLAUDE.md, the map of the code and the rules it keeps.
+2. Look at what this machine has (Linux or macOS, Python 3.12, uv, poppler, Tailscale, an NVIDIA GPU) and tell me
+   what's missing before you install anything.
+3. Make .env from .env.example. Ask me for each value one at a time and tell me where to get it. Secrets go in
+   .env only: never in the code, in a commit or in your replies.
+4. Get the basics working first: uv sync, the tests, the server on localhost, then tailscale serve so my phone
+   can reach it. Show me that it answers.
+5. Then the app, on my Mac: Signing.local.xcconfig with my team ID and a bundle ID of my own, xcodegen, and a
+   build for my iPhone. Tell me what to type in the app's Settings.
+6. Aide was made for one student in Turin. Go through "Tuned for its first user" in the README with me and
+   change what doesn't fit (time zone, language, the study calendars; Moodle, Esse3, UniTo and GTT are that
+   university's and that city's, so leave them off unless they're mine).
+7. Only then ask which optional parts I want (iCloud Calendar, Gmail, push, web search and Maps, transcription,
+   errands) and set them up one at a time, following their sections in the README.
+
+Ask before anything that uses sudo, installs system-wide or costs money, and tell me what you did at each step.</pre>
+    </div>
+    <div class="needs">
+      <div><h3>A machine that stays on</h3><p>Linux, Python 3.12 and <a href="https://docs.astral.sh/uv/">uv</a>. A mini
+        PC is plenty; an NVIDIA GPU only for lecture transcription and the local voice.</p></div>
+      <div><h3>Tailscale</h3><p>On that machine and on your iPhone. The free plan is fine.</p></div>
+      <div><h3>A model key</h3><p>OpenRouter or Anthropic, or a Claude plan through Claude Code.</p></div>
+      <div><h3>A Mac with Xcode</h3><p>For the app. A free Apple ID signs it for a week; push and year-long installs need
+        the Developer Program.</p></div>
+    </div>
+    <p class="center"><a class="btn btn-primary" href="https://github.com/filippocappa/aide#run-your-own">The full setup in the README</a></p>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <img src="brand/png/lockup-slate.png" alt="Aide" width="152" height="51" class="only-light">
+  <img src="brand/png/lockup-white.png" alt="Aide" width="152" height="51" class="only-dark">
+  <nav aria-label="More">
+    <a href="https://github.com/filippocappa/aide">Code</a>
+    <a href="https://github.com/filippocappa/aide/blob/main/docs/API.md">API</a>
+    <a href="https://github.com/filippocappa/aide/blob/main/CLAUDE.md">CLAUDE.md</a>
+    <a href="https://github.com/filippocappa/aide/tree/main/brand">Brand</a>
+    <a href="https://github.com/filippocappa/aide/blob/main/docs/HISTORY.md">History</a>
+  </nav>
+  <p>Open source. Built with Claude.</p>
+</footer>
+
+<script src="main.js"></script>
+</body>
+</html>

@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://filippocappa.github.io/aide/">Website</a> ·
   <a href="#run-your-own">Run your own</a> ·
   <a href="#set-it-up-with-an-ai-agent">Set it up with an AI agent</a> ·
   <a href="#change-it">Change it</a> ·
@@ -579,6 +580,7 @@ src/aide/
   backup.py              nightly backup of data/ (run by deploy/aide-backup.timer)
 ios/Aide/                the app (SwiftUI): iPhone (iOS 17+) and Mac (target AideMac, macOS 14+)
 brand/                   the brand kit: Pebble, colours, screenshots, promo images
+site/                    the website (GitHub Pages, .github/workflows/pages.yml): the README's story with a video example
 deploy/                  systemd units, host-claim, aide-status.py (what's going on on the machine, for the app's status line)
 ```
 
@@ -784,11 +786,29 @@ Without Google Chrome it falls back to Playwright's Chrome for Testing; without 
 
 ## YouTube videos
 
-Share a YouTube video to Aide (the share sheet, from the YouTube app or Safari) or paste its link in a chat, and a
-few minutes later the brief comes back in that chat: what it's about, what to know, the key moments with their
-times (a tap opens YouTube there), and frames from the video where the picture matters. The brief opens as a page and
-plays as slides. Briefs are in English, whatever the video's language. Settings → Videos lists them, and each is a
-page in the Obsidian vault under `Aide/Videos/`.
+Share a YouTube video to Aide (the share sheet, from the YouTube app or Safari) or paste its link in a chat. A short
+summary comes back in that chat within seconds, with a bar on the video's card showing how far the rest has got; then
+the card fills in with the full brief: what it's about, what to know, the key moments with their times (a tap opens
+YouTube there), and a few frames from the video where the picture matters. The brief opens as a page and plays as
+slides. Briefs are in English, whatever the video's language. Settings → Videos lists them, and each is a page in the
+Obsidian vault under `Aide/Videos/`.
+
+For example, 3Blue1Brown's [But what is a neural network?](https://www.youtube.com/watch?v=aircAruvnKk) (18 min):
+the summary came back in 4 s, the full brief with 8 frames in 34 s. The summary, as it came:
+
+> An introduction to what a neural network is, using digit recognition: a network that takes a 28×28 pixel image and
+> says which digit it shows. The structure is a function built from weighted sums, biases and squishing functions, and
+> its roughly 13,000 weights and biases are what "learning" adjusts.
+>
+> - The input layer has 784 neurons, one per pixel, each a grayscale value between 0 and 1 [3:14](https://www.youtube.com/watch?v=aircAruvnKk&t=194s)
+> - The hoped-for structure is layered: edges combine into loops and lines, which combine into digits [6:57](https://www.youtube.com/watch?v=aircAruvnKk&t=417s)
+> - Each neuron takes a weighted sum of the previous layer plus a bias, then squashes it with a sigmoid [10:14](https://www.youtube.com/watch?v=aircAruvnKk&t=614s)
+> - Modern networks mostly use ReLU instead of sigmoid, since it is easier to train [17:10](https://www.youtube.com/watch?v=aircAruvnKk&t=1030s)
+
+The full brief's moments, each with its frame: why digit recognition is hard (0:00), neurons and layers (2:43), why
+layers should work (5:31), weights and weighted sums (8:38), sigmoid and bias (10:14), counting 13,000 parameters
+(11:31), matrix and vector notation (13:26), the network is a function (15:26), ReLU vs sigmoid (17:10). The
+[website](https://filippocappa.github.io/aide/#videos) plays it as the app shows it.
 
 It reads the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp), or, with no captions, transcribes the
 audio with Whisper (the `whisper` extra). Frames are taken with `ffmpeg`, so the server needs it. YouTube changes
