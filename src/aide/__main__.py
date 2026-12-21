@@ -103,6 +103,7 @@ from .leave import LeaveWatcher
 from .transit import AlertStore, AlertWatcher, Boards, Live, Location, Timetable, Transit, Walks, Whereabouts
 from .unitimetable import UniTimetable, timetable_tools
 from .weather import Weather, weather_tools
+from .tools.trains import Trenitalia, train_tools
 from .upcoming import EventWatcher
 from .lockwatch import LockWatcher
 from .shapes import event_json
@@ -313,6 +314,8 @@ def main() -> None:
         tools += web
     else:
         log.warning("TAVILY_API_KEY not set: web search disabled")
+    trains = train_tools(Trenitalia(settings.timezone), settings.timezone)  # lefrecce.it's own search, read-only
+    tools += trains
     errand_store = ErrandStore(db.conn, settings.timezone)
     tools += purchase_tools(errand_store, settings.timezone)
     errands = watches = releases = None
@@ -320,7 +323,8 @@ def main() -> None:
         # Headed when there's a display (Xvfb): harder for a site to tell from a person's browser.
         browser = Browser(settings.db_path.parent / "browser", headed=bool(os.environ.get("DISPLAY")))
         errands = ErrandRunner(errand_store, browser, client, settings.smart_model, CONVERSATION, engine, photos,
-                               push, live, extra_tools=[t for t in web if t.name == "web_search"], audit=db.audit)
+                               push, live, extra_tools=[*(t for t in web if t.name == "web_search"), *trains],
+                               audit=db.audit)
 
         def errand_chat() -> str:  # the chat of the turn that starts one (the Team chat's go to the first chat)
             return CONVERSATION if agent._conversation in (None, TEAM) else agent._conversation

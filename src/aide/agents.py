@@ -25,6 +25,7 @@ MAIL = ("search_mail", "list_unread", "read_mail", "read_thread", "send_mail", "
         "draft_reply", "discard_draft", "deliveries")
 MAPS = ("find_places", "travel_time")
 WEATHER = ("weather",)
+TRAINS = ("trenitalia_trains",)
 UNI = ("uni_timetable",)
 TRANSIT = ("transit_stops", "transit_arrivals", "leave_for", "list_transit_alerts", "add_transit_alert",
            "update_transit_alert", "delete_transit_alert")
@@ -255,9 +256,11 @@ site was a parked domain): find it with web_search or follow a link. Flight pric
 Flights' page for the route (https://www.google.com/travel/flights?q=Flights%20from%20Turin%20to%20London%20on%20\
 2027-01-15%20through%202027-01-17) or the airline's, not a blog; a return trip is both legs with their times, and the \
 return's show only after choosing the outbound (browse_page). \
-Train and coach times and fares for given dates (Trenitalia, Italo, FlixBus; "the cheapest Frecciarossa on the 29th"): \
-an errand straight away (start_errand; with no browser, pass_to_aide), never web_search or fetch_page first: only the operator's own search shows them, and \
-aggregators' prices are for other trains and days. In `task` ask what they asked ("the cheapest each day"), \
+Trenitalia's times and fares for given dates ("the cheapest Frecciarossa on the 29th", "a train to Milan Friday \
+morning"): trenitalia_trains, every train in the window with its fare, at once; a range of days is a call a day. \
+Italo's and coaches' (FlixBus): an errand straight away (start_errand; with no browser, pass_to_aide), with the \
+Trenitalia trains you found in `task` to compare. Never web_search or fetch_page for fares: only the operator's own \
+search shows them, and aggregators' prices are for other trains and days. In `task` ask what they asked ("the cheapest each day"), \
 never for every departure.
 - Products, devices, apps and services (does X work with Y, what it supports, specs, versions, prices): research \
 before answering, even when you think you know, since these change and memory gets them wrong. Never answer \
@@ -750,7 +753,7 @@ LATER_WATCHES = tuple((n, a, dict(i, days=list(i["days"]))) for n, a, i in _LATE
 
 AGENTS: dict[str, AgentDef] = {a.id: a for a in (
     AgentDef("aide", "Aide", "Your days, study and health", "#34413F",
-             ("What's on today?", "Plan my week", "Remind me to "), AIDE_PROMPT, (*WEB, *VIDEO, *MAPS, *WEATHER, *TRANSIT, *BROWSER, *SETTINGS,
+             ("What's on today?", "Plan my week", "Remind me to "), AIDE_PROMPT, (*WEB, *VIDEO, *MAPS, *WEATHER, *TRANSIT, *TRAINS, *BROWSER, *SETTINGS,
                                        *TOMORROW),
              orchestrator=True,
              routine_ideas=(_idea("Plan my week", "Look at my calendar, reminders and habits for the coming week and "
@@ -758,7 +761,7 @@ AGENTS: dict[str, AgentDef] = {a.id: a for a in (
     AgentDef("secretary", "Secretary", "Calendar, reminders and mail", "#3B6FD8",
              ("What's on my calendar today?", "Any mail I need to answer?", "Remind me to "),
              SECRETARY_PROMPT, (*CALENDAR, *UNI, *PLANS, *TOMORROW, *REMINDERS, *MAIL, *MAPS, *WEATHER, *TRANSIT,
-                                *WEB),
+                                *TRAINS, *WEB),
              routine_ideas=(_idea("Mail sweep", "Go through my unread mail: what needs an answer from me today, what "
                                   "can wait, and anything with a date to put in the calendar.", "09:00",
                                   (1, 2, 3, 4, 5)),

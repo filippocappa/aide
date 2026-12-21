@@ -1541,7 +1541,8 @@ STEP_KINDS: dict[str, str | Callable[[dict], str]] = {
     "edit_event": "calendar", "list_reminders": "reminders", "create_reminder": "reminders",
     "update_reminder": "reminders", "complete_reminder": "reminders", "search_mail": "mail", "list_unread": "mail",
     "read_mail": "mail", "read_thread": "mail", "draft_reply": "mail", "health": "health",
-    "transit_arrivals": "transit", "weather": "weather", "ask_agent": "ask", "find_places": "map",
+    "transit_arrivals": "transit", "trenitalia_trains": "transit", "weather": "weather", "ask_agent": "ask",
+    "find_places": "map",
     "travel_time": "map", "start_errand": "errand",
 }
 
