@@ -486,7 +486,7 @@ struct ChatView: View {
                     if chat.isSending, !draft.isEmpty, !chat.liveHolds {
                         HStack(spacing: 0) {
                             RichText(text: draft, isError: false).replyBubble()
-                            Spacer(minLength: 0)
+                            Spacer(minLength: 24)
                         }
                     }
                     if chat.isSending, let step = chat.liveStep {
@@ -1324,24 +1324,24 @@ private struct MessageRow: View, Equatable {
                             #endif
                             .contextMenu { if !message.isError { menu } }
                             .overlay(alignment: .bottomTrailing) { rating }
-                        Spacer(minLength: 0)
+                        Spacer(minLength: 24)
                     }
                 }
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, attachment in
                     if saidInCard, case .weather = attachment {
-                        HStack(spacing: 0) { // as wide as a reply bubble at its widest: the whole column (2026-12-21: 40 pt kept free on the right read as too narrow)
+                        HStack(spacing: 0) { // as wide as a reply bubble at its widest: 40 pt free on the right with the list's 16 (Muse's, measured 2026-12-21)
                             AttachmentCard(attachment: attachment, said: message.text, noteInside: true)
                                 #if os(iOS)
                                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
                                 #endif
                                 .contextMenu { menu }
                                 .overlay(alignment: .bottomTrailing) { rating }
-                            Spacer(minLength: 0)
+                            Spacer(minLength: 24)
                         }
                     } else if case .weather = attachment {
                         HStack(spacing: 0) {
                             AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
-                            Spacer(minLength: 0)
+                            Spacer(minLength: 24)
                         }
                     } else {
                         AttachmentCard(attachment: attachment, foldedErrands: foldedErrands, said: message.text)
