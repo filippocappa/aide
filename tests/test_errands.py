@@ -1126,6 +1126,51 @@ async def test_each_step_carries_what_aide_says_its_doing(env):
     assert e["actions"] == 2  # reading doesn't count
 
 
+async def test_several_actions_in_one_call_each_checked(env):
+    make, db, browser = env
+    runner, agent, _ = make()
+    e = runner.start("A USB-C cable", "USB-C cable", "amazon.it", CONVERSATION)
+    runner.queue.get_nowait()
+    runner.store.update(e["id"], status="running")
+    phase = Phase(runner, runner.store.get(e["id"]))
+    tools = {t.name: t for t in phase.tools()}
+    await tools["open_page"].handler(url="https://www.amazon.it/s?k=cavo")
+    # the page moves after the first: the second's ref is the old page's, so it isn't done
+    out = await tools["do_steps"].handler(steps=[{"action": "click", "ref": "2"}, {"action": "click", "ref": "3"}],
+                                          doing="Adding the cable to the cart")
+    assert browser.clicked == ["Aggiungi al carrello"]
+    assert "weren't done" in out and PAGES[CART][1] in out
+    assert runner.store.get(e["id"])["step"] == "Adding the cable to the cart"
+    # a committing click in the middle is the guard's as ever: nothing after it, the user asked first
+    await tools["open_page"].handler(url=CHECKOUT)
+    out = await tools["do_steps"].handler(steps=[{"action": "type", "ref": "6", "text": "SCONTO10"},
+                                                 {"action": "click", "ref": "4"},
+                                                 {"action": "scroll", "direction": "down"}])
+    assert browser.typed[-1] == "SCONTO10" and "Acquista ora" not in browser.clicked
+    assert "Step 2 (click) failed" in out and "ask_confirm" in out and "Scrolled" not in out
+    # the first failing is the tool's own error; a later one ends the batch with what was done
+    with pytest.raises(BrowserError):  # counted as the page's error, as a click alone
+        await tools["do_steps"].handler(steps=[{"action": "click", "ref": "99"}])
+    out = await tools["do_steps"].handler(steps=[{"action": "scroll", "direction": "down"},
+                                                 {"action": "click", "ref": "99"}])
+    assert "Step 2 (click) failed" in out
+    assert runner.store.get(e["id"])["actions"] == 4  # open, click, type, open; scrolls are free; refused ones too
+    with pytest.raises(ValueError):
+        await tools["do_steps"].handler(steps=[{"action": "scroll", "direction": "down"}] * 9)
+
+
+def test_an_errand_given_several_sites_starts_on_the_first(env):
+    make, db, browser = env
+    runner, agent, _ = make()
+    e = runner.start("Train Turin to Milan on Friday", "Train", "trenitalia.com, italotreno.com", CONVERSATION)
+    assert e["site"] == "trenitalia.com"
+    assert "italotreno.com" in e["task"]
+    e = runner.start("Compare www.amazon.it and ebay.it", "Cable", "https://www.amazon.it/s?k=x and ebay.it")
+    assert e["site"] == "amazon.it" and e["task"].count("ebay.it") == 1  # already in the task: not added again
+    with pytest.raises(ValueError):
+        runner.start("x", "x", "the shop")
+
+
 def test_site_names():
     assert site_of("https://www.amazon.it/s?k=x") == "amazon.it"
     assert site_of("amazon.co.uk") == "amazon.co.uk"

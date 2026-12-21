@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 from . import activity
 from .browser import Browser, BrowserError, sharp_image, site_of
 from .browsing import (COMMIT_HINT, PLACED, PageGuard, _norm, at_checkout, commit_reason, commits,  # noqa: F401
-                       page_tools, placed)
+                       KEYS, page_tools, placed)
 from .db import utcnow
 from .engine import MaxTurns, PlanLimit
 from .tools import Tool, ToolOutput
@@ -84,6 +84,7 @@ MAX_ACTIONS = 100
 MAX_SECONDS = 20 * 60
 MAX_ROUNDS = 60  # model calls in one stretch: reading the page isn't an action, so a long form gets here first
 STRETCHES = 4  # stretches in a phase: at MAX_ROUNDS it carries on from the page (the actions and the time still end it)
+MAX_STEPS = 8  # page actions in one do_steps call
 STEPS_KEPT = 60  # step lines kept on the errand
 SCREENSHOTS_SEEN = 2  # on OpenRouter, the model sees the latest screenshots; older ones become a line
 READS_KEPT = 3  # and the latest page listings in full; older ones their first lines
@@ -161,7 +162,9 @@ How to work:
 - open_page, then read_page: it lists the page's text and a [ref] for each thing you can click, type in or \
 choose. Use those refs with click, type_text and select_option. Refs stay the same while the page does; after a \
 page changes, read_page again. find_on_page finds text further down; scroll moves the page; screenshot shows it \
-when the layout matters (a gallery, a seat map, a picture of a product). A link's line ends with where it goes (→ /dp/B0C…, on this site unless it names another): a link for the user is the site's address plus that path.
+when the layout matters (a gallery, a seat map, a picture of a product). When you know the next few actions on \
+the page (a form's fields, a date then a time, then Search), do them in one do_steps call: it's much quicker than a \
+call each, and it gives back the page after them. A link's line ends with where it goes (→ /dp/B0C…, on this site unless it names another): a link for the user is the site's address plus that path.
 - Prefer the site's own search (a search URL works: https://www.amazon.it/s?k=usb+c+cable). Close cookie banners \
 (accept the needed ones only, or "Rifiuta" when it's offered). Compare a few results; read reviews and prices \
 the way a careful person would; pick what fits the request best, cheaper when they're alike.
@@ -559,7 +562,9 @@ class ErrandRunner:
         if not task:
             raise ValueError("an errand needs a task")
         if site:
-            site = site_of(site)
+            site, others = _sites(site)
+            if others and not all(o in task.lower() for o in others):
+                task += f"\n(Sites to look at: {', '.join([site, *others])}.)"
         drop = None
         if drop_at:
             if site and (why := no_bots(site)):
@@ -1469,7 +1474,7 @@ class Phase:
             tools = [t for t in tools if t.name in ESSE3_TOOLS]
             self.registry = {t.name: t for t in tools}
             return tools
-        tools.append(self._about_tool())
+        tools += [self._steps_tool(), self._about_tool()]
         if d := self.errand["timed_drop"]:
             tools += self._drop_tools(d)
         elif self.errand.get("release") and self.runner.releases is not None:
@@ -1612,6 +1617,65 @@ class Phase:
 
     def _browser_tools(self) -> list[Tool]:
         return page_tools(self.browser, self.owner, _ErrandGuard(self))
+
+    def _steps_tool(self) -> Tool:
+        """Several page actions in one model call (the 15 Dec race: a form's date, time and Search were a call each,
+        ~4 s apiece). Each goes through its own tool, so every guard holds; it stops at the first error or when the
+        page moves to another address, and ends with the page as it is then."""
+        names = {"click": "click", "type": "type_text", "select": "select_option", "key": "press_key",
+                 "scroll": "scroll"}
+
+        async def do_steps(steps: list[dict], doing: str | None = None) -> str:
+            if not steps:
+                raise ValueError("give at least one step")
+            if len(steps) > MAX_STEPS:
+                raise ValueError(f"at most {MAX_STEPS} steps in one call")
+            url = (self.browser.where(self.owner) or {}).get("url")
+            done: list[str] = []
+            stopped = ""
+            for i, s in enumerate(steps):
+                kind = s.get("action")
+                if kind not in names:
+                    raise ValueError(f"step {i + 1}: action must be one of {', '.join(names)}")
+                args = {k: v for k, v in s.items() if k != "action" and v is not None}
+                args["doing"] = doing if i == 0 else None
+                try:
+                    out = await self.registry[names[kind]].handler(**args)
+                except Stop:
+                    raise
+                except (TypeError, ValueError, LookupError, BrowserError) as ex:
+                    if not done:
+                        raise ValueError(f"step 1: {ex}") if isinstance(ex, TypeError) else ex
+                    stopped = f"Step {i + 1} ({kind}) failed: {ex}. The steps after it weren't done."
+                    break
+                done.append(f"{i + 1}. {out}")
+                now = (self.browser.where(self.owner) or {}).get("url")
+                if now != url and i < len(steps) - 1:
+                    stopped = (f"The page moved to {str(now)[:120]} after step {i + 1}, so the {len(steps) - i - 1} "
+                               "after it weren't done: their refs belong to the page before.")
+                    break
+            try:
+                page = await self.browser.read(self.owner)
+            except BrowserError as ex:
+                page = f"(couldn't be read: {ex})"
+            return "\n".join(done) + (f"\n{stopped}" if stopped else "") + "\n\nThe page now:\n" + page
+
+        step = {"type": "object", "additionalProperties": False, "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": list(names)},
+            "ref": {"type": ["string", "null"], "description": "click, type, select: the [ref] from read_page"},
+            "text": {"type": ["string", "null"], "description": "type: what to type"},
+            "press_enter": {"type": ["boolean", "null"], "description": "type: then press Enter"},
+            "option": {"type": ["string", "null"], "description": "select: the option's text"},
+            "key": {"type": ["string", "null"], "description": f"key: one of {', '.join(KEYS)}"},
+            "direction": {"type": ["string", "null"], "description": "scroll: down or up"}}}
+        return Tool("do_steps", f"Several actions on this page in one go, in order (at most {MAX_STEPS}): fill in a "
+                    "form's fields and press its button, pick a date then a time. Each is checked as if done alone; "
+                    "it stops at the first that fails or when the page moves to another address (the refs after it "
+                    "would be stale), and gives back the page as it is then, so no read_page is needed after it.",
+                    {"type": "object", "additionalProperties": False, "required": ["steps"], "properties": {
+                        "doing": {"type": ["string", "null"], "description":
+                                  "One short line for the user on what you're doing (under 60 characters)"},
+                        "steps": {"type": "array", "items": step}}}, do_steps)
 
     async def reopen(self) -> str:
         """After BROKEN browser errors in a row: the page closed and opened again at its address, once a phase."""
@@ -2358,6 +2422,21 @@ def _with_breakpoint(messages: list[dict]) -> list[dict]:
     return [*rest, {**last, "content": blocks}]
 
 
+def _sites(text: str) -> tuple[str, list[str]]:
+    """The errand's site and any others named with it: the model gave "trenitalia.com, italotreno.com" (2026-12-21),
+    which isn't one address. The first is where it starts; the others go in the task."""
+    found: list[str] = []
+    for piece in re.split(r"[,;\s]+|\band\b|\be\b", text.strip()):
+        try:
+            if piece and "." in piece and (site := site_of(piece)) not in found:
+                found.append(site)
+        except ValueError:
+            continue
+    if not found:
+        raise ValueError(f"not a web address: {text!r}")
+    return found[0], found[1:]
+
+
 def errand_tools(runner: ErrandRunner, current_conversation: Callable[[], str | None]) -> list[Tool]:
     """Aide's: start an errand, see how it goes, answer it, cancel it. `errand_go` (Confirm's) is in the registry
     for confirmed actions only: no agent is given it."""
@@ -2416,7 +2495,7 @@ def errand_tools(runner: ErrandRunner, current_conversation: Callable[[], str | 
              "`max_total` if they gave one: it gets ready ahead, the user confirms the limits once, and it buys at the "
              "sale. Not on shops whose terms forbid bots (Ticketmaster, Nike, adidas…): it says so.",
              _obj({"task": {"type": "string"}, "title": {"type": "string", "description": "e.g. \"USB-C cable\""},
-                   "site": {"type": ["string", "null"], "description": "e.g. amazon.it"},
+                   "site": {"type": ["string", "null"], "description": "one site, e.g. amazon.it (others in the task)"},
                    "drop_at": {"type": ["string", "null"], "description": "a timed drop: when the sale opens"},
                    "drop_until": {"type": ["string", "null"]},
                    "max_total": {"type": ["string", "null"], "description": "e.g. \"480 €\""}},
