@@ -61,7 +61,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   and parsed in two `aide.calworker` processes, since parsing in Aide's own held the GIL and stalled every request,
   and a week or more comes from shared 28-day blocks).
 - `channels/api.py` (FastAPI): the app's API, the only way in since the Discord bot was removed (2026-10-21).
-- `reminders.py`: reminders store and the sync rules. `scheduler.py`: background jobs (a push for reminders not yet on the phone).
+- `reminders.py`: reminders store and the sync rules. A reminder may carry a place (#56: name, point, radius,
+  arrive or leave; `create_reminder`'s `place`: "home" is `AIDE_HOME_ADDRESS`, "here" the phone's fix, else Maps),
+  which the phone writes to Apple Reminders as a location `EKAlarm`, so Reminders fires it with the app closed. `scheduler.py`: background jobs (a push for reminders not yet on the phone).
 - `push.py`: APNs sender and the devices table (off without `APNS_*` in `.env`; then nothing is pushed). A token APNs calls
   `BadDeviceToken` is tried on the other host and kept there if it works (the phone's Release build has sandbox tokens:
   every push refused 14–21 Dec 2026; the app now reads `aps-environment` from its profile). Every alert
@@ -71,7 +73,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   nothing of its own while the digest is on.
 - `photos.py`: photos for chat and food, files in `data/photos/` (backed up once each). `food.py`: meals and food goals (a food day runs 04:00 to 04:00: a snack after midnight is the day before's).
   `foods.py`: saved foods per 100 g with the usual portion, which meals are added up from (`tools/nutrition.py`: Open Food Facts).
-- `health.py`: Apple Health days, "usual" numbers, sleep and recovery. `wake.py`: the wake-up briefing.
+- `health.py`: Apple Health days, "usual" numbers, sleep and recovery; moods (#86, State of Mind, iOS 18+: `moods`
+  on each day, `mood_lines` for the health tool and the evening digest, used gently, never judged). `wake.py`: the wake-up briefing.
   `bedtime.py`: the steady wake time (learnt or set) and tonight's bedtime worked back from it, the evening nudge
   (a `bedtime` Live Activity or a push), the optional wind-down lock, each night against its plan.
   `nudges.py` (#84): what the devices need for their nudges (tonight's bedtime steps, an hour before to three hours
@@ -167,7 +170,9 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   `ssh cappa 'cd ~/Developer/aide && uv run --no-sync python -m aide.standing 7'` reads the ledger. Event triggers
   wait for its review. `AIDE_STANDING=off` leaves it out.
 - `routines.py`: routines (an agent's scheduled job, posting in its own chat, its log, and the same message in Aide's
-  home chat), their schedule and alerts.
+  home chat), their schedule and alerts. A routine's webhook (#62): `POST /v1/hooks/<id>` with its own secret (a
+  SHA-256 in `routines.hook_hash`, shown once; made in the routine's page), the body quoted after the prompt as data,
+  no page opened in such a run (`OUTSIDE_REFUSED`), one a minute, 12 a day; the tailnet only.
 - `activity.py`: the feed of what the agents did, behind `/v1/activity`; `/v1/approvals` gathers what waits for the user.
 - `objectives.py`: each specialist's objectives for the day, week and month: the store, progress from the data,
   and the planner (one model call per period, through `engine.py`, before the digest that opens it).
@@ -196,6 +201,11 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   are told what was sent; at the limit it asks "Go on?"; a broken phase is tried again once, while the plan's turn cap isn't a break: the phase carries on from the page; what only the user knows
   is asked once, first; `do_steps` does up to 8 page actions in one model call, each through its own tool's guard. `siteaccounts.py`: whether the browser is still logged in on each site (once a day and after a
   login, the fast model on its home page), on the Browser page and in an errand's first prompt.
+  `playbooks.py` (#90): what errands learnt on each site. After an errand ends done and verified, the fast model
+  rewrites the site's playbook (a route of at most 10 lines, at most 5 traps) from where each step was and what it did,
+  never what was typed; a failed one only adds watch-outs; lines with personal data or that read as skipping a check
+  are dropped. The next errand there gets it as hints under its task; two failures in a row cut it to its traps. Not
+  for Esse3. `GET`/`DELETE /v1/browser/playbooks/{site}`, `python -m aide.playbooks`.
   `browsing.py`: the page tools and their read-only guard, shared by errands and chat; in chat (#77) Aide's
   `look_at_page` (screenshots the model sees, the latest two in a turn, a line in the history) and `browse_page`
   (clicks through, refusing anything that buys, sends, signs up or logs in: that's `start_errand`), a page per

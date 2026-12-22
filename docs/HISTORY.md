@@ -675,3 +675,14 @@ whether its "tell"s were worth a message before step 2 lets it post (2 a day, 1 
 the database (26 s, ~53k tokens, mostly cache) watched a Facebook security mail and let a €0.01 parcel go. Step 2
 was built the same night but left off: a mode (`shadow`, `on`, `off`; Settings → Standing look), on posting a look's
 tells as one home-chat message in at most 2 looks a day, 1 pushed; the trial stays until the ledger is read.
+
+**Done, both sides (2026-12-22):** four issues built at once by agents, each on its own branch, reviewed and merged.
+Errands learn each site (#90, after Hermes Agent's skills): a playbook per site written by the fast model after a
+verified errand (only watch-outs after a failed one), checked for personal data and for anything that reads as
+skipping a check, given to the next errand there as hints; steps keep their page, and an errand 120 of them (was 60).
+Location reminders (#56): an optional `location` on a reminder, from home, here or Maps, written by the phone as an
+`EKStructuredLocation` alarm (Reminders' own location access; car-trigger alarms left alone; no editor, so no picker).
+Mood from Apple Health (#86, part 1): State of Mind as `moods` on the Health days upload, in the health tool and,
+gently, the evening digest; Journaling Suggestions left. Routine webhooks (#62): a secret per routine, the body fenced
+as data, no pages opened in such a run, 1 a minute and 12 a day, tailnet only (a Funnel on the hook path would open
+it to outside services); no App Intent yet, since `/run` waits for the whole run.
