@@ -672,4 +672,6 @@ on the plan gets a snapshot built in code, only the tools that read (`READS`, fr
 and `note`, and its ledger (`considered`): each thing weighed is nothing, watch until a time, prepared or tell, and
 nothing is prepared or told twice. A shadow week first: it posts and pushes nothing, so the ledger can be read for
 whether its "tell"s were worth a message before step 2 lets it post (2 a day, 1 push). The trial turn on a copy of
-the database (26 s, ~53k tokens, mostly cache) watched a Facebook security mail and let a €0.01 parcel go.
+the database (26 s, ~53k tokens, mostly cache) watched a Facebook security mail and let a €0.01 parcel go. Step 2
+was built the same night but left off: a mode (`shadow`, `on`, `off`; Settings → Standing look), on posting a look's
+tells as one home-chat message in at most 2 looks a day, 1 pushed; the trial stays until the ledger is read.
