@@ -150,7 +150,11 @@ enum LockClock {
     /// keeps them where they are).
     private static func times(of lock: ScreenLock, around now: Date, weeks: ClosedRange<Int>) -> [(Date, Date)] {
         guard !lock.once, lock.enabled else { return [] }
-        let calendar = Calendar.current
+        var calendar = Calendar.current
+        #if os(macOS)
+        // The server's time zone, as `MacWayOut.inHours`: changing the Mac's in System Settings doesn't move a lock.
+        calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? .current
+        #endif
         let today = calendar.startOfDay(for: now)
         // Calendar's weekday is 1 = Sunday; ISO's 1 = Monday.
         let iso = (calendar.component(.weekday, from: today) + 5) % 7 + 1
