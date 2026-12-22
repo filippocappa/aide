@@ -477,6 +477,8 @@ private struct ReminderLine: View {
                 Text(due.formatted(date: .omitted, time: .shortened))
                     .font(.system(size: 11)).monospacedDigit()
                     .foregroundStyle(late ? .red : .secondary)
+            } else if let place = reminder.location {
+                Text(place.text).font(.system(size: 11)).lineLimit(1).foregroundStyle(.secondary)
             }
         }
     }

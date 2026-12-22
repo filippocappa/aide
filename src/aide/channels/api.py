@@ -584,6 +584,15 @@ class DigestRunIn(BaseModel):
     kind: str = "daily"
 
 
+class ReminderPlaceIn(BaseModel):
+    """A location reminder's place (#56): Apple Reminders alerts on arriving at it or leaving it."""
+    name: str = Field(min_length=1)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    radius_m: float | None = Field(default=None, ge=0, le=100_000)  # null or 0: the system's own radius
+    proximity: Literal["arrive", "leave"] = "arrive"
+
+
 class ReminderChange(BaseModel):
     id: str | None = None
     apple_id: str | None = None
@@ -594,6 +603,7 @@ class ReminderChange(BaseModel):
     modified_at: str
     deleted: bool = False
     list: str | None = None
+    location: ReminderPlaceIn | None = None  # left out (an app from before places): the place stays as it is
 
 
 class LocationIn(BaseModel):

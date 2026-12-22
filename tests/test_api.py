@@ -543,7 +543,7 @@ def test_listing_reminders_attaches_them_and_history_keeps_them_up_to_date(env):
     (att,) = body["attachments"]
     assert att["type"] == "reminders" and [r["id"] for r in att["reminders"]] == [a.id, b.id]
     assert set(att["reminders"][0]) == {"id", "title", "notes", "due_at", "completed", "apple_id", "modified_at",
-                                        "deleted", "list"}  # the same Reminder object as /v1/reminders/sync
+                                        "deleted", "list", "location"}  # the same Reminder object as /v1/reminders/sync
     store.update(a.id, completed=True)  # ticked in the app afterwards
     user, reply = client.get("/v1/history", headers=AUTH).json()["messages"]
     assert user["attachments"] == []

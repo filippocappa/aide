@@ -783,6 +783,8 @@ struct Reminder: Codable, Identifiable, Hashable {
     var overdue: Bool
     /// Its Apple Reminders list, by name. Nil: the default list.
     var list: String?
+    /// Where it alerts, on arriving or leaving (#56). Nil: no place.
+    var location: ReminderPlace?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -796,12 +798,48 @@ struct Reminder: Codable, Identifiable, Hashable {
         deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
         overdue = try c.decodeIfPresent(Bool.self, forKey: .overdue) ?? false
         list = try c.decodeIfPresent(String.self, forKey: .list)
+        location = try? c.decodeIfPresent(ReminderPlace.self, forKey: .location)
     }
     private enum CodingKeys: String, CodingKey {
-        case id, title, notes, dueAt, completed, appleId, modifiedAt, deleted, overdue, list
+        case id, title, notes, dueAt, completed, appleId, modifiedAt, deleted, overdue, list, location
     }
 
     var dueDate: Date? { dueAt.flatMap(Wire.parse) }
+}
+
+/// A location reminder's place (docs/API.md, "Reminders"): Apple Reminders alerts on arriving at it or leaving it.
+struct ReminderPlace: Codable, Hashable {
+    var name: String
+    var lat: Double
+    var lon: Double
+    /// Metres; nil: the system's own radius.
+    var radiusM: Double?
+    /// "arrive" or "leave".
+    var proximity: String
+
+    init(name: String, lat: Double, lon: Double, radiusM: Double? = nil, proximity: String = "arrive") {
+        self.name = name
+        self.lat = lat
+        self.lon = lon
+        self.radiusM = radiusM
+        self.proximity = proximity
+    }
+
+    var leaving: Bool { proximity == "leave" }
+
+    /// "Arriving: Home", "Leaving: Uni", as Apple Reminders says it.
+    var text: String { "\(leaving ? "Leaving" : "Arriving"): \(name)" }
+
+    /// Nullable fields are always sent: a null radius is the system's own.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(lat, forKey: .lat)
+        try c.encode(lon, forKey: .lon)
+        try c.encode(radiusM, forKey: .radiusM)
+        try c.encode(proximity, forKey: .proximity)
+    }
+    private enum CodingKeys: String, CodingKey { case name, lat, lon, radiusM, proximity }
 }
 
 struct EventsResponse: Decodable {
@@ -2063,6 +2101,8 @@ struct ReminderChange: Encodable, Equatable {
     var modifiedAt: String
     var deleted: Bool
     var list: String?
+    /// The reminder's place from its location alarm, or nil (sent as null: the place is gone).
+    var location: ReminderPlace?
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -2075,8 +2115,11 @@ struct ReminderChange: Encodable, Equatable {
         try c.encode(modifiedAt, forKey: .modifiedAt)
         try c.encode(deleted, forKey: .deleted)
         try c.encodeIfPresent(list, forKey: .list)
+        try c.encode(location, forKey: .location)
     }
-    private enum CodingKeys: String, CodingKey { case id, appleId, title, notes, dueAt, completed, modifiedAt, deleted, list }
+    private enum CodingKeys: String, CodingKey {
+        case id, appleId, title, notes, dueAt, completed, modifiedAt, deleted, list, location
+    }
 }
 
 struct SyncRequest: Encodable {

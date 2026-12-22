@@ -127,6 +127,27 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(try JSONDecoder.api.decode(Reminder.self, from: Data(#"{"id":"b","title":"x"}"#.utf8)).list)
     }
 
+    func testRemindersCarryTheirPlaceBothWays() throws {
+        let r = try JSONDecoder.api.decode(Reminder.self, from: Data(#"""
+        {"id":"a","title":"Plants","location":{"name":"Home","lat":45.07,"lon":7.69,"radius_m":null,"proximity":"leave"}}
+        """#.utf8))
+        XCTAssertEqual(r.location, ReminderPlace(name: "Home", lat: 45.07, lon: 7.69, radiusM: nil, proximity: "leave"))
+        XCTAssertEqual(r.location?.text, "Leaving: Home")
+        XCTAssertNil(try JSONDecoder.api.decode(Reminder.self, from: Data(#"{"id":"b","title":"x"}"#.utf8)).location)
+
+        var change = ReminderChange(id: "a", appleId: "x-apple", title: "Plants", notes: "", dueAt: nil, completed: false,
+                                    modifiedAt: "2026-12-22T10:00:00Z", deleted: false)
+        func sent(_ c: ReminderChange) throws -> [String: Any] {
+            let obj = try JSONSerialization.jsonObject(with: JSONEncoder.api.encode(SyncRequest(cursor: nil, changes: [c])))
+            return try XCTUnwrap(((obj as? [String: Any])?["changes"] as? [[String: Any]])?.first)
+        }
+        XCTAssertTrue(try sent(change)["location"] is NSNull)  // null: no place on the phone
+        change.location = ReminderPlace(name: "Uni", lat: 45.0, lon: 7.6, radiusM: 200)
+        let place = try XCTUnwrap(try sent(change)["location"] as? [String: Any])
+        XCTAssertEqual(place["radius_m"] as? Double, 200)
+        XCTAssertEqual(place["proximity"] as? String, "arrive")
+    }
+
     private static let buffer = 1024.0 / 48_000 // one microphone buffer
 
     /// Feeds `db` for `seconds`; true if any buffer counted as talking.
