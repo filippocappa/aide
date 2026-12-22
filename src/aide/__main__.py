@@ -26,6 +26,7 @@ from .digest import DigestService, digest_schedule, evening_at
 from .drafts import Drafts
 from .engine import Engine
 from .errands import ErrandRunner, ErrandStore, errand_tools, purchase_tools
+from .playbooks import Playbooks
 from .siteaccounts import SiteAccounts
 from .pricewatch import PriceWatches, price_watch_tools
 from .releases import Releases, release_tools
@@ -342,6 +343,8 @@ def main() -> None:
         # Whether the browser is still logged in on each site: once a day, and after a login.
         errands.accounts = SiteAccounts(db.conn, settings.timezone, browser, client, settings.model, engine)
         errands.accounts.busy = errands.on_site
+        # What worked on each site, written by the fast model after an errand there, read by the next one (#90).
+        errands.playbooks = Playbooks(db.conn, settings.timezone, client, settings.model, engine)
         tools += release_tools(releases, errand_chat)
     else:
         log.warning("Playwright's Chromium not installed (uv run playwright install chromium): no browser errands")

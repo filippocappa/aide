@@ -43,6 +43,7 @@ from .browsing import (COMMIT_HINT, PLACED, PageGuard, _norm, at_checkout, commi
                        KEYS, page_tools, placed)
 from .db import utcnow
 from .engine import MaxTurns, PlanLimit
+from .playbooks import page_of
 from .tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     from .photos import PhotoStore
     from .push import Push
     from .esse3 import Esse3Reader
+    from .playbooks import Playbooks
     from .releases import Releases
     from .siteaccounts import SiteAccounts
 
@@ -85,7 +87,7 @@ MAX_SECONDS = 20 * 60
 MAX_ROUNDS = 60  # model calls in one stretch: reading the page isn't an action, so a long form gets here first
 STRETCHES = 4  # stretches in a phase: at MAX_ROUNDS it carries on from the page (the actions and the time still end it)
 MAX_STEPS = 8  # page actions in one do_steps call
-STEPS_KEPT = 60  # step lines kept on the errand
+STEPS_KEPT = 120  # step lines kept on the errand (the route from the start, for its site's playbook)
 SCREENSHOTS_SEEN = 2  # on OpenRouter, the model sees the latest screenshots; older ones become a line
 READS_KEPT = 3  # and the latest page listings in full; older ones their first lines
 CHECK_EVERY = 30  # seconds between the worker's looks at errands waiting on a Confirm or a reset
@@ -289,7 +291,7 @@ class ErrandStore:
         options      TEXT,              -- JSON: an ask_user question's answers
         choices      TEXT,              -- JSON: its answers as picture cards [{title, url, price, rating, note, image}]
         step         TEXT,              -- what it's doing now, one line
-        steps        TEXT NOT NULL DEFAULT '[]',  -- JSON [{ts, text}], the last STEPS_KEPT
+        steps        TEXT NOT NULL DEFAULT '[]',  -- JSON [{ts, text, doing, at}], the last STEPS_KEPT
         result       TEXT,              -- done / failed: the message for the user
         answer       TEXT,              -- the user's answer, for the next phase
         confirm      TEXT,              -- JSON: what waits for (or got) the Confirm: {action_id, label, total, ...}
@@ -375,13 +377,16 @@ class ErrandStore:
         self.conn.execute(f"UPDATE errands SET {sets} WHERE id = ?", (*changes.values(), errand_id))
         return self.get(errand_id)
 
-    def log(self, errand_id: int, text: str, counts: bool = True, doing: str | None = None) -> None:
+    def log(self, errand_id: int, text: str, counts: bool = True, doing: str | None = None,
+            at: str | None = None) -> None:
         """One step: the line for the card and the step log, and (`counts`) one of MAX_ACTIONS. `doing` is the
-        model's own line for the user, shown as the card's step instead of `text` (which the log keeps)."""
+        model's own line for the user, shown as the card's step instead of `text` (which the log keeps). `at`: the
+        page it happened on, without values (playbooks.page_of), for the site's playbook."""
         row = self.conn.execute("SELECT steps FROM errands WHERE id = ?", (errand_id,)).fetchone()
         if row is None:
             return
-        entry = {"ts": utcnow().isoformat(), "text": text[:200], **({"doing": doing[:120]} if doing else {})}
+        entry = {"ts": utcnow().isoformat(), "text": text[:200], **({"doing": doing[:120]} if doing else {}),
+                 **({"at": at} if at else {})}
         steps = json.loads(row["steps"])[-(STEPS_KEPT - 1):] + [entry]
         self.conn.execute("UPDATE errands SET steps = ?, step = ?, actions = actions + ?, updated_at = ? "
                           "WHERE id = ?", (json.dumps(steps), (doing or text)[:200], 1 if counts else 0,
@@ -555,6 +560,8 @@ class ErrandRunner:
         self._dropping: dict[int, asyncio.Task] = {}  # armed drops' phases, run beside the queue's errand
         self._unito: set[int] = set()  # errands given the server's UniTo login (`unito_login`)
         self.accounts: "SiteAccounts | None" = None  # whether Aide's browser is logged in on each site
+        self.playbooks: "Playbooks | None" = None  # what worked on each site, for the next errand there (#90)
+        self._learning: set[asyncio.Task] = set()
 
     # -- what the user and Aide do --------------------------------------------
 
@@ -1099,6 +1106,7 @@ class ErrandRunner:
             if e.get("esse3"):
                 self._esse3_ended(e, "finish", {"ok": ok, "result": result})
                 return
+            self._learn(e)
             activity.record(self.store.conn, "aide", "errand", e["title"], result, e["conversation"])
             purchase = self.store.purchase(e["confirm"]["purchase_id"]) \
                 if e["confirm"] and e["confirm"].get("purchase_id") else None
@@ -1200,11 +1208,26 @@ class ErrandRunner:
             asyncio.get_running_loop().create_task(self.browser.close(_owner(errand_id)))
             self._esse3_ended(e, "failed", {"result": text})
             return
+        self._learn(e)
         activity.record(self.store.conn, "aide", "errand", e["title"], text, e["conversation"])
         loop = asyncio.get_running_loop()
         loop.create_task(self.browser.close(_owner(errand_id)))
         loop.create_task(self._forget_unito(errand_id))
         loop.create_task(self._post(e, "An errand failed", text, card=True, push=f"Aide · {e['title']}"))
+
+    def _learn(self, e: dict) -> None:
+        """An errand ended done or failed: its sites' playbooks learn from it, in the background (playbooks.py)."""
+        if self.playbooks is None or e.get("esse3"):
+            return
+
+        async def learn() -> None:
+            try:
+                await self.playbooks.ended(e, verified(e))
+            except Exception:
+                log.exception("errand %s: the playbooks didn't learn from it", e["id"])
+        task = asyncio.get_running_loop().create_task(learn())
+        self._learning.add(task)
+        task.add_done_callback(self._learning.discard)
 
     def _close(self, errand_id: int, failed: bool, text: str) -> None:
         if run := self._runs.pop(errand_id, None):
@@ -1389,6 +1412,7 @@ class Phase:
         parts = [f"[{when:%a %d %b %Y %H:%M}] Errand #{e['id']}: {e['task']}"]
         if e["site"]:
             parts.append(f"Site: {e['site']}")
+        parts += self._playbooks(e)
         steps = [s["text"] for s in e["steps"] if s["text"] not in ("Starting", "Waiting to start", "Going on")]
         if steps:
             parts.append("What you've done so far, oldest first:\n" + "\n".join(f"- {s}" for s in steps[-40:]))
@@ -1424,6 +1448,18 @@ class Phase:
         parts.append(f"You have {left} browser actions left for this errand.")
         parts.append("Write for the user in English (each `doing`, questions, finish), though the page is Italian.")
         return "\n\n".join(parts)
+
+    def _playbooks(self, e: dict) -> list[str]:
+        """The site's playbook (and those of sites the task names) as hints under the task; the errand keeps which
+        it was given, so they're scored when it ends. Not for Esse3: its two clicks are laid out already."""
+        books = self.runner.playbooks
+        if books is None or e.get("esse3"):
+            return []
+        shown = books.for_errand(e["site"], e["task"])
+        given = self.store.get(self.errand_id)["progress"]
+        if new := [p["site"] for p in shown if p["site"] not in given.get("playbooks", [])]:
+            self.store.update(self.errand_id, progress={**given, "playbooks": [*given.get("playbooks", []), *new]})
+        return [books.line(p) for p in shown]
 
     async def carry_on(self) -> str:
         """The prompt for a fresh stretch of the same phase: the errand as it stands now, the page as it is."""
@@ -1503,7 +1539,8 @@ class Phase:
                 self._end("limit", {})  # the user is asked whether to go on
             raise ValueError(f"Out of browser actions ({MAX_ACTIONS}): finish now with what you have.")
         doing = " ".join(doing.split())[:90] if doing and doing.strip() else None
-        self.store.log(self.errand_id, text, counts, doing)
+        at = page_of((self.browser.where(self.owner) or {}).get("url"))
+        self.store.log(self.errand_id, text, counts, doing, at)
         self.browser.narrate(self.owner, doing)
         if run := self.runner._runs.get(self.errand_id):
             run.step(doing or text)
