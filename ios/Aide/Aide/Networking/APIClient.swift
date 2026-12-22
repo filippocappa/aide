@@ -1,5 +1,4 @@
 import Foundation
-import QuartzCore
 
 enum APIError: LocalizedError, Equatable {
     case notConfigured
@@ -289,7 +288,7 @@ final class APIClient {
     /// What the server said for `key` the last time it answered (`remembered`), and when: shown while it can't be
     /// reached. Nil when there's nothing kept, or it no longer reads.
     func cached<T: Decodable>(_ key: String, as type: T.Type = T.self) -> (T, Date)? {
-        let start = CACurrentMediaTime()
+        let start = Self.now()
         guard let (data, saved) = store?.load(key), let value = try? JSONDecoder.api.decode(T.self, from: data) else {
             return nil
         }
@@ -1832,8 +1831,11 @@ final class APIClient {
     /// Where each call's wait and JSON reading go: the app's performance log (`PerfLog`), nowhere in the extensions.
     static var timings: ((_ kind: String, _ fields: [String: Any]) -> Void)?
 
-    private static func ms(since start: CFTimeInterval) -> Double {
-        ((CACurrentMediaTime() - start) * 10_000).rounded() / 10
+    /// The monotonic clock CACurrentMediaTime reads, which watchOS doesn't have (#58).
+    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private static func ms(since start: TimeInterval) -> Double {
+        ((Self.now() - start) * 10_000).rounded() / 10
     }
 
     private func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
@@ -1858,7 +1860,7 @@ final class APIClient {
     private func fetch(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
-        let start = CACurrentMediaTime()
+        let start = Self.now()
         do {
             (data, response) = try await load(req)
         } catch let error as URLError {
@@ -1885,7 +1887,7 @@ final class APIClient {
 
     private func decode<T: Decodable>(_ data: Data, _ http: HTTPURLResponse) throws -> T {
         try check(data, http)
-        let start = CACurrentMediaTime()
+        let start = Self.now()
         defer {
             // Reading the JSON happens here, on the main thread: a long one is a stutter (Settings → Performance).
             let ms = Self.ms(since: start)

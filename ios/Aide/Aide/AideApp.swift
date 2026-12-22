@@ -97,6 +97,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if !env.settings.isPreview { env.live.start() }
         // Messages written offline go out in the background too, once the server answers (#80).
         Outbox.register(env)
+        // The Watch app (#58): its server and token, and the requests it makes through the phone.
+        WatchLink.shared.start(settings: env.settings)
         // The Control Center's meal buttons open the app and run here.
         MealLog.open = { [env] way in env.push.route = .meal(way) }
         return true

@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.filippocappa
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -35,6 +36,11 @@ targets:
       - target: LockShield
       - target: LockAction
       - target: UsageReport
+      # The Watch app (#58), in Aide.app's Watch folder: installed on the paired Watch with the phone's.
+      - target: AideWatch
+        copy:
+          destination: productsDirectory
+          subpath: $(CONTENTS_FOLDER_PATH)/Watch
       - package: SwiftMath
     info:
       path: Aide/Info.plist
@@ -255,6 +261,7 @@ targets:
           - Support/ScreenTimeExtras.swift
           - Support/ScreenTimeService.swift
           - Support/TouchTracker.swift
+          - Support/WatchLink.swift
           - Sync/ReminderSyncService.swift
           - Sync/PhoneCalendarService.swift
           - Views/LectureRecorderViews.swift
@@ -403,6 +410,69 @@ targets:
         CODE_SIGN_ENTITLEMENTS: SafariExtension/AideSafari.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
+  # The Watch app (#58): Today, habits, Talk to Aide. Its own server URL and token, handed over by the phone
+  # (Aide/Support/WatchLink.swift, WatchConnectivity) and kept in the Watch's keychain; it reaches the server itself,
+  # or through the phone when it can't (Watch/PhoneRelay.swift). The models and API client are the phone's.
+  AideWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - WatchShared
+      - Shared/WatchRelay.swift
+      - Aide/Models/Models.swift
+      - Aide/Networking/APIClient.swift
+      - Aide/Support/AppSettings.swift
+      - Aide/Support/Keychain.swift
+      - ScreenTime/ScreenLock.swift
+      - Aide/AppIcon.icon
+    dependencies:
+      - target: AideWatchWidgets
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Aide
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(AIDE_BUNDLE_ID)
+        # The keychain items the complications read too, in the Watch's own App Group.
+        AideKeychainService: $(AIDE_BUNDLE_ID)
+        AideAppGroup: group.$(AIDE_BUNDLE_ID)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(AIDE_BUNDLE_ID).watchkitapp
+            CFBundleURLSchemes: [aide]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(AIDE_BUNDLE_ID).watchkitapp
+        PRODUCT_NAME: AideWatch
+        CODE_SIGN_ENTITLEMENTS: Watch/AideWatch.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon  # Aide/AppIcon.icon, shared with the phone
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: YES
+  # The Watch's complications (#58): the next event, habits done today, Talk to Aide.
+  AideWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - WatchWidgets
+      - WatchShared
+      - Aide/Models/Models.swift
+      - Aide/Networking/APIClient.swift
+      - Aide/Support/AppSettings.swift
+      - Aide/Support/Keychain.swift
+      - ScreenTime/ScreenLock.swift
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Aide
+        AideKeychainService: $(AIDE_BUNDLE_ID)
+        AideAppGroup: group.$(AIDE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(AIDE_BUNDLE_ID).watchkitapp.widgets
+        CODE_SIGN_ENTITLEMENTS: WatchWidgets/AideWatchWidgets.entitlements
+        SKIP_INSTALL: YES
   AideTests:
     type: bundle.unit-test
     platform: iOS
@@ -442,5 +512,11 @@ schemes:
               pluginkit -r "$app/Contents/PlugIns/AideSafari.appex"
               /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app"
             ) >/dev/null 2>&1 &
+    run:
+      config: Debug
+  AideWatch:
+    build:
+      targets:
+        AideWatch: all
     run:
       config: Debug
