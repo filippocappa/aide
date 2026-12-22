@@ -690,3 +690,25 @@ it to outside services); no App Intent yet, since `/run` waits for the whole run
 **Done, app (2026-12-22):** the Watch app (#58), by a fifth agent the same day: Today, habits and Talk to Aide, with
 complications. The Watch reaches Aide through the phone (only the phone has Tailscale), straight when the phone is
 away; Talk is sent as a spoken turn, so it's quick (Haiku). Built for the simulator, not yet installed.
+
+**Done, both sides (2026-12-23):** a bug hunt. Six read-only agents went over the server's chat core, API and
+browser guards, study, daily life, the phone and Watch app, and the Mac's enforcement (~55 findings, the worst
+checked by hand). Two rounds of fixes, each with a test on the server: the browser could still press a committing
+button without Confirm (a "dropdown option" that was a button, Enter on a focused button, a long aria-label, "the
+rest like it" with an empty total on any site, a confirmed total matched by the unit price); a queued action's
+target was a bare id, so "forget memory 3" was replaced by "delete meal 3"; one bad Esse3 page wiped the sign-up
+wants; a page tidy or merge overwrote text typed while the model worked; Confirm now claims an action (`running`)
+so it never runs twice, and one cut off by a restart is told, not rerun; a turn that broke after tools ran is kept
+(no double event on Try again, no routine retry); unread calendars no longer look like deleted events (leave-now,
+the countdown, the timetable); the standing look's ledger re-tells after a failed post; Moodle errors per course;
+"I was right" changes the schedule; a late evening digest is about the right day; exam sign-ups aren't confirmed by
+voice; webhook runs can't write memory or routines. App (built, not installed): New chat deleted a routine's chat
+(and the routine); offline messages left the queue before the server had them; the Mac keeps its locks on disk
+(offline restarts held nothing), resends limit hits, and takes lock and limit days in Rome time.
+Left (tier 3): `youtube.com.` (trailing dot) passes site rules; video after 30 min idle isn't counted; deleting the
+extension folder gives a setup hour again; channel rules after the extension's worker restarts; per-profile
+extension check; the Watch loses Confirm on returning to Talk and big relayed replies; Reminders lists deleted on
+the phone; the sidebar emptied by one failed load; one bad attachment fails a history; `audit_log` never pruned and
+the home chat loaded whole each turn; mail finds (round-trip "changed", cancellations repeated); `week_80/95` pushes
+twice; a break ends the lock's Live Activity; the hook rate limit read before the body; UniTo cookies left after a
+restart mid-errand; `browse_page` reaching private hosts by name.
