@@ -1,6 +1,7 @@
 import re
 from datetime import timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -344,3 +345,19 @@ async def test_turns_in_different_chats_run_at_once_and_one_chat_takes_turns(db)
     await one
     await two
     assert started == ["a", "a"]
+
+
+async def test_a_queued_action_only_replaces_one_on_the_same_kind_of_thing():
+    async def act(**_):
+        return "done"
+    number = {"type": "object", "properties": {}}
+    tools = ToolRegistry([Tool("delete_lecture", "l", number, act, confirm=True, target_arg="lecture_id"),
+                          Tool("delete_meal", "d", number, act, confirm=True, target_arg="meal_id")])
+    db = Database(":memory:")
+    agent = Agent(FakeClient([]), db, tools, model="m", delegate=False, tz=ZoneInfo("Europe/Rome"))
+    await agent._run_tool("aide", "main", "delete_lecture", {"lecture_id": 3})
+    await agent._run_tool("aide", "main", "delete_meal", {"meal_id": 3})
+    assert [a["tool"] for a in db.pending_actions("main", timedelta(hours=1))] == ["delete_lecture", "delete_meal"]
+    await agent._run_tool("aide", "main", "delete_meal", {"meal_id": 3})
+    assert [a["tool"] for a in db.pending_actions("main", timedelta(hours=1))] == ["delete_lecture", "delete_meal"]
+    db.close()

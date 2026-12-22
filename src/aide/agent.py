@@ -1479,7 +1479,8 @@ class Agent:
             log.warning("tool %s rejected: %s", name, e)
             self.db.audit(name, args, f"Error: {e}", True)
             return f"Error: {e}", True
-        target = str(args[tool.target_arg]) if tool.target_arg else None
+        # Named by the argument: "forget memory 3" mustn't be replaced by "delete meal 3".
+        target = f"{tool.target_arg}:{args[tool.target_arg]}" if tool.target_arg else None
         action_id, replaced = self.db.add_pending(channel, name, args, summary, target, self._conversation, agent)
         self.db.audit(name, args, f"queued #{action_id}: {summary}")
         activity.record(self.db.conn, agent, "queued", summary, conversation=self._conversation or channel)
