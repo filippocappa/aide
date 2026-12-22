@@ -831,8 +831,10 @@ async def digest_schedule(service: DigestService, push: Push | None = None) -> N
                     continue
                 if kind in failed and now - failed[kind] < RETRY:
                     continue
+                # An evening digest caught up after midnight is still the slot's: about the day after the slot's date.
+                late = kind == "evening" and slot.date() != now.date()
                 try:
-                    digest = await service.generate(kind)
+                    digest = await service.generate(kind, now=slot.astimezone(timezone.utc) if late else None)
                 except Exception:
                     log.exception("%s digest failed", kind)
                     failed[kind] = now
@@ -848,7 +850,7 @@ async def digest_schedule(service: DigestService, push: Push | None = None) -> N
                 await service.announce(kind, digest["greeting"])
                 if push:
                     try:
-                        await push.send_digest(kind, digest["greeting"], period(kind, now).start)
+                        await push.send_digest(kind, digest["greeting"], period(kind, slot if late else now).start)
                     except Exception:
                         log.exception("%s digest push failed", kind)
         except Exception:

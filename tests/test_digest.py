@@ -450,3 +450,27 @@ def test_opening_from_the_digest_doesnt_repeat_a_greeting_already_in_the_home_ch
     assert first["id"] == again["id"]
     history = client.get(f"/v1/history?conversation_id={again['id']}", headers=AUTH).json()["messages"]
     assert [m["text"] for m in history] == ["Tomorrow is light."]
+
+
+async def test_an_evening_digest_caught_up_the_next_day_is_still_about_that_day(env, monkeypatch):
+    make, _, _ = env
+    _, service, _ = make([done("Evening.\n---\n- ahead")])
+    now = datetime.now(ROME)
+    off = {"enabled": False, "time": "00:00"}
+    at = now + timedelta(minutes=2)  # so the latest slot was yesterday (as after midnight)
+    service.save_settings({"daily": off, "evening": {"enabled": True, "time": f"{at:%H:%M}"},
+                           "weekly": {**off, "weekday": 1}, "monthly": {**off, "day": 1}})
+    pushed = []
+
+    class Push:
+        async def send_digest(self, kind, greeting, month=None):
+            pushed.append(month)
+    slot = latest_slot("evening", {"time": f"{at:%H:%M}"}, now)
+    monkeypatch.setattr(digest_mod, "TICK", 0)
+    monkeypatch.setattr(digest_mod, "CATCH_UP", timedelta(hours=25))
+    task = asyncio.create_task(digest_mod.digest_schedule(service, Push()))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    task.cancel()
+    assert datetime.fromisoformat(service.latest("evening")["generated_at"]) == slot
+    assert pushed == [slot.date() + timedelta(days=1)]
