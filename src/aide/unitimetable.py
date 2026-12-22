@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from .icloud import unread
+
 log = logging.getLogger(__name__)
 
 BASE = "https://unito.prod.up.cineca.it/api"
@@ -115,10 +117,12 @@ def timetable_tools(timetable: UniTimetable, study, cal, tz: ZoneInfo):
                     "timetable and AIDE_UNITO_TIMETABLE needs its id).")
         courses = [c["name"] for c in await study.courses()] if study else []
         have: list[CalEvent] = []
+        blind = False  # the study calendar couldn't be read: what's in it isn't known, so nothing is added
         if cal is not None:
-            have = [e for e in await asyncio.to_thread(
+            found_events = await asyncio.to_thread(
                 cal.events, datetime.combine(start, time.min, tz), datetime.combine(end + timedelta(days=1), time.min, tz))
-                    if e.calendar == study.study_calendar and not e.all_day]
+            blind = study.study_calendar in unread(found_events)
+            have = [e for e in found_events if e.calendar == study.study_calendar and not e.all_day]
 
         def there(l: Lecture, title: str) -> bool:
             return any(abs(local(e.start) - l.start) < timedelta(minutes=30) and (
@@ -139,7 +143,7 @@ def timetable_tools(timetable: UniTimetable, study, cal, tz: ZoneInfo):
                 lines.append(line + ": already in the calendar")
                 skipped += 1
                 continue
-            if add and cal is not None:
+            if add and cal is not None and not blind:
                 notes = " · ".join(filter(None, (where, ", ".join(l.teachers))))
                 ev = await asyncio.to_thread(cal.create, study.study_calendar, title, l.start, l.end, "", notes)
                 added.append(ev)
@@ -148,7 +152,10 @@ def timetable_tools(timetable: UniTimetable, study, cal, tz: ZoneInfo):
                 lines.append(line)
         head = f"The user's lectures from the university's timetable, {start:%a %d %b} to {end:%a %d %b}:"
         foot = []
-        if added:
+        if blind:
+            foot.append(f"The {study.study_calendar} calendar couldn't be read just now: what's already in it isn't "
+                        "known" + (", so nothing was added. Try again in a few minutes." if add else "."))
+        elif added:
             foot.append(f"Added {len(added)} to the {study.study_calendar} calendar"
                         + (f"; {skipped} were already there." if skipped else "."))
         elif add:

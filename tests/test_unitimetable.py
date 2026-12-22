@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from aide.icloud import CalEvent
+from aide.icloud import CalEvent, Events
 from aide.unitimetable import UniTimetable, course_for, parse, timetable_tools
 
 ROME = ZoneInfo("Europe/Rome")
@@ -101,3 +101,12 @@ async def test_an_empty_week_says_why():
     timetable, _ = planner([])
     (tool,) = timetable_tools(timetable, Study(), Cal(), ROME)
     assert "no lectures" in await tool.handler(start_date="2026-12-21")
+
+
+async def test_nothing_is_added_when_the_study_calendar_cant_be_read():
+    timetable, _ = planner(WEEK)
+    cal = Cal()
+    cal.events = lambda start, end: Events([], unread={"Work"})
+    (tool,) = timetable_tools(timetable, Study(), cal, ROME)
+    out = await tool.handler(start_date="2026-11-09", add=True)
+    assert cal.made == [] and "nothing was added" in out

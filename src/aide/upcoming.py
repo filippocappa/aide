@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .db import utcnow
+from .icloud import Events, unread
 from .live import LiveActivities, unix
 
 log = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ class EventWatcher:
         by_uid = {e.uid: e for e in events}
         for uid, row in on.items():
             e = by_uid.get(uid)
+            if e is None and unread(events) and now < datetime.fromisoformat(row["starts"]) + SHOWN:
+                continue  # its calendar may be the one that couldn't be read: not gone
             if e is None or not counts(e) or self._tram(e):
                 await self._end(row, now, now)  # gone, or the tram's countdown takes over
             elif e.start.astimezone(timezone.utc) <= now:
@@ -99,7 +102,7 @@ class EventWatcher:
             except Exception:
                 log.warning("event activities: couldn't read the calendar", exc_info=True)
                 return None
-            self._events = (now, [e for e in found if not e.all_day])
+            self._events = (now, Events([e for e in found if not e.all_day], unread(found)))
         return self._events[1]
 
     def _tram(self, e) -> bool:

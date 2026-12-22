@@ -7,7 +7,7 @@ from aide.agent import Agent
 from aide.channels.api import create_app
 from aide.db import utcnow
 from aide.digest import Travel
-from aide.icloud import CalEvent
+from aide.icloud import CalEvent, Events
 from aide.leave import LeaveWatcher
 from aide.reminders import ReminderStore
 from aide.tools import ToolRegistry
@@ -274,3 +274,15 @@ async def test_not_going_ends_the_alert_and_the_days_others_there(leave):
     own = alerts.create("1", "4", "08:15", now=utcnow())
     assert c.post(f"/v1/transit/alerts/{own['id']}/not-going", headers=AUTH).json() == {"ok": True, "today": False}
     assert c.post("/v1/transit/alerts/999/not-going", headers=AUTH).status_code == 404
+
+
+async def test_an_unread_calendar_takes_no_alert_away(leave):
+    make, (db, timetable, location, alerts, push) = leave
+    cal = FakeCal(lecture())
+    w = make(cal, FakeMaps(ride()))
+    location.save(*HOME, 10, at(7, 25))
+    await w.tick(utc(at(7, 30)))
+    assert len(alerts.all()) == 1
+    cal.events = lambda start, end: Events([], unread={"Work"})
+    await w.tick(utc(at(7, 40)))
+    assert len(alerts.all()) == 1 and db.conn.execute("SELECT COUNT(*) FROM leave_plans").fetchone()[0] == 1

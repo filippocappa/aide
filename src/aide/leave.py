@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 
 from .db import utcnow
 from .digest import ARRIVE_EARLY, AWAY, Travel
+from .icloud import unread
 from .transit import (AT_STOP, BUFFER, FIX_AGE, FIX_USABLE, WINDOW, AlertStore, Location, Walks, line_key, metres)
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,7 @@ class LeaveWatcher:
         self.travel_plan, self.study_calendar = travel_plan, study_calendar
         self.conn.executescript(SCHEMA)
         self._events: tuple[datetime, list[dict]] | None = None
+        self._unread: frozenset[str] = frozenset()  # calendars the last read couldn't get
         self._routes: dict[tuple[str, str], tuple[datetime, tuple[float, float], list[dict]]] = {}
         self._spots: dict[str, tuple[float, float] | None] = {}
         self._plans: dict[tuple[str, str], Travel] = {}
@@ -144,6 +146,7 @@ class LeaveWatcher:
             except Exception:
                 log.warning("leave-now: couldn't read the calendar", exc_info=True)
                 return None
+            self._unread = unread(found)
             self._events = (now, [{"uid": e.uid, "title": e.title, "calendar": e.calendar,
                                    "location": e.location.strip(), "start": e.start.astimezone(timezone.utc),
                                    "end": e.end.astimezone(timezone.utc)}
@@ -163,7 +166,10 @@ class LeaveWatcher:
     def _drop_moved(self, events: list[dict], now: datetime) -> None:
         """An event that moved or went: its alert goes too. Plans for events long past are forgotten."""
         keys = {self._key(e) for e in events}
-        for r in self.conn.execute("SELECT * FROM leave_plans WHERE starts > ?", (now.isoformat(),)).fetchall():
+        # A plan doesn't say its event's calendar: with any unread, a missing event may only be unknown.
+        plans = [] if self._unread else \
+            self.conn.execute("SELECT * FROM leave_plans WHERE starts > ?", (now.isoformat(),)).fetchall()
+        for r in plans:
             if (r["event"], r["starts"]) in keys:
                 continue
             if r["alert"] is not None:

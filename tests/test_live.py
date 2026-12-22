@@ -930,3 +930,19 @@ async def test_no_lock_countdown_when_turned_off_or_nearly_over(env):
     assert apns.requests == []  # a minute left
     await watcher.tick(utc(eleven + timedelta(minutes=2)))
     assert len(apns.requests) == 1
+
+
+async def test_an_unread_calendar_leaves_the_event_countdown(env):
+    from aide.icloud import Events
+    from aide.upcoming import EventWatcher
+    db, _, live, apns = env
+    nine = datetime(2026, 10, 27, 9, 0, tzinfo=ROME)
+    cal = Cal(event(nine))
+    live.set_start_token("event", START, "sandbox")
+    watcher = EventWatcher(db.conn, ROME, cal, live)
+    await watcher.tick(utc(nine - timedelta(minutes=10)))
+    live.register(aps(apns)[0]["attributes"]["key"], ACTIVITY, "sandbox")
+    cal.events = lambda start, end: Events([], unread={"Work"})
+    watcher._events = None
+    await watcher.tick(utc(nine - timedelta(minutes=5)))
+    assert [a["event"] for a in aps(apns)] == ["start"]
