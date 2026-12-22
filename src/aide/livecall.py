@@ -42,8 +42,9 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE INDEX IF NOT EXISTS calls_conversation ON calls (conversation, started_at);
 """
 
-# Money and messages that leave are confirmed on the screen only, never by a spoken yes.
-SCREEN_ONLY = {"errand_go", "errand_drop", "send_mail", "reply_mail", "send_draft"}
+# Money, messages that leave and exam sign-ups are confirmed on the screen only, never by a spoken yes.
+SCREEN_ONLY = {"errand_go", "errand_drop", "send_mail", "reply_mail", "send_draft", "sign_up_for_exam",
+               "cancel_exam_signup"}
 PIECE_CHARS = 1200  # one append to the voice (its limit is 500 tokens)
 PIECES = 3  # a longer answer is cut and ends with "The rest is in the chat."
 SETTLE = 0.7  # quiet after the last words that ends an utterance

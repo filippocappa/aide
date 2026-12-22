@@ -8,7 +8,7 @@ from aide import livecall
 from aide.agent import Agent
 from aide.channels.api import create_app
 from aide.db import Database
-from aide.livecall import (Audio, CallStore, Delegation, Heard, LiveCall, LiveCalls, instructions, pieces,
+from aide.livecall import (SCREEN_ONLY, Audio, CallStore, Delegation, Heard, LiveCall, LiveCalls, instructions, pieces,
                            speakable, unconfirmed)
 from aide.reminders import ReminderStore
 from aide.tools import Tool, ToolRegistry
@@ -375,3 +375,7 @@ def test_turning_live_calls_off_and_on():
             break
         time.sleep(0.01)
     assert synced == [False, False, True]  # off, on (loading), and again once the voice is ready
+
+
+def test_exam_sign_ups_are_never_confirmed_by_voice():
+    assert {"sign_up_for_exam", "cancel_exam_signup"} <= SCREEN_ONLY
