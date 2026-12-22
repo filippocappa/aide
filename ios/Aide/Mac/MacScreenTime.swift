@@ -64,9 +64,12 @@ final class ScreenTimeService: ObservableObject {
     private var needsAnotherSync = false
     private var limitCheck: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
+    /// The day the server last answered (`KeptLocks`).
+    private var keptDay = ""
 
     init(api: APIClient) {
         self.api = api
+        loadKept()
         poll = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
@@ -99,10 +102,8 @@ final class ScreenTimeService: ObservableObject {
                 try? await Task.sleep(for: .seconds(20))
             }
         }
-        if !testLocks.isEmpty {
-            locks = testLocks
-            tick()
-        }
+        if !testLocks.isEmpty && locks.isEmpty { locks = testLocks }
+        if !locks.isEmpty { tick() }
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 Task { @MainActor [weak self] in self?.tick() }
@@ -277,6 +278,7 @@ final class ScreenTimeService: ObservableObject {
                 let got = try await api.spentLock(id, minutes: minutes)
                 unsentFree[id, default: 0] -= Double(minutes) * 60
                 locks = locks.map { $0.id == got.id ? got : $0 }
+                keep() // or a restart offline would give these minutes back
             } catch APIError.server(let code, _) where code == 400 || code == 404 {
                 unsentFree[id] = 0  // over, or gone: nothing to count
             } catch {
@@ -443,6 +445,40 @@ final class ScreenTimeService: ObservableObject {
                                 uniquingKeysWith: { a, _ in a })
     }
 
+    // MARK: Kept on disk
+
+    /// The server's last answer, so a restart while it can't be reached (the Mac's, Aide Guard's) still enforces.
+    /// The next answer replaces it.
+    private struct KeptLocks: Codable {
+        let day: String
+        let locks: [ScreenLock]
+        let limits: [ScreenLimit]
+        let rations: [ScreenRation]
+    }
+
+    private static let keptFile = URL.applicationSupportDirectory.appending(path: "Aide/locks.json")
+
+    private func loadKept() {
+        guard let data = try? Data(contentsOf: Self.keptFile),
+              let kept = try? JSONDecoder().decode(KeptLocks.self, from: data) else { return }
+        keptDay = kept.day
+        take(kept.locks)
+        limits = kept.limits
+        rations = kept.rations
+        // "Ended early for today" only on the day it was said.
+        let today = MacUsage.key(Date())
+        for limit in limits where limit.openToday && kept.day == today { limitOpened[limit.id] = today }
+    }
+
+    private func keep() {
+        let kept = KeptLocks(day: keptDay, locks: locks.filter { $0.id >= 0 } + phoneParts.values, limits: limits,
+                             rations: rations)
+        guard let data = try? JSONEncoder().encode(kept) else { return }
+        try? FileManager.default.createDirectory(at: Self.keptFile.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? data.write(to: Self.keptFile, options: .atomic)
+    }
+
     /// The server's locks, then what holds now.
     func sync() async {
         await sendOpens()
@@ -478,6 +514,8 @@ final class ScreenTimeService: ObservableObject {
                 lockApps = lockApps.filter { known.contains($0.key) }
                 MacLockApps.perLock = lockApps
             }
+            keptDay = today
+            keep()
         } catch APIError.server(404, _) {
             return // an older server, without locks
         } catch {
