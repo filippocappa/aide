@@ -175,27 +175,39 @@ def test_no_start_token_is_not_retried(env):
     assert [c[0] for c in live.calls] == ["start"]
 
 
-def test_objective_counts_rounds(env):
+@pytest.fixture
+def frozen(monkeypatch):
+    """The objectives' clock stands at T0, so "today" is the day the rounds ran (not so just after midnight)."""
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return T0.astimezone(tz)
+
+    monkeypatch.setattr("aide.objectives.datetime", Frozen)
+    monkeypatch.setattr("aide.objectives.utcnow", lambda: T0)
+
+
+def test_objective_counts_rounds(env, frozen):
     store, _, course = env
     objectives = ObjectiveStore(store.conn, ROME)
-    today = datetime.now(ROME).date()
+    today = T0.astimezone(ROME).date()
     o = objectives.add("professor", "week", today, "4 rounds of macro this week",
                        measure={"type": "focus", "course": course}, target=4)
     assert objectives.as_json(o)["progress"] == 0
-    start = datetime.now(timezone.utc) - timedelta(hours=3)
+    start = T0 - timedelta(hours=3)
     store.start(course, 25, 5, 2, now=start)
     j = objectives.as_json(o)
     assert j["progress"] == 2 and j["measure"]["label"] == "focus rounds on macroeconomics"
 
 
-def test_objective_counts_minutes(env):
+def test_objective_counts_minutes(env, frozen):
     store, _, course = env
     objectives = ObjectiveStore(store.conn, ROME)
-    today = datetime.now(ROME).date()
+    today = T0.astimezone(ROME).date()
     o = objectives.add("professor", "day", today, "Study macro for 1h30",
                        measure={"type": "focus", "course": course, "unit": "min"}, target=90)
     assert o["measure"] == {"type": "focus", "course": course, "unit": "min"}
-    start = datetime.now(timezone.utc) - timedelta(minutes=40)
+    start = T0 - timedelta(minutes=40)
     store.start(course, 25, 5, 2, now=start)  # a round done, 10 min into the second
     j = objectives.as_json(o)
     assert j["progress"] == 35 and j["measure"]["label"] == "minutes of focus on macroeconomics"

@@ -278,13 +278,21 @@ def test_a_failed_turn_can_be_sent_again(env):
     assert client.post("/v1/chat", json=ask, headers=AUTH).json()["reply"] == "Hello."
 
 
-def test_a_message_written_offline_says_when(env):
+def test_a_message_written_offline_says_when(env, monkeypatch):
+    noon = datetime.now(ROME).replace(hour=12, minute=0, second=0, microsecond=0)
+
+    class Noon(datetime):  # just after midnight, 35 minutes ago was yesterday and the stamp says the day too
+        @classmethod
+        def now(cls, tz=None):
+            return noon.astimezone(tz)
+
+    monkeypatch.setattr("aide.agent.datetime", Noon)
     client, agent, _ = env([done("ok"), done("Title")])
-    written = (datetime.now(ROME) - timedelta(minutes=35)).replace(second=0, microsecond=0)
+    written = noon - timedelta(minutes=35)
     client.post("/v1/chat", json={"text": "remind me in an hour", "written_at": written.isoformat()}, headers=AUTH)
     first = agent.db.history(agent.db.current_conversation(CONVERSATION, agent.idle))[0]["content"]
     assert f", written {written:%H:%M} while offline" in first
-    client.post("/v1/chat", json={"text": "now", "written_at": datetime.now(ROME).isoformat()}, headers=AUTH)
+    client.post("/v1/chat", json={"text": "now", "written_at": noon.isoformat()}, headers=AUTH)
     last = [m for m in agent.db.history(agent.db.current_conversation(CONVERSATION, agent.idle))
             if m["role"] == "user"][-1]["content"]
     assert "written" not in last
