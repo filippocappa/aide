@@ -161,6 +161,22 @@ final class APIClient {
         try await send("POST", "/v1/routines/\(id)/run", body: EmptyBody(), timeout: 120)
     }
 
+    /// Gives the routine a webhook, or a new secret for it (the old one stops working): the secret is in this answer only.
+    func makeRoutineHook(_ id: Int) async throws -> RoutineHookMade {
+        try await send("POST", "/v1/routines/\(id)/hook", body: EmptyBody())
+    }
+
+    func dropRoutineHook(_ id: Int) async throws -> Routine {
+        let gone: RoutineHookGone = try await send("DELETE", "/v1/routines/\(id)/hook", body: EmptyBody())
+        return gone.routine
+    }
+
+    /// A path on the server as a full address, for something outside the app to call (a routine's webhook).
+    func address(_ path: String) -> String? {
+        guard let cfg = config() else { return nil }
+        return cfg.baseURL.absoluteString.trimmingSuffix("/") + path
+    }
+
     func confirm() async throws -> ActionResult {
         try await send("POST", "/v1/confirm", body: EmptyBody(), timeout: 120)
     }

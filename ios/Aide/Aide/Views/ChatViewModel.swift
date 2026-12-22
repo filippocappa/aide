@@ -750,6 +750,21 @@ final class ChatViewModel: ObservableObject {
         await loadRoutines()
     }
 
+    /// Gives the routine a webhook, or a new secret (the old one stops working). The secret comes back this once.
+    func makeHook(_ routine: Routine) async throws -> RoutineHookMade {
+        let made = try await api.makeRoutineHook(routine.id)
+        if let i = routines.firstIndex(where: { $0.id == routine.id }) { routines[i] = made.routine }
+        return made
+    }
+
+    func dropHook(_ routine: Routine) async throws {
+        let changed = try await api.dropRoutineHook(routine.id)
+        if let i = routines.firstIndex(where: { $0.id == routine.id }) { routines[i] = changed }
+    }
+
+    /// A server path as the full address (on this app's server URL).
+    func address(_ path: String) -> String? { api.address(path) }
+
     /// Runs it now; returns the chat it posted in, or nil when a watch found nothing to say.
     func run(_ routine: Routine) async throws -> String? {
         let result = try await api.runRoutine(routine.id)
