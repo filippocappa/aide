@@ -482,6 +482,7 @@ final class ScreenTimeService: ObservableObject {
     /// The server's locks, then what holds now.
     func sync() async {
         await sendOpens()
+        await sendHits()
         do {
             let list = try await api.locks()
             take(list.locks)
@@ -722,25 +723,36 @@ final class ScreenTimeService: ObservableObject {
         endRationOpens()
         let now = Date()
         let today = MacUsage.key(now)
-        var reached: [UsageUpload.Hit] = []
+        var reached = false
         if !enforces { limitHits = MacLockApps.limitHits }
         for limit in limits where enforces && limit.enabled && limit.counts(on: now) && limitHits[limit.id]?.date != today {
             let apps = apps(for: limit)
             guard !apps.isEmpty,
                   MacUsage.shared.limitSeconds(limit.id, apps: apps, on: now) >= Double(limit.minutes) * 60 else { continue }
             limitHits[limit.id] = MacLimitHit(date: today, at: now)
-            reached.append(.init(id: limit.id, date: today, at: now.formatted(.iso8601)))
+            reached = true
         }
-        if !reached.isEmpty {
+        if reached {
             limitHits = limitHits.filter { $0.value.date >= MacUsage.key(now.addingTimeInterval(-7 * 86400)) }
             MacLockApps.limitHits = limitHits
             MacGuard.tell()
-            Task { try? await api.uploadUsage(UsageUpload(days: [], limits: reached)) }
+            Task { await sendHits() }
         }
         let held = Set(limits.filter { limit in
             limit.enabled && limit.counts(on: now) && limitHits[limit.id]?.date == today && limitOpened[limit.id] != today
         }.map(\.id))
         if held != heldLimits { heldLimits = held }
+    }
+
+    /// Limits reached here that the server hasn't had (offline then): kept with the hit, sent until it answers.
+    private func sendHits() async {
+        guard enforces else { return }
+        let waiting = limitHits.filter { $0.value.sent != true }
+        guard !waiting.isEmpty else { return }
+        let hits = waiting.map { UsageUpload.Hit(id: $0.key, date: $0.value.date, at: $0.value.at.formatted(.iso8601)) }
+        guard (try? await api.uploadUsage(UsageUpload(days: [], limits: hits))) != nil else { return }
+        for (id, hit) in waiting where limitHits[id]?.date == hit.date { limitHits[id]?.sent = true }
+        MacLockApps.limitHits = limitHits
     }
 
     /// A limit's Mac apps. Not while it holds: that would be ending it early.
@@ -844,6 +856,8 @@ struct MacHold: Equatable {
 struct MacLimitHit: Codable {
     let date: String
     let at: Date
+    /// The server has it.
+    var sent: Bool? = nil
 }
 
 /// What the Mac's locks cover, kept in the app's defaults (the Guard reads them, `MacGuard.defaults`): the phone's
