@@ -298,11 +298,21 @@ final class ChatViewModel: ObservableObject {
 
     // MARK: Conversations
 
+    /// The open chat, when it's a digest greeting opened here that you never answered: safe to delete. Never just any
+    /// chat with one message from Aide: a routine's or a course's chat looks the same, and the server deletes the
+    /// routine with its chat.
+    private var unansweredDigest: String? {
+        guard openedDigest != nil, let id = conversationID, !isHome, !isSending, queued.isEmpty,
+              messages.count == 1, messages[0].role == .assistant, messages[0].routine == nil else { return nil }
+        let row = conversations.first { $0.id == id }
+        return row?.routine == nil && row?.course == nil ? id : nil
+    }
+
     /// A new chat opens with Pebble's digest greeting (docs/API.md, "Opening a chat with it"): the morning
     /// one before 17:00, the evening one after. A digest-only chat you never answered is cleared away first,
     /// so tapping New chat repeatedly doesn't pile them up. If the server can't, it's a blank chat as before.
     func startNewChat(digest kind: String? = nil) async {
-        let unanswered = messages.count == 1 && messages[0].role == .assistant && !isHome ? conversationID : nil
+        let unanswered = unansweredDigest
         reset()
         agentID = orchestrator.id
         isChatOpen = true
@@ -321,7 +331,7 @@ final class ChatViewModel: ObservableObject {
     /// A blank chat with a specialist (or Aide, without the digest greeting). The server conversation is created
     /// with the first message.
     func newChat(with agent: Agent) async {
-        let unanswered = messages.count == 1 && messages[0].role == .assistant && !isHome ? conversationID : nil
+        let unanswered = unansweredDigest
         reset()
         agentID = agent.id
         isChatOpen = true
