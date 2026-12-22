@@ -421,6 +421,22 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 - `Mac/iOSCompat.swift`: lets the shared views build unchanged: `UIColor`/`UIImage`/`UIPasteboard` as their AppKit
   twins, `navigationBarTitleDisplayMode`, `topBarTrailing`, `keyboardType`, `fullScreenCover` (a sheet) and the like.
 
+### The Watch app (same project, target `AideWatch`, #58)
+
+watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; complications in `AideWatchWidgets`
+(`.watchkitapp.widgets`): the next event, habits done, Talk to Aide. Three pages: Today (the next event, reminders
+with tick boxes), habits (tick, +1, swipe for -1) and Talk (dictation into Aide's home chat, the reply as it's written,
+read aloud in AirPods, Confirm and Cancel for what it queued; sent as `voice: true`, so a spoken turn: Haiku).
+- `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
+  `WatchShared/WatchSnapshot.swift` what the complications read; it reuses the phone's Models, `APIClient`,
+  `AppSettings` and Keychain.
+- Only the phone has Tailscale, so the phone (`Support/WatchLink.swift`, WatchConnectivity) hands the Watch the server
+  and token (kept in its own keychain) and makes requests for it (`Shared/WatchRelay.swift`): through the phone when
+  it's near, else straight, the other way on a connection error. No contract of its own.
+- `APIClient` must stay free of QuartzCore (watchOS has no `CACurrentMediaTime`: its clock is
+  `ProcessInfo.systemUptime`).
+- The first device build needs `-allowProvisioningUpdates` once, to make the two Watch App IDs with the App Group.
+
 Keeping both working:
 - **Build both before pushing a change to `ios/Aide/Aide/`.** When the Mac build breaks on something new from iOS:
   add it to `Mac/iOSCompat.swift` if it has a Mac meaning (or none: a no-op), else wrap it in `#if os(iOS)`.
@@ -431,6 +447,7 @@ Keeping both working:
 ```bash
 cd ios/Aide
 xcodebuild -scheme AideMac -destination 'platform=macOS' build    # the Mac app
+xcodebuild -scheme AideWatch -destination 'generic/platform=watchOS Simulator' build   # the Watch app
 ```
 
 ## Where things stand
@@ -522,7 +539,8 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
 - **Voice:** voice chat and live calls on cappa's own voice (#34); the faster answers (#71) are live, not yet tried on
   a call.
 - **On the phone:** push, Live Activities (trams, the next event, agents at work, locks, focus, bedtime), widgets,
-  Control Center controls, App Intents and Shortcuts, the share extension (YouTube videos).
+  Control Center controls, App Intents and Shortcuts, the share extension (YouTube videos). The Watch app (#58,
+  2026-12-22): built, not yet tried on the watch.
 
 Worth remembering:
 - Family Controls works in development builds; TestFlight needs Apple's approval (a request form).

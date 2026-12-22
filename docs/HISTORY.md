@@ -686,3 +686,7 @@ Mood from Apple Health (#86, part 1): State of Mind as `moods` on the Health day
 gently, the evening digest; Journaling Suggestions left. Routine webhooks (#62): a secret per routine, the body fenced
 as data, no pages opened in such a run, 1 a minute and 12 a day, tailnet only (a Funnel on the hook path would open
 it to outside services); no App Intent yet, since `/run` waits for the whole run.
+
+**Done, app (2026-12-22):** the Watch app (#58), by a fifth agent the same day: Today, habits and Talk to Aide, with
+complications. The Watch reaches Aide through the phone (only the phone has Tailscale), straight when the phone is
+away; Talk is sent as a spoken turn, so it's quick (Haiku). Built for the simulator, not yet installed.
