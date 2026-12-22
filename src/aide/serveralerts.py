@@ -179,7 +179,7 @@ class ServerAlerts:
         """Push what's new or worse; keep the rest; mark what's gone as cleared. `keys`: the only ones looked at
         (when the dashboard is down, the others stay as they were)."""
         state = {r["key"]: dict(r) for r in self.conn.execute("SELECT * FROM server_alerts")}
-        quiet = await self._quiet(now)
+        quiet = await self.quiet(now)
         pushed: list[Alert] = []
         held = {a.key for a in found}
         # The weekly 95% says 80% too: never both.
@@ -222,7 +222,7 @@ class ServerAlerts:
             log.warning("server alerts: the push failed", exc_info=True)
             return False
 
-    async def _quiet(self, now: datetime) -> bool:
+    async def quiet(self, now: datetime) -> bool:
         """Between bedtime and the wake-up time: tonight's bedtime plan, else 23:30 to 7:30."""
         local = now.astimezone(self.tz)
         plan = None

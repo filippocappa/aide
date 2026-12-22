@@ -724,6 +724,7 @@ on the app's Today page. An unknown `agent` is `400`. Lines are kept 90 days; th
 | `objectives` | "Proposed 2 objectives for the week" | their titles, `; ` between |
 | `drafts` | "Drafted 2 replies" (Secretary's, see Mail drafts) | "Anna Bianchi: Dinner Friday?; …" |
 | `digest` | "Morning digest", "Wake-up briefing", "Evening digest", "Weekly digest", "Monthly digest" (Aide's) | the greeting |
+| `standing` | "Looked over the day" (Aide's, #91, since 2026-12-22): the standing look noted something; a look that noted nothing leaves no line | "tell: …; prepared: …; watch: …", `; ` between |
 
 Reads (listing events, searching mail) aren't recorded.
 

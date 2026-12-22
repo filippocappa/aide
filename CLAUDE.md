@@ -157,6 +157,13 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   pages, the words checked on the page for the app to highlight; each thread one folded message in the course chat
   (`ask` card, rewritten after each answer). App: `Views/AskViews.swift` (`FileReader`: side by side when wide, a
   panel from the bottom on the phone).
+- `standing.py` (#91, step 1 since 2026-12-22): the standing look. At 09:00, 13:00, 17:00 and 20:00 (not in quiet
+  hours, `serveralerts.quiet`) one Sonnet turn on the plan gets a snapshot built in code (calendar today and tomorrow,
+  mail since the last look, reminders, last night, Esse3, what waits, errands and watches, the last 48 h of chats) and
+  its ledger (`considered`: nothing, watch with `until`, prepared, tell; nothing prepared or told twice), with only the
+  tools that read (`READS` in `agents.py`), `draft_reply` and `note`. A shadow week: it posts and pushes nothing;
+  `tell` is only in the ledger. `ssh cappa 'cd ~/Developer/aide && uv run --no-sync python -m aide.standing 7'` reads
+  it. Then posting (2 a day, 1 push), event triggers and a Settings switch. `AIDE_STANDING=off`.
 - `routines.py`: routines (an agent's scheduled job, posting in its own chat, its log, and the same message in Aide's
   home chat), their schedule and alerts.
 - `activity.py`: the feed of what the agents did, behind `/v1/activity`; `/v1/approvals` gathers what waits for the user.

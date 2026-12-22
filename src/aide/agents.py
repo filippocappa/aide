@@ -856,6 +856,9 @@ WRITES = frozenset({*(t for *_, writes in _CONNECTORS for t in writes), "cancel_
 # Refused during a watch: the writes, and opening a page the model picks. A watch reads mail and the like unattended,
 # so a link built from what it read could carry data out (web_search stays: it goes only to the search API).
 WATCH_REFUSED = WRITES | {"fetch_page", "research", "look_at_page", "browse_page"}
+# Tools known to only read: in a connector and not among its writes, and the clock. A tool in no connector isn't here,
+# so a new one is kept from the standing turn (#91) until it's placed.
+READS = frozenset({*(t for _, _, group, writes in _CONNECTORS for t in group if t not in writes), "get_current_time"})
 
 
 def connectors(tool_names: list[str]) -> list[dict]:

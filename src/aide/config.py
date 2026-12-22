@@ -67,6 +67,7 @@ class Settings:
     live_speed: float = 1.1
     # Push alerts from the usage dashboard (#70, serveralerts.py): on, limits, system or off.
     server_alerts: str = "on"
+    standing: bool = True  # the standing turn (#91, standing.py); AIDE_STANDING=off turns it off
     usage_dashboard_url: str = "http://127.0.0.1:8765"
     usage_dashboard_link: str | None = None  # what a tap opens; None: the dashboard by this machine's name
     voice_url: str | None = None  # the Chatterbox voice service (deploy/aide-voice.service); Kokoro without it
@@ -184,6 +185,7 @@ def load_settings() -> Settings:
         elevenlabs_voice_en=os.environ.get("ELEVENLABS_VOICE_EN", "").strip() or None,
         elevenlabs_voice_it=os.environ.get("ELEVENLABS_VOICE_IT", "").strip() or None,
         server_alerts=_server_alerts(os.environ.get("AIDE_SERVER_ALERTS", "")),
+        standing=os.environ.get("AIDE_STANDING", "").strip().lower() not in ("off", "0", "false", "no"),
         usage_dashboard_url=os.environ.get("AIDE_USAGE_DASHBOARD_URL", "").strip() or "http://127.0.0.1:8765",
         usage_dashboard_link=os.environ.get("AIDE_USAGE_DASHBOARD_LINK", "").strip() or None,
     )

@@ -12,7 +12,7 @@ import uvicorn
 
 from . import usage
 from .agenda import Agenda, WatchedCalendar
-from .agent import CONVERSATION, TEAM, Agent, calling_agent
+from .agent import CONVERSATION, PENDING_TTL, TEAM, Agent, calling_agent
 from .agents import OFF_AGENTS
 from .browser import Browser
 from .browsing import ChatBrowsing, browsing_tools
@@ -51,6 +51,7 @@ from .reviews import ReviewStore, ReviewWatcher
 from .router import Router
 from .undo import UndoStore, targets as undo_targets
 from .routines import routine_schedule
+from .standing import Standing
 from .scheduler import reminder_fallback
 from .speech import Speech
 from .material import PageReader
@@ -483,6 +484,10 @@ def main() -> None:
     digest.nudges = nudges
     digest.drafts = drafts if gmail else None
     digest.deliveries = finds if gmail else None
+    # The standing turn (#91): a few times a day Aide looks at everything together; for now it only notes and drafts.
+    standing = Standing(db.conn, settings.timezone, engine, agent.tools, digest, reminders, health, esse3, errands,
+                        watches, drafts if gmail else None, lambda: db.pending_actions(CONVERSATION, PENDING_TTL),
+                        server_alerts.quiet) if settings.standing else None
     digest.home_post = lambda kind, text: agent.post(
         agent.home_chat(), f"[The {kind} digest, sent to the user as a notification: you wrote it.]", text,
         record=False)
@@ -550,6 +555,7 @@ def main() -> None:
             reminder_fallback(reminders, settings.timezone, push),
             digest_schedule(digest, push),
             routine_schedule(agent, CONVERSATION, push),
+            *([standing.schedule()] if standing else []),
             worker.run(),
             notes.run(),
             reader.run(),
