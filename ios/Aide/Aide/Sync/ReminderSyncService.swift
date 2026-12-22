@@ -1,3 +1,4 @@
+import CoreLocation
 import EventKit
 import Foundation
 
@@ -307,7 +308,60 @@ final class ReminderSyncService: ObservableObject {
         ReminderChange(
             id: serverID, appleId: appleID, title: r.title ?? "", notes: r.notes ?? "",
             dueAt: dueDate(of: r).map(Wire.local), completed: r.isCompleted,
-            modifiedAt: Wire.utc(r.lastModifiedDate ?? Date()), deleted: false, list: r.calendar?.title)
+            modifiedAt: Wire.utc(r.lastModifiedDate ?? Date()), deleted: false, list: r.calendar?.title,
+            location: Self.place(of: r))
+    }
+
+    /// The location alarms this sync looks after (#56): arriving or leaving, at a point. Reminders' "getting in or
+    /// out of the car" has no point, so it's left alone.
+    private static func placeAlarms(of r: EKReminder) -> [EKAlarm] {
+        (r.alarms ?? []).filter {
+            ($0.proximity == .enter || $0.proximity == .leave) && $0.structuredLocation?.geoLocation != nil
+        }
+    }
+
+    /// The reminder's place, from its first location alarm.
+    static func place(of r: EKReminder) -> ReminderPlace? {
+        guard let alarm = placeAlarms(of: r).first, let spot = alarm.structuredLocation,
+              let geo = spot.geoLocation else { return nil }
+        let name = spot.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ReminderPlace(name: (name?.isEmpty ?? true) ? "Location" : name!,
+                             lat: geo.coordinate.latitude, lon: geo.coordinate.longitude,
+                             radiusM: spot.radius > 0 ? spot.radius : nil,
+                             proximity: alarm.proximity == .leave ? "leave" : "arrive")
+    }
+
+    /// Whether the alarm already says what `p` says (to the metre).
+    private static func matches(_ alarm: EKAlarm, _ p: ReminderPlace) -> Bool {
+        guard let spot = alarm.structuredLocation, let geo = spot.geoLocation else { return false }
+        let point = CLLocation(latitude: p.lat, longitude: p.lon)
+        return geo.distance(from: point) < 1
+            && (spot.title ?? "") == p.name
+            && abs(spot.radius - (p.radiusM ?? 0)) < 1
+            && alarm.proximity == (p.leaving ? .leave : .enter)
+    }
+
+    /// One location alarm for the server's place, so Apple Reminders alerts on arriving or leaving with the app
+    /// closed. Kept on a completed reminder (Reminders doesn't alert for those), so ticking it back keeps the place.
+    /// Returns whether it changed anything.
+    private static func applyPlace(_ want: ReminderPlace?, to r: EKReminder) -> Bool {
+        let current = placeAlarms(of: r)
+        if let want {
+            if current.count == 1, matches(current[0], want) { return false }
+        } else if current.isEmpty {
+            return false
+        }
+        current.forEach(r.removeAlarm)
+        if let want {
+            let spot = EKStructuredLocation(title: want.name)
+            spot.geoLocation = CLLocation(latitude: want.lat, longitude: want.lon)
+            spot.radius = want.radiusM ?? 0  // 0: the system's own
+            let alarm = EKAlarm(relativeOffset: 0)
+            alarm.structuredLocation = spot
+            alarm.proximity = want.leaving ? .leave : .enter
+            r.addAlarm(alarm)
+        }
+        return true
     }
 
     /// Makes `r` match the server's version. Returns whether anything changed.
@@ -341,6 +395,7 @@ final class ReminderSyncService: ObservableObject {
             if wantAlarm, let due { r.addAlarm(EKAlarm(absoluteDate: due)) }
             changed = true
         }
+        if Self.applyPlace(s.location, to: r) { changed = true }
         return changed
     }
 

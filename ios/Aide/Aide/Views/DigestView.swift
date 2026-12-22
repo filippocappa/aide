@@ -159,9 +159,18 @@ struct ReminderRows: View {
                     Image(systemName: done ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .foregroundStyle(Theme.accent)
-                    Text(r.title)
-                        .strikethrough(done)
-                        .foregroundStyle(done ? .secondary : .primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.title)
+                            .strikethrough(done)
+                            .foregroundStyle(done ? .secondary : .primary)
+                        if let place = r.location {
+                            Label(place.text, systemImage: "location")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if let due = r.dueDate {
                         let late = (r.overdue || due < Date()) && !done
