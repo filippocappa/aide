@@ -1490,7 +1490,8 @@ class Agent:
             tool = registry.get(name)  # an agent can only call its own tools
             if self._outside and name in OUTSIDE_REFUSED:
                 return ("Not in a run started from outside: nothing that opens an address (pages, errands, price "
-                        "watches, videos) runs then; web_search still works. Suggest it in your note instead.", True)
+                        "watches, videos) or writes what later runs are told (memory, routines) runs then; web_search "
+                        "still works. Suggest it in your note instead.", True)
             if self._watching and (tool.confirm or name in WATCH_REFUSED):
                 if name in WRITES or tool.confirm:
                     return "Not during a check: nothing can be changed now. Suggest it in your note instead.", True

@@ -862,9 +862,11 @@ WRITES = frozenset({*(t for *_, writes in _CONNECTORS for t in writes), "cancel_
 # so a link built from what it read could carry data out (web_search stays: it goes only to the search API).
 WATCH_REFUSED = WRITES | {"fetch_page", "research", "look_at_page", "browse_page"}
 # Refused in a routine run its webhook started with data from outside (#62): anything that opens an address (a page, an
-# errand, a watched price or release, a video) could carry what the run read to whoever wrote the data.
+# errand, a watched price or release, a video) could carry what the run read to whoever wrote the data. Also anything
+# that writes instructions later runs read (memory, the persona, routines): the data could plant its own there.
 OUTSIDE_REFUSED = frozenset({"fetch_page", "research", "look_at_page", "browse_page", "start_errand", "reply_errand",
-                             "watch_price", "update_price_watch", "track_release", "summarize_video", "read_video"})
+                             "watch_price", "update_price_watch", "track_release", "summarize_video", "read_video",
+                             "remember", "change_style", "create_routine", "update_routine", "rewrite_routine"})
 # Tools known to only read: in a connector and not among its writes, and the clock. A tool in no connector isn't here,
 # so a new one is kept from the standing turn (#91) until it's placed.
 READS = frozenset({*(t for _, _, group, writes in _CONNECTORS for t in group if t not in writes), "get_current_time"})
