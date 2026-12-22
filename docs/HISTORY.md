@@ -664,3 +664,12 @@ turn's state in a context variable: one lock for all made questions asked togeth
 Italian or short name (an Italian question cost a `list_courses` round); and Health compares a period with the one
 before in code (`compare: true`), since the model picked its own weeks and the same question gave different averages.
 
+
+**Done, server (2026-12-22):** the standing look (#91, step 1). Aide only spoke when spoken to or on a timer, and
+each job saw its own corner: nothing put the calendar, new mail, reminders, last night, Esse3 and the chats side by
+side. Now at 09:00, 13:00, 17:00 and 20:00 (never in quiet hours, nor when the plan is at its limit) one Sonnet turn
+on the plan gets a snapshot built in code, only the tools that read (`READS`, from the connectors table), `draft_reply`
+and `note`, and its ledger (`considered`): each thing weighed is nothing, watch until a time, prepared or tell, and
+nothing is prepared or told twice. A shadow week first: it posts and pushes nothing, so the ledger can be read for
+whether its "tell"s were worth a message before step 2 lets it post (2 a day, 1 push). The trial turn on a copy of
+the database (26 s, ~53k tokens, mostly cache) watched a Facebook security mail and let a €0.01 parcel go.
