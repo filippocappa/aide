@@ -4142,6 +4142,27 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             errands.accounts.forget(site)
         return {"ok": True}
 
+    @app.get("/v1/browser/playbooks", dependencies=[Depends(auth)])
+    async def list_playbooks():
+        """What Aide's errands learnt on each site (#90), newest first."""
+        if errands is None or errands.playbooks is None:
+            return {"playbooks": [], "enabled": False}
+        return {"playbooks": errands.playbooks.all(), "enabled": True}
+
+    @app.get("/v1/browser/playbooks/{site}", dependencies=[Depends(auth)])
+    async def get_playbook(site: str):
+        p = errands.playbooks.get(site) if errands is not None and errands.playbooks is not None else None
+        if p is None:
+            raise HTTPException(404, f"no playbook for {site}")
+        return p
+
+    @app.delete("/v1/browser/playbooks/{site}", dependencies=[Depends(auth)])
+    async def delete_playbook(site: str):
+        """Forget what errands learnt on the site: the next one there starts from the page again."""
+        if errands is None or errands.playbooks is None or not errands.playbooks.delete(site):
+            raise HTTPException(404, f"no playbook for {site}")
+        return {"ok": True}
+
     @app.get("/v1/purchases", dependencies=[Depends(auth)])
     async def list_purchases(days: int | None = None, site: str | None = None):
         since = datetime.now(tz) - timedelta(days=days) if days else None

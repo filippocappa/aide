@@ -3324,6 +3324,34 @@ Aide's home chat, no push.
 Without the browser (Playwright's Chromium not installed) the errand endpoints answer `503`, the lists are empty with
 `enabled` false, and Aide has no `start_errand`.
 
+### Site playbooks
+
+Since 2026-12-22 (#90): errands learn each site. When an errand ends `done` and the site confirmed everything it sent
+(`verified` not false; a read-only errand counts), the fast model reads its steps on each site it used (where it was
+and what it did, never what was typed or chosen) and writes that site's **playbook** again: the route that worked
+(at most 10 lines: the pages in order, what buttons and fields are called, what success looks like) and what to watch
+out for (at most 5). A `failed` errand only adds up to 2 watch-out lines; one whose send went unconfirmed teaches
+nothing. Each line is checked before it's kept: no emails, prices, IBANs, long numbers or the name a site greets you
+with, and nothing about skipping a Confirm or a check. The next errand on the site (or one whose task names it) gets
+it as hints under its task; the Confirm, the commit guard and every check are unchanged. `uses` counts the errands
+that were given it, `wins` those that then ended done and verified; two failures in a row with it and its `route` is
+dropped (the `traps` stay). One per site (the registrable domain, as an Errand's `site`). Not for Esse3 errands.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `GET /v1/browser/playbooks` | | `{"playbooks": [Playbook], "enabled": true}`, last changed first; `enabled` false without the browser |
+| `GET /v1/browser/playbooks/{site}` | | the Playbook; `404` without one |
+| `DELETE /v1/browser/playbooks/{site}` | | `{"ok": true}`: forgotten, the next errand there starts from the page; `404` without one |
+
+```json
+{"site": "trenitalia.com", "route": ["Home: type the station in Da, then pick it from the list", "…"],
+ "traps": ["The date picker opens on today: move to the month first"], "errands": [61, 70], "uses": 1, "wins": 1,
+ "misses": 0, "created_at": "2026-12-22T10:02:11+01:00", "updated_at": "2026-12-22T18:40:05+01:00"}
+```
+
+An Errand's `steps` (in `GET /v1/errands/{id}`) may carry `at` since then: the page the step was on, without values
+(`www.trenitalia.com/it.html`, a query as `?Origin=…`). The playbooks can't be edited through the API.
+
 ### Timed drops
 
 Since 2026-11-04 (#57): "buy the Switch 2 on Amazon the moment it goes on sale on Thursday at 10, up to €500". Aide
