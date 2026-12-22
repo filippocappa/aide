@@ -34,6 +34,7 @@ from ..studyplans import StudyPlans
 from ..errands import ErrandRunner, ErrandStore
 from ..pricewatch import PriceWatches
 from ..mailfinds import MailFinds
+from ..standing import Standing
 from ..releases import Releases
 from ..food import MACROS, MAX_RANGE as MAX_MEAL_DAYS, FoodStore, logging_day, totals
 from ..foods import MAX_NAME as MAX_FOOD_NAME, FoodDB, free_notes
@@ -86,6 +87,11 @@ VERSION = "0.2.0"
 
 class VoiceIn(BaseModel):
     enabled: bool
+
+
+class StandingIn(BaseModel):
+    mode: Literal["shadow", "on", "off"] | None = None
+    enabled: bool | None = None  # the app's switch: on or off
 
 
 class ChatIn(BaseModel):
@@ -921,7 +927,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                examplan: ExamPlan | None = None, passwords: PasswordStore | None = None,
                esse3: Esse3Reader | None = None, decider: Decider | None = None,
                nudges: Nudges | None = None, studyplans: StudyPlans | None = None,
-               speech: Speech | None = None, finds: MailFinds | None = None) -> FastAPI:
+               speech: Speech | None = None, finds: MailFinds | None = None,
+               standing: Standing | None = None) -> FastAPI:
     db: Database = agent.db
     rated_replies = FeedbackStore(db.conn)
     calls = calls or LiveCalls(agent, db.conn)  # no voice to connect: calls are off
@@ -4286,6 +4293,25 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         release_or_404(release_id)
         releases.delete(release_id)
         return {"ok": True}
+
+    def standing_or_404() -> Standing:
+        if standing is None:
+            raise HTTPException(404, "The standing look is off on this server.")
+        return standing
+
+    @app.get("/v1/standing", dependencies=[Depends(auth)])
+    async def standing_info():
+        return standing_or_404().as_json()
+
+    @app.put("/v1/standing", dependencies=[Depends(auth)])
+    async def set_standing(body: StandingIn):
+        """The standing look's mode (#91; Settings → Standing look): shadow, on or off; `enabled` is the switch."""
+        look = standing_or_404()
+        mode = body.mode or ("on" if body.enabled else "off" if body.enabled is not None else None)
+        if mode is None:
+            raise HTTPException(400, "Send mode or enabled.")
+        look.set_mode(mode)
+        return look.as_json()
 
     @app.get("/v1/voice", dependencies=[Depends(auth)])
     async def voice_info():

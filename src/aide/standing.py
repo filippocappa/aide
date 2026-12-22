@@ -8,10 +8,14 @@ chats, open errands and watches, what waits for the user) and its own ledger (`c
 thing: nothing, look again later (`watch`, with `until`), `prepared` (a mail draft, waiting in Approvals and the
 evening digest), or `tell` (what it would write in the home chat).
 
-Step 1, the shadow week (2026-12-22): it notes and may prepare a draft, but posts and pushes nothing; `tell` is only
-written in the ledger, read together after a week (`python -m aide.standing`). Posting, event triggers and the Settings
-switch come after that read. The confirm queue is out of reach: no tool that changes anything is offered, but for
-`draft_reply`, which sends nothing. Off with AIDE_STANDING=off.
+Its mode is a setting (`standing`, Settings → Standing look in the app, `PUT /v1/standing`):
+- `shadow` (the default; step 1, the trial week from 2026-12-22): it notes and may prepare a draft, but posts and
+  pushes nothing; `tell` is only written in the ledger, read together after a week (`python -m aide.standing`);
+- `on` (step 2): a look's tells go to Aide's home chat as one message, at most POSTS_A_DAY looks a day, and one a day
+  may be a notification, when the model marks a tell `push`;
+- `off`: no looks.
+The confirm queue is out of reach: no tool that changes anything is offered, but for `draft_reply`, which sends
+nothing. AIDE_STANDING=off leaves it out of the server altogether. Event triggers wait for the ledger's review.
 """
 
 import asyncio
@@ -48,7 +52,8 @@ CREATE TABLE IF NOT EXISTS considered (
     first_seen  TEXT NOT NULL,
     seen_at     TEXT NOT NULL,
     times       INTEGER NOT NULL DEFAULT 1,
-    turn        INTEGER                -- the standing_turns row that last noted it
+    turn        INTEGER,               -- the standing_turns row that last noted it
+    told_at     TEXT                   -- a tell posted in the home chat (mode on)
 );
 CREATE TABLE IF NOT EXISTS standing_turns (
     id        INTEGER PRIMARY KEY,
@@ -57,8 +62,11 @@ CREATE TABLE IF NOT EXISTS standing_turns (
     ms        INTEGER,
     snapshot  TEXT,
     reply     TEXT,
-    outcome   TEXT NOT NULL          -- ran, nothing, failed, skipped
+    outcome   TEXT NOT NULL,         -- ran, nothing, failed, skipped
+    posted    INTEGER NOT NULL DEFAULT 0,  -- its tells went to the home chat
+    pushed    INTEGER NOT NULL DEFAULT 0   -- and as a notification
 );
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 SLOTS = (time(9), time(13), time(17), time(20))  # local; a slot runs from its time until the next one, quiet hours aside
@@ -73,12 +81,14 @@ MAIL_ITEMS = 25
 MAX_TURNS = 16
 KEEP_TURNS = timedelta(days=60)
 ALLOWED_WRITES = frozenset({"draft_reply"})  # prepares only: the user sends it with a tap
+MODES = ("shadow", "on", "off")
+POSTS_A_DAY = 2  # looks a day that may write in the home chat (each look's tells in one message)
+PUSHES_A_DAY = 1
 
 PROMPT = """You are Aide, the user's personal assistant, taking your standing look: a few times a day you look over \
 everything together and pick up what nobody asked for. The user isn't here and won't read your reply.
 
-This week is a trial: nothing you decide reaches the user. Every thing you consider goes in your ledger with the \
-`note` tool, and the user reads the ledger with you at the end of the week to see what was useful and what was noise.
+{mode}
 
 What to look for: what only shows when two sources are put together, or when time has passed. For example:
 - a calendar event and a mail, an Esse3 session, a train or another event that clash or change each other;
@@ -98,8 +108,9 @@ esse3:<key>, errand:<id>, promise:<a few words>, …) and a decision:
 - nothing: seen, and it needs nothing;
 - watch: come back to it at `until` (a promise's day, a deadline, when a parcel should have arrived);
 - prepared: you made something ready the user finds without being told: only a reply draft (`draft_reply`) for now;
-- tell: worth telling the user today; `would` is the message you'd write in the home chat (short, as Aide, in \
-English), and `why` says whether it would be worth a notification.
+- tell: worth telling the user today; `would` is the message for the home chat (short, as Aide, in English, \
+standing on its own: it may be read hours later), `why` why it matters now, and `push` true only if they'd want to \
+know within the hour (a clash today, a deadline that closes before they'd open the app).
 Don't note the ordinary (each lecture, each newsletter): only what you actually weighed. A thing in the ledger already \
 needs no new note unless something changed or its `until` has come. Most looks find nothing, and that's the expected \
 result. Never tell the user what they already know, what's on the screen anyway, or what another job will say.
@@ -111,12 +122,27 @@ Screen Time locks and Bedtime are never yours to touch.
 End with one line per note (its decision and key), or the single word NOTHING when you noted nothing."""
 
 
+SHADOW = """This week is a trial: nothing you decide reaches the user. Every thing you consider goes in your ledger with \
+the `note` tool, and the user reads the ledger with you at the end of the week to see what was useful and what was \
+noise."""
+
+ON = """Every thing you consider goes in your ledger with the `note` tool. What you note as `tell` in this look is posted \
+in the user's home chat as one message, right after the look: each tell's `would` a paragraph of it. You may post in \
+{posts} look(s) a day and {pushes} of those as a notification; the snapshot says what's left today. A message they \
+didn't need costs their trust in every later one, so tell only what they'd thank you for."""
+
+
 class Ledger:
     """What the standing turn has considered, so the same thing is never proposed twice."""
 
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo):
         self.conn, self.tz = conn, tz
         conn.executescript(SCHEMA)
+        for table, column, kind in (("considered", "told_at", "TEXT"),
+                                    ("standing_turns", "posted", "INTEGER NOT NULL DEFAULT 0"),
+                                    ("standing_turns", "pushed", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         conn.execute("DELETE FROM standing_turns WHERE at < ?", ((utcnow() - KEEP_TURNS).isoformat(),))
         conn.commit()
 
@@ -136,6 +162,8 @@ class Ledger:
             raise ValueError(f"decision must be one of {', '.join(DECISIONS)}")
         if decision == "watch" and until is None:
             raise ValueError("a watch needs `until`: when to look again")
+        if decision == "tell" and not (would or "").strip():
+            raise ValueError("a tell needs `would`: the message for the user")
         old = self.get(key)
         if old and decision in ACTED and old["decision"] in ACTED and not self._due(old, now):
             self.conn.execute("UPDATE considered SET seen_at = ?, times = times + 1 WHERE id = ?",
@@ -174,6 +202,7 @@ class Ledger:
             seen = datetime.fromisoformat(r["seen_at"]).astimezone(self.tz)
             until = datetime.fromisoformat(r["until"]).astimezone(self.tz) if r["until"] else None
             due = " DUE NOW" if self._due(r, now) else ""
+            due += ", posted" if r.get("told_at") else ""
             lines.append(f"- {r['key']} ({r['decision']}{due}, last {seen:%a %d %H:%M}"
                          + (f", until {until:%a %d %b %H:%M}" if until else "") + f"): {r['about']}"
                          + (f" — {r['would']}" if r["would"] else ""))
@@ -200,6 +229,18 @@ class Ledger:
                                 "ORDER BY id DESC LIMIT 1").fetchone()
         return datetime.fromisoformat(row[0]) if row else None
 
+    def posted(self, turn: int, rows: list[dict], pushed: bool, now: datetime | None = None) -> None:
+        at = (now or utcnow()).isoformat()
+        self.conn.executemany("UPDATE considered SET told_at = ? WHERE id = ?", [(at, r["id"]) for r in rows])
+        self.conn.execute("UPDATE standing_turns SET posted = 1, pushed = ? WHERE id = ?", (int(pushed), turn))
+        self.conn.commit()
+
+    def sent_since(self, since: datetime) -> tuple[int, int]:
+        """Looks that posted, and that pushed, since `since`."""
+        row = self.conn.execute("SELECT COALESCE(SUM(posted), 0), COALESCE(SUM(pushed), 0) FROM standing_turns "
+                                "WHERE at >= ?", (since.isoformat(),)).fetchone()
+        return int(row[0]), int(row[1])
+
     def noted_in(self, turn: int) -> list[dict]:
         return [dict(r) for r in self.conn.execute("SELECT * FROM considered WHERE turn = ? ORDER BY id", (turn,))]
 
@@ -218,11 +259,47 @@ class Standing:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo, engine: "Engine | None", tools: ToolRegistry,
                  digest: "DigestService | None" = None, reminders=None, health=None, esse3=None, errands=None,
                  watches=None, drafts=None, pending: Callable[[], list[dict]] | None = None,
-                 quiet: Callable[[datetime], Awaitable[bool]] | None = None):
+                 quiet: Callable[[datetime], Awaitable[bool]] | None = None,
+                 post: Callable[[str, str], Awaitable[None]] | None = None,
+                 notify: Callable[[str], Awaitable[bool]] | None = None):
+        """`post(note, text)` writes in Aide's home chat; `notify(text)` pushes it (False: it didn't go out)."""
         self.conn, self.tz, self.engine, self.tools = conn, tz, engine, tools
+        self.post, self.notify = post, notify
         self.digest, self.reminders, self.health, self.esse3 = digest, reminders, health, esse3
         self.errands, self.watches, self.drafts, self.pending, self.quiet = errands, watches, drafts, pending, quiet
         self.ledger = Ledger(conn, tz)
+
+    # -- the mode and the day's budget ------------------------------------------------------------------------------
+
+    @property
+    def mode(self) -> str:
+        row = self.conn.execute("SELECT value FROM settings WHERE key = 'standing'").fetchone()
+        return row[0] if row and row[0] in MODES else "shadow"
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {', '.join(MODES)}")
+        self.conn.execute("INSERT INTO settings (key, value) VALUES ('standing', ?) "
+                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (mode,))
+        self.conn.commit()
+
+    def left_today(self, now: datetime | None = None) -> tuple[int, int]:
+        """Posts and pushes still allowed today (local day)."""
+        local = (now or utcnow()).astimezone(self.tz)
+        posts, pushes = self.ledger.sent_since(datetime.combine(local.date(), time.min, self.tz))
+        return max(0, POSTS_A_DAY - posts), max(0, PUSHES_A_DAY - pushes)
+
+    def as_json(self, now: datetime | None = None) -> dict:
+        posts, pushes = self.left_today(now)
+        last = self.ledger.last_turn_at()
+        return {"mode": self.mode, "enabled": self.mode != "off", "times": [f"{s:%H:%M}" for s in SLOTS],
+                "posts_left": posts, "pushes_left": pushes,
+                "last_look": last.isoformat().replace("+00:00", "Z") if last else None}
+
+    def prompt(self, now: datetime | None = None) -> str:
+        if self.mode != "on":
+            return PROMPT.replace("{mode}", SHADOW)
+        return PROMPT.replace("{mode}", ON.format(posts=POSTS_A_DAY, pushes=PUSHES_A_DAY))
 
     # -- the snapshot ------------------------------------------------------------------------------------------------
 
@@ -232,6 +309,11 @@ class Standing:
         last = self.ledger.last_turn_at()
         parts = [f"Now: {local:%A %d %B %Y, %H:%M} ({self.tz.key})."
                  + (f" Your last look: {last.astimezone(self.tz):%a %d %b %H:%M}." if last else " Your first look.")]
+        if self.mode == "on":
+            posts, pushes = self.left_today(now)
+            parts[0] += (f" Left today: {posts} of {POSTS_A_DAY} posts, {pushes} of {PUSHES_A_DAY} notifications."
+                         + (" Nothing can be told today: note what can wait as a watch until tomorrow." if not posts
+                            else ""))
         for title, part in (("Calendar, today and tomorrow", self._calendar(local)),
                             ("Mail since your last look", self._mail(now, last)),
                             ("Reminders due or overdue", self._reminders(local)),
@@ -375,12 +457,14 @@ class Standing:
                 "why": {"type": "string"},
                 "would": {"type": "string", "description": "prepared: what you made; tell: the message you'd write"},
                 "until": {"type": "string", "description": "Local date and time to look again (2026-12-23T18:00): "
-                                                           "needed for watch"}}},
+                                                           "needed for watch"},
+                "push": {"type": "boolean", "description": "tell only: worth a notification, not just the chat"}}},
             note)
 
     async def run(self, slot: str, now: datetime | None = None) -> str:
         """One standing turn for `slot`; returns its outcome (ran, nothing, failed, skipped)."""
         now = now or utcnow()
+        mode = self.mode
         if self.engine is None or not self.engine.plan_for_background():
             self.ledger.end_turn(self.ledger.start_turn(slot, None, now), "skipped", "The Claude plan isn't available.")
             log.info("standing %s: skipped, the plan isn't available", slot)
@@ -390,15 +474,23 @@ class Standing:
         offered = self.offered()
         allowed = {t.name for t in offered}
         started = clock.monotonic()
+        can_tell = mode != "on" or self.left_today(now)[0] > 0
+        wants_push: set[str] = set()
 
         async def call(name: str, args: dict) -> tuple[str, bool]:
             if name == "note":
+                if args.get("decision") == "tell" and not can_tell:
+                    return ("Nothing more can be told today: note it as a watch until tomorrow if it can wait, "
+                            "else as nothing."), True
                 try:
                     until = _local(args.get("until"), self.tz)
-                    return self.ledger.note(args.get("key", ""), args.get("about", ""), args.get("decision", ""),
-                                            args.get("why"), args.get("would"), until, turn), False
+                    said = self.ledger.note(args.get("key", ""), args.get("about", ""), args.get("decision", ""),
+                                            args.get("why"), args.get("would"), until, turn)
                 except ValueError as e:
                     return str(e), True
+                if args.get("decision") == "tell" and args.get("push") and said.startswith("Noted"):
+                    wants_push.add(args["key"].strip()[:200])
+                return said, False
             if name not in allowed:
                 return "Not in a standing look: it only reads.", True
             try:
@@ -409,7 +501,7 @@ class Standing:
 
         try:
             with usage.labels(purpose="standing", agent="aide"):
-                reply = await self.engine.run(PROMPT, snapshot, offered, call, fast=False, max_turns=MAX_TURNS,
+                reply = await self.engine.run(self.prompt(now), snapshot, offered, call, fast=False, max_turns=MAX_TURNS,
                                               parallel=allowed - ALLOWED_WRITES - {"note"})
         except Exception as e:
             log.warning("standing %s failed: %s", slot, e)
@@ -418,17 +510,39 @@ class Standing:
         noted = [r for r in self.ledger.noted_in(turn) if r["decision"] != "nothing"]
         outcome = "ran" if noted else "nothing"
         self.ledger.end_turn(turn, outcome, reply, _ms(started))
+        if mode == "on" and (tells := [r for r in noted if r["decision"] == "tell" and not r["told_at"]]):
+            await self._send(slot, turn, tells, wants_push, now)
         if noted:
             detail = "; ".join(f"{r['decision']}: {r['about']}" for r in noted)
             activity.record(self.conn, "aide", "standing", "Looked over the day", detail)
         log.info("standing %s: %s (%d noted)", slot, outcome, len(noted))
         return outcome
 
+    async def _send(self, slot: str, turn: int, tells: list[dict], wants_push: set[str], now: datetime) -> None:
+        """A look's tells in Aide's home chat as one message, and as a notification if one asked and today allows."""
+        if self.post is None:
+            return
+        text = "\n\n".join(r["would"].strip() for r in tells)
+        try:
+            await self.post(f"[Your standing look at {slot[-5:]}: you noticed this yourself and wrote it; the user "
+                            "didn't ask.]", text)
+        except Exception:
+            log.warning("standing %s: the post failed", slot, exc_info=True)
+            return
+        pushed = False
+        if self.notify is not None and self.left_today(now)[1] > 0 and any(r["key"] in wants_push for r in tells):
+            try:
+                pushed = await self.notify(_squash(text)[:180])
+            except Exception:
+                log.warning("standing %s: the push failed", slot, exc_info=True)
+        self.ledger.posted(turn, tells, pushed, now)
+        log.info("standing %s: posted %d tell(s)%s", slot, len(tells), ", pushed" if pushed else "")
+
     async def due(self, now: datetime | None = None) -> str | None:
         """The slot to run now, if any: one not run yet, outside quiet hours."""
         now = now or utcnow()
         slot = slot_for(now, self.tz)
-        if slot is None or self.ledger.ran(slot):
+        if slot is None or self.mode == "off" or self.ledger.ran(slot):
             return None
         if self.quiet is not None and await self.quiet(now):
             return None
@@ -492,7 +606,8 @@ def review(conn: sqlite3.Connection, tz: ZoneInfo, days: int = 7) -> str:
     out = [f"Standing turns, the last {days} days:"]
     for t in conn.execute("SELECT * FROM standing_turns WHERE at >= ? ORDER BY id", (since,)):
         at = datetime.fromisoformat(t["at"]).astimezone(tz)
-        out.append(f"\n{t['slot']} ({at:%H:%M}, {t['outcome']}, {(t['ms'] or 0) / 1000:.0f} s)")
+        sent = ", pushed" if t["pushed"] else ", posted" if t["posted"] else ""
+        out.append(f"\n{t['slot']} ({at:%H:%M}, {t['outcome']}{sent}, {(t['ms'] or 0) / 1000:.0f} s)")
         for r in conn.execute("SELECT * FROM considered WHERE turn = ? ORDER BY id", (t["id"],)):
             out.append(f"  {r['decision']:8} {r['key']}: {r['about']}" + (f"\n           why: {r['why']}" if r["why"] else "")
                        + (f"\n           would: {r['would']}" if r["would"] else "")

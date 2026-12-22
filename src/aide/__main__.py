@@ -484,10 +484,14 @@ def main() -> None:
     digest.nudges = nudges
     digest.drafts = drafts if gmail else None
     digest.deliveries = finds if gmail else None
-    # The standing turn (#91): a few times a day Aide looks at everything together; for now it only notes and drafts.
+    # The standing turn (#91): a few times a day Aide looks at everything together; a trial week only notes and
+    # drafts (mode shadow), then its tells go to the home chat (mode on).
     standing = Standing(db.conn, settings.timezone, engine, agent.tools, digest, reminders, health, esse3, errands,
                         watches, drafts if gmail else None, lambda: db.pending_actions(CONVERSATION, PENDING_TTL),
-                        server_alerts.quiet) if settings.standing else None
+                        server_alerts.quiet,
+                        post=lambda note, text: agent.post(agent.home_chat(), note, text, record=False),
+                        notify=(lambda text: push.send_message(agent.home_chat(), "Aide", text)) if push.enabled
+                        else None) if settings.standing else None
     digest.home_post = lambda kind, text: agent.post(
         agent.home_chat(), f"[The {kind} digest, sent to the user as a notification: you wrote it.]", text,
         record=False)
@@ -600,7 +604,7 @@ def main() -> None:
                              weights=weights, videos=videos, lessons=lessons, asks=asks, decider=decider, finance=finance, examplan=examplan, studyplans=studyplans,
                              banks=banks, bank_redirect=settings.enable_banking_redirect, bedtime=bedtime,
                              focus=focus, focus_watch=focus_watch, calls=calls, maps=maps,
-                             passwords=passwords, esse3=esse3, nudges=nudges, finds=finds,
+                             passwords=passwords, esse3=esse3, nudges=nudges, finds=finds, standing=standing,
                              speech=Speech(settings.elevenlabs_api_key, settings.db_path.parent / "speech",
                                            settings.elevenlabs_model,
                                            {"en": settings.elevenlabs_voice_en, "it": settings.elevenlabs_voice_it}))

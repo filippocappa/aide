@@ -43,7 +43,7 @@ class Engine:
         return "done"
 
 
-def standing(db, engine, calls, quiet=False):
+def standing(db, engine, calls, quiet=False, posts=None, pushes=None):
     tools = ToolRegistry([tool("list_events", calls), tool("create_event", calls), tool("draft_reply", calls),
                           tool("fetch_page", calls), tool("a_new_tool", calls), tool("get_current_time", calls),
                           tool("send_mail", calls, confirm=True)])
@@ -51,8 +51,16 @@ def standing(db, engine, calls, quiet=False):
     async def is_quiet(now):
         return quiet
 
+    async def post(note, text):
+        posts.append((note, text))
+
+    async def notify(text):
+        pushes.append(text)
+        return True
+
     return Standing(db.conn, ROME, engine, tools, pending=lambda: db.pending_actions("main", timedelta(minutes=30)),
-                    quiet=is_quiet)
+                    quiet=is_quiet, post=post if posts is not None else None,
+                    notify=notify if pushes is not None else None)
 
 
 # -- the ledger -----------------------------------------------------------------------------------------------------
@@ -67,8 +75,10 @@ def test_the_same_thing_is_not_told_twice_until_its_time_comes(db):
     # prepared counts as reaching the user too
     assert ledger.note("mail:1", "x", "prepared", now=NOON + timedelta(hours=5)).startswith("Already")
     # with an `until` that has come, it may be raised again
-    ledger.note("errand:3", "Parcel late", "tell", until=NOON + timedelta(days=1), now=NOON - timedelta(days=1))
-    assert "Noted" in ledger.note("errand:3", "Parcel still late", "tell", now=NOON + timedelta(days=1, hours=1))
+    ledger.note("errand:3", "Parcel late", "tell", would="Late", until=NOON + timedelta(days=1),
+                now=NOON - timedelta(days=1))
+    assert "Noted" in ledger.note("errand:3", "Parcel still late", "tell", would="Still late",
+                                  now=NOON + timedelta(days=1, hours=1))
     # nothing and watch are only notes: they can always be written again
     assert "Noted" in ledger.note("mail:2", "A newsletter", "nothing", now=NOON)
     assert "Noted" in ledger.note("mail:2", "A newsletter", "nothing", now=NOON + timedelta(hours=1))
@@ -78,6 +88,8 @@ def test_a_note_needs_a_known_decision_and_a_watch_its_time(db):
     ledger = Ledger(db.conn, ROME)
     with pytest.raises(ValueError):
         ledger.note("mail:1", "x", "post")
+    with pytest.raises(ValueError):
+        ledger.note("mail:1", "x", "tell")  # a tell needs its message
     with pytest.raises(ValueError):
         ledger.note("promise:call mum", "Said they'd call", "watch")
     with pytest.raises(ValueError):
@@ -196,3 +208,90 @@ async def test_the_snapshot_has_the_chats_without_stamps_and_not_the_routines(db
     assert "A routine's note" not in text
     assert "Note: [Errand #4: finished]" in text and "User: [Errand" not in text
     assert "## Your ledger" in text and "mail:1" in text
+
+
+# -- the modes: shadow, on, off ---------------------------------------------------------------------------------------
+
+
+def tell(key, would, push=False):
+    return ("note", {"key": key, "about": key, "decision": "tell", "would": would, **({"push": True} if push else {})})
+
+
+async def test_in_the_shadow_week_a_tell_is_only_noted(db):
+    posts, pushes = [], []
+    engine = Engine([tell("mail:1", "The exam moved to Friday.", push=True)])
+    s = standing(db, engine, [], posts=posts, pushes=pushes)
+    assert s.mode == "shadow"
+    assert await s.run("2026-12-22 09:00", NOON) == "ran"
+    assert posts == [] and pushes == [] and s.ledger.get("mail:1")["told_at"] is None
+    assert "trial" in s.prompt()
+
+
+async def test_on_a_looks_tells_are_one_message_within_the_days_budget(db):
+    posts, pushes = [], []
+    s = standing(db, None, [], posts=posts, pushes=pushes)
+    s.set_mode("on")
+    assert "trial" not in s.prompt() and "2 look(s) a day" in s.prompt()
+
+    s.engine = Engine([tell("mail:1", "The exam moved to Friday.", push=True),
+                       tell("errand:4", "The parcel is three days late."),
+                       ("note", {"key": "mail:2", "about": "A newsletter", "decision": "nothing"})])
+    await s.run("2026-12-22 09:00", NOON)
+    assert len(posts) == 1
+    note, text = posts[0]
+    assert note.startswith("[Your standing look at 09:00")
+    assert text == "The exam moved to Friday.\n\nThe parcel is three days late."
+    assert pushes == ["The exam moved to Friday. The parcel is three days late."]
+    assert s.ledger.get("mail:1")["told_at"] and s.ledger.get("mail:2")["told_at"] is None
+    assert s.left_today(NOON) == (1, 0)
+    assert "1 of 2 posts, 0 of 1 notifications" in await s.snapshot(NOON)
+
+    # the second post of the day: no notification left, so it only goes to the chat
+    s.engine = Engine([tell("event:x", "Your train leaves before the lecture ends.", push=True)])
+    await s.run("2026-12-22 13:00", NOON + timedelta(hours=2))
+    assert len(posts) == 2 and len(pushes) == 1
+
+    # the budget is spent: a third look can't tell, only watch
+    s.engine = Engine([tell("mail:3", "Something else."),
+                       ("note", {"key": "mail:3", "about": "x", "decision": "watch", "until": "2026-12-23T09:00"})])
+    assert "Nothing can be told today" in await s.snapshot(NOON + timedelta(hours=6))
+    await s.run("2026-12-22 17:00", NOON + timedelta(hours=6))
+    assert [err for name, _, err in s.engine.results] == [True, False]
+    assert len(posts) == 2 and s.ledger.get("mail:3")["decision"] == "watch"
+    # what was told isn't told again
+    s.engine = Engine([tell("mail:1", "The exam moved to Friday.")])
+    await s.run("2026-12-23 09:00", NOON + timedelta(days=1))
+    assert len(posts) == 2 and s.engine.results[0][1].startswith("Already tell")
+    assert s.left_today(NOON + timedelta(days=1)) == (2, 1)  # a new day
+    assert "pushed" in review(db.conn, ROME, 3650)
+
+
+async def test_off_means_no_looks(db):
+    s = standing(db, Engine([]), [])
+    s.set_mode("off")
+    assert await s.due(NOON) is None
+    with pytest.raises(ValueError):
+        s.set_mode("loud")
+
+
+def test_the_settings_endpoint(db):
+    from fastapi.testclient import TestClient
+
+    from aide.agent import Agent
+    from aide.channels.api import create_app
+    from aide.reminders import ReminderStore
+
+    token = "t"
+    auth = {"Authorization": f"Bearer {token}"}
+    agent = Agent(None, db, ToolRegistry([]), model="m", delegate=False, tz=ROME)
+    store = ReminderStore(db.conn)
+    off = TestClient(create_app(agent, store, None, ROME, token))
+    assert off.get("/v1/standing", headers=auth).status_code == 404
+    client = TestClient(create_app(agent, store, None, ROME, token, standing=standing(db, Engine([]), [])))
+    got = client.get("/v1/standing", headers=auth).json()
+    assert got["mode"] == "shadow" and got["enabled"] is True and got["times"] == ["09:00", "13:00", "17:00", "20:00"]
+    assert client.put("/v1/standing", json={"enabled": False}, headers=auth).json()["mode"] == "off"
+    assert client.put("/v1/standing", json={"enabled": True}, headers=auth).json()["mode"] == "on"
+    assert client.put("/v1/standing", json={"mode": "shadow"}, headers=auth).json()["mode"] == "shadow"
+    assert client.put("/v1/standing", json={"mode": "loud"}, headers=auth).status_code == 400
+    assert client.put("/v1/standing", json={}, headers=auth).status_code == 400

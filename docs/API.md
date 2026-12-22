@@ -790,6 +790,23 @@ A meal scanned in the app is "Logged a meal" with the food in `detail` (before 2
 - `writer`: while note writing is paused at the Claude plan's limit, the `paused` object of `GET /v1/writer`
   (`since`, `resets_at`, …), else `null`. Answer with `POST /v1/writer/decide` (see Who writes the notes).
 
+### The standing look (since 2026-12-22, #91)
+
+At 09:00, 13:00, 17:00 and 20:00 (never in quiet hours) Aide looks over the calendar, new mail, reminders, last night,
+Esse3, what waits and the last two days of chats together, and notes what it weighed. Its mode is one server setting
+for every device:
+- `shadow` (the default, the trial week): it notes and may prepare a reply draft, but tells the user nothing;
+- `on`: what it decides to tell goes to Aide's home chat as one ordinary assistant message per look (nothing new to
+  draw), in at most 2 looks a day, and 1 of those a day may also be a `message` push for the home chat;
+- `off`: no looks.
+
+`GET /v1/standing` → `{"mode": "shadow", "enabled": true, "times": ["09:00", "13:00", "17:00", "20:00"],
+"posts_left": 2, "pushes_left": 1, "last_look": "2026-12-22T08:00:12Z"}` (`last_look` null before the first).
+`enabled` is `mode != "off"`. `PUT /v1/standing` with `{"enabled": true}` (the switch: on is `on`, off is `off`) or
+`{"mode": "shadow" | "on" | "off"}` → the same shape; 400 for anything else. Both are `404` when the server runs
+without it (`AIDE_STANDING=off`): hide the setting then. The app's switch is Settings → Standing look; while `mode` is
+`shadow` it says the trial is on and nothing is told yet.
+
 ## Mail drafts
 
 Replies to mail that wants an answer, written by Secretary for you to send with one tap (#7, since 2026-10-22).
