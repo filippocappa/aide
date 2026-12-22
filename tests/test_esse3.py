@@ -699,3 +699,18 @@ def test_the_student_number_from_esse3s_pages():
     assert student_number("<p>Nothing</p>", "<div class='user'>Mario Rossi<br>Matricola: <b>1213458</b></div>") == "1213458"
     assert student_number("<span>Mat. 1213458</span>") == "1213458"
     assert student_number("<p>Appelli</p>") is None
+
+
+@pytest.mark.parametrize("url", [EXAMS, BOOKED, TRANSCRIPT])
+async def test_a_page_that_cant_be_read_keeps_what_was_saved(url):
+    session = FakeSession()
+    db, study, notebook, push, reader = make(session)
+    c = (await ids(study))["maths for economics II"]
+    await reader.read()
+    db.conn.execute("INSERT INTO esse3_wants (key, at) VALUES ('microeconomics|2027-01-18', '2026-12-01')")
+    exams, courses, dates = reader.exams(), reader.transcript(), notebook.dates(c)
+    session.pages[url] = "<html><body>Sito in manutenzione</body></html>"
+    status = await reader.read()
+    assert status["error"]["kind"] == "page"
+    assert reader.exams() == exams and reader.transcript() == courses and notebook.dates(c) == dates
+    assert list(reader.wants()) == ["microeconomics|2027-01-18"]

@@ -328,6 +328,16 @@ def _text(html: str) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style).*?</\1>", "", html))))
 
 
+def _has_table(html: str, column: str, name: str) -> bool:
+    """A table with these two columns, rows or not."""
+    return any(_col(t, column) is not None and _col(t, name) is not None for t in tables(html))
+
+
+def _none_listed(html: str) -> bool:
+    text = _text(html).casefold()
+    return "nessun appello" in text or "non ci sono appelli" in text
+
+
 def student_number(*pages: str) -> str | None:
     """The student's matricola, as Esse3's pages show it ("Matricola: 1213458", "Mat. 1213458")."""
     for html in pages:
@@ -466,17 +476,28 @@ class Esse3Reader:
             return False
         if number := student_number(exams_html, booked_html, transcript_html):
             self._set("student_id", number)  # for the course lists that go by number (notebook.student_rows)
+        # A page that's neither its table nor "nothing listed" (maintenance, a new layout) is a failed read: what
+        # was saved for it stays, the user's "sign me up" taps included.
         exams = read_exams(exams_html) or await self._read_by_model(exams_html, "exams")
-        exams = with_bookings(exams, read_bookings(booked_html), datetime.now(self.tz).date().isoformat())
-        booked = await self._booked(booked_html, exams)
+        exams_ok = bool(exams) or _has_table(exams_html, "appello", "attività didattica") or _none_listed(exams_html)
+        booked = None
+        if exams_ok:
+            exams = with_bookings(exams, read_bookings(booked_html), datetime.now(self.tz).date().isoformat())
+            booked = await self._booked(booked_html, exams)
+            exams_ok = booked is not None
         transcript = read_transcript(transcript_html)
-        if not exams and not transcript:
-            self._set("error", json.dumps({"kind": "page", "message": "Esse3's pages had nothing Aide can read"}))
-            log.warning("esse3: pages without the tables")
+        transcript_ok = bool(transcript) or _has_table(transcript_html, "stato", "attività didattic")
+        unread = [what for what, ok in (("exam sessions", exams_ok), ("transcript", transcript_ok)) if not ok]
+        message = ("Esse3's pages had nothing Aide can read" if len(unread) == 2
+                   else f"Aide couldn't read Esse3's {unread[0]}" if unread else None)
+        if unread:
+            log.warning("esse3: pages without the tables: %s", ", ".join(unread))
+        if len(unread) < 2:
+            await self._save(exams if exams_ok else None, booked or set(), transcript if transcript_ok else None)
+        self._set("error", json.dumps({"kind": "page", "message": message}) if unread else None)
+        if not exams_ok:
             return False
-        await self._save(exams, booked, transcript)
         self._set("last_read", utcnow().isoformat())
-        self._set("error", None)
         log.info("esse3: %d sessions, %d signed up, %d courses", len(exams), len(booked), len(transcript))
         return True
 
@@ -508,12 +529,16 @@ class Esse3Reader:
                         "teachers": "", "link": EXAMS if is_open else None, "app_id": None})
         return out
 
-    async def _booked(self, html: str, exams: list[dict]) -> set[str]:
-        """The keys of `exams` signed up for on a bookings page: parsed, else read by the model."""
+    async def _booked(self, html: str, exams: list[dict]) -> set[str] | None:
+        """The keys of `exams` signed up for on a bookings page: parsed, else read by the model; None when the page
+        can't be read (no booking on it, and it doesn't say there's none)."""
         found = read_booked(html, exams)
         if found or "nessun appello prenotato" in _text(html).casefold():
             return found
         rows = await self._read_by_model(html, "booked")
+        listed = any(_days(c.text) for t in tables(html) for row in t.rows for c in row)
+        if not rows and not listed and not read_bookings(html):
+            return None
         return {_key(e) for e in exams for b in rows
                 if b["day"] == e["day"] and b["course"].casefold() in (e["course"].casefold(), (e.get("code") or "").casefold())
                 or (b["day"] == e["day"] and e["course"].casefold() in b["course"].casefold())}
@@ -541,22 +566,26 @@ class Esse3Reader:
                          else MoodleSync._guess({"name": name, "short": code or ""}, aide))
         return out
 
-    async def _save(self, exams: list[dict], booked: set[str], transcript: list[dict]) -> None:
-        ids = await self._course_ids(sorted({e["course"] for e in exams} | {t["name"] for t in transcript}),
-                                     transcript)
-        codes = {t["name"].casefold(): t["code"] for t in transcript}
+    async def _save(self, exams: list[dict] | None, booked: set[str], transcript: list[dict] | None) -> None:
+        """What was read; None for a part that couldn't be: its rows stay."""
+        known = transcript if transcript is not None else self.transcript()
+        ids = await self._course_ids(sorted({e["course"] for e in exams or []} | {t["name"] for t in known}), known)
+        codes = {t["name"].casefold(): t["code"] for t in known}
         before = {r["key"]: dict(r) for r in self.conn.execute("SELECT * FROM esse3_exams")}
-        self.conn.execute("DELETE FROM esse3_exams")
-        for e in exams:
+        if exams is not None:
+            self.conn.execute("DELETE FROM esse3_exams")
+        for e in exams or []:
             self.conn.execute(
                 "INSERT OR REPLACE INTO esse3_exams (key, course, code, course_id, day, time, opens, closes, open, "
                 "booked, teachers, link, app_id, room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (_key(e), e["course"], codes.get(e["course"].casefold()), ids.get(e["course"]), e["day"], e["time"],
                  e["opens"], e["closes"], int(e["open"]), int(_key(e) in booked), e["teachers"], e["link"],
                  e.get("app_id") or (before.get(_key(e)) or {}).get("app_id"), e.get("room")))
-        self.conn.execute("DELETE FROM esse3_wants WHERE key NOT IN (SELECT key FROM esse3_exams WHERE booked = 0)")
-        self.conn.execute("DELETE FROM esse3_courses")
-        for t in transcript:
+        if exams is not None:
+            self.conn.execute("DELETE FROM esse3_wants WHERE key NOT IN (SELECT key FROM esse3_exams WHERE booked = 0)")
+        if transcript is not None:
+            self.conn.execute("DELETE FROM esse3_courses")
+        for t in transcript or []:
             self.conn.execute(
                 "INSERT OR REPLACE INTO esse3_courses (code, name, year, credits, status, grade, passed_on, attended, "
                 "course_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -871,8 +900,9 @@ class Esse3Reader:
             except Exception:
                 log.exception("esse3: push failed")
 
-    async def _is_booked(self, e: dict) -> bool:
-        return _key(e) in await self._booked((await self.session.get(BOOKED)).text, [e])
+    async def _is_booked(self, e: dict) -> bool | None:
+        booked = await self._booked((await self.session.get(BOOKED)).text, [e])
+        return None if booked is None else _key(e) in booked
 
     async def _sign_up_wanted(self) -> None:
         """After a read: each wanted session whose sign-up is open now, an errand to sign up (its result pushed when
