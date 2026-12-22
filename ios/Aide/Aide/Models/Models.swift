@@ -657,6 +657,20 @@ struct VoiceStatus: Decodable, Equatable {
     var heldBy: String? = nil
 }
 
+/// The standing look (#91, docs/API.md "The standing look"): a few times a day Aide looks over everything together.
+struct StandingStatus: Decodable, Equatable {
+    /// "shadow" (the trial: it only notes), "on" (it writes in the home chat) or "off".
+    let mode: String
+    let enabled: Bool
+    /// The looks' local times, "09:00".
+    var times: [String] = []
+    var postsLeft: Int? = nil
+    var pushesLeft: Int? = nil
+    var lastLook: String? = nil
+
+    var trial: Bool { mode == "shadow" }
+}
+
 struct HistoryResponse: Decodable {
     let messages: [HistoryMessage]
     /// A turn still running in the chat: the message being answered (not in `messages` until it's done).

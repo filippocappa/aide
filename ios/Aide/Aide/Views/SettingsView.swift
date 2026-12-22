@@ -39,6 +39,7 @@ struct SettingsView: View {
                     row("Voice", "waveform", .purple, value: settings.voiceLanguage == "it-IT" ? "Italiano" : "English") {
                         VoiceSettingsView()
                     }
+                    row("Standing look", "binoculars.fill", .teal) { StandingSettingsView() }
                     row("Claude plan", "sparkles", Color(red: 0.85, green: 0.47, blue: 0.34)) { NotesWriterView() }
                     row("Browser", "safari.fill", .blue) { BrowserSettingsView() }
                     row("Passwords", "key.fill", .gray) { PasswordsView() }
@@ -148,6 +149,7 @@ struct SettingsView: View {
                 case "digests": DigestSettingsView()
                 case "memory": MemoryView()
                 case "voice": VoiceSettingsView()
+                case "standing": StandingSettingsView()
                 case "plan": NotesWriterView()
                 case "browser": BrowserSettingsView()
                 case "passwords": PasswordsView()
@@ -183,11 +185,11 @@ struct SettingsView: View {
 
     /// The pages a link can open on this device; another one (the Mac has no Notifications page) opens Settings.
     #if os(iOS)
-    static let pages: Set<String> = ["digests", "memory", "voice", "plan", "browser", "passwords", "nutrition", "bedtime", "videos",
+    static let pages: Set<String> = ["digests", "memory", "voice", "standing", "plan", "browser", "passwords", "nutrition", "bedtime", "videos",
                                      "moodle", "obsidian", "notifications", "reminders", "health", "location", "screentime",
                                      "payments", "connection"]
     #else
-    static let pages: Set<String> = ["digests", "memory", "voice", "plan", "browser", "passwords", "nutrition", "bedtime", "videos",
+    static let pages: Set<String> = ["digests", "memory", "voice", "standing", "plan", "browser", "passwords", "nutrition", "bedtime", "videos",
                                      "moodle", "obsidian", "screentime", "connection"]
     #endif
 
@@ -550,6 +552,91 @@ private struct VoiceSettingsView: View {
             saving = false
             await load()
         }
+    }
+}
+
+// MARK: Standing look
+
+/// The standing look (#91): on or off for every device, and whether it's still in its trial.
+private struct StandingSettingsView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    /// nil until the server answers; `missing` when it runs without it.
+    @State private var status: StandingStatus?
+    @State private var missing = false
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        Form {
+            if missing {
+                Section { Text("This server doesn't run the standing look.").foregroundStyle(.secondary) }
+            } else {
+                Section {
+                    Toggle(isOn: Binding(get: { status?.enabled ?? false },
+                                         set: { on in Task { await set(enabled: on) } })) {
+                        HStack {
+                            Text("Standing look")
+                            if saving {
+                                Spacer()
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                    }
+                    .tint(Theme.toggle)
+                    .disabled(status == nil || saving)
+                } footer: {
+                    Text(failed ? "Couldn't reach the server. Try again in a moment." : about)
+                }
+                if let status, status.trial {
+                    Section {
+                        Button("Start telling me") { Task { await set(mode: "on") } }
+                            .disabled(saving)
+                    } header: {
+                        Text("Trial")
+                    } footer: {
+                        Text("For now Aide only notes what it would tell you, so you can go over it together before it writes to you. Start telling me ends the trial.")
+                    }
+                } else if let status, status.enabled {
+                    Section {
+                        LabeledContent("Messages left today", value: "\(status.postsLeft ?? 0)")
+                        LabeledContent("Notifications left today", value: "\(status.pushesLeft ?? 0)")
+                        if let last = status.lastLook.flatMap(Wire.parse) {
+                            LabeledContent("Last look", value: last.formatted(date: .abbreviated, time: .shortened))
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.grouped)
+        .navigationTitle("Standing look")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private var about: String {
+        let times = status?.times.isEmpty == false ? status!.times.joined(separator: ", ") : "a few times a day"
+        return "At \(times) Aide looks over your calendar, new mail, reminders, last night's sleep, Esse3 and recent chats together, and tells you in the home chat what nobody asked about: a clash, a mail that moves a date, something you said you'd do. At most two messages a day, one of them a notification, and never in quiet hours. For every device."
+    }
+
+    private func load() async {
+        do {
+            status = try await env.api.standingStatus()
+            missing = status == nil
+        } catch {
+            failed = true
+        }
+    }
+
+    private func set(enabled: Bool? = nil, mode: String? = nil) async {
+        saving = true
+        failed = false
+        defer { saving = false }
+        guard let fresh = try? await env.api.setStanding(enabled: enabled, mode: mode) else {
+            failed = true
+            return
+        }
+        status = fresh
     }
 }
 

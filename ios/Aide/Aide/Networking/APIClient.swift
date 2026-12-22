@@ -706,6 +706,21 @@ final class APIClient {
         }
     }
 
+    /// The standing look's setting (docs/API.md, "The standing look"); nil when the server runs without it.
+    func standingStatus() async throws -> StandingStatus? {
+        do {
+            return try await send("GET", "/v1/standing")
+        } catch APIError.server(let status, _) where status == 404 || status == 405 {
+            return nil
+        }
+    }
+
+    /// The switch (on or off), or a mode by name ("on" ends the trial).
+    func setStanding(enabled: Bool? = nil, mode: String? = nil) async throws -> StandingStatus {
+        struct Body: Encodable { let enabled: Bool?; let mode: String? }
+        return try await send("PUT", "/v1/standing", body: Body(enabled: enabled, mode: mode))
+    }
+
     /// Live calls on or off for every device (Settings → Voice): off, the server lets its voice models go.
     func setLiveCalls(_ on: Bool) async throws -> VoiceStatus {
         struct Body: Encodable { let enabled: Bool }

@@ -167,7 +167,7 @@ from the tools the assistant used in that turn, not parsed from its text:
     `…/quiz`: the Study page for the course, or one topic with `?topic=<t_…>&title=<title>`. `…/due` (since
     2026-11-07): the course's Due today deck (spaced repetition). `…/lesson?topic=<t_…>
     &title=<title>`: that topic's lesson. `…/now` (since 2026-11-29): Study now's round for the course.
-  - `aide://settings`: Settings. `aide://settings/<page>`, `<page>` one of `digests`, `memory`, `voice`, `plan`
+  - `aide://settings`: Settings. `aide://settings/<page>`, `<page>` one of `digests`, `memory`, `voice`, `standing`, `plan`
     (Claude plan), `browser`, `nutrition`, `videos`, `notifications`, `reminders`, `health`, `bedtime` (since
     2026-11-03), `location` (location and trams), `screentime`, `payments`, `moodle`, `obsidian`. A page the device doesn't have (the Mac has no
     `notifications`, `reminders`, `health`, `location`, `payments`) opens Settings.
