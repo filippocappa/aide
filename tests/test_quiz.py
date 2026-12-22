@@ -2,6 +2,7 @@ import random
 
 import pytest
 
+from aide import srs
 from aide.notebook import mcqs
 from aide.quiz import QuizStore, parse_question, plain_math
 from test_api import AUTH, done
@@ -563,6 +564,13 @@ async def test_a_study_session_marks_as_it_goes_and_asks_the_missed_again(nb):
     assert ask["model"] == "m" and "The student's answer:\nMoney" in ask["messages"][0]["content"][0]["text"]
     assert (marked["awarded"], marked["correct"], marked["feedback"]) == (0.5, True, "Half there: say what shifts it.")
     assert marked["model_answer"] == stored["model_answer"] and marked["rubric"] is None
+
+    # "I was right" over the model's mark replaces it: one answer, with the new grade.
+    nb.api.post(f"/v1/quizzes/{quiz['id']}/mark", json={"n": written["n"], "correct": False}, headers=AUTH)
+    nb.api.post(f"/v1/quizzes/{quiz['id']}/mark", json={"n": written["n"], "correct": True}, headers=AUTH)
+    qkey = QuizStore(nb.notebook).quiz(quiz["id"])["questions"][written["n"] - 1]["qkey"]
+    rows = nb.db.conn.execute("SELECT grade FROM quiz_answers WHERE qkey = ?", (qkey,)).fetchall()
+    assert [r[0] for r in rows] == [srs.GOOD]
 
     # The model fails: 502, and the user says whether it was right.
     nb.client.responses.append(done("no idea"))

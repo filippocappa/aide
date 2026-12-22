@@ -641,7 +641,7 @@ class QuizStore:
         return self.quiz(public_id)
 
     def _record(self, course_id: int, q: dict, answer: str | dict | None, at: str, grade: int | None = None,
-                seconds: float | None = None, graded_by_time: bool = True) -> None:
+                seconds: float | None = None, graded_by_time: bool = True) -> int:
         """One answer for the schedule: `grade` is a flashcard's as the user gave it (else worked out), `seconds` how
         long it took, kept for the estimates; for a multiple-choice one it's also the grade (right but slow is Hard)
         unless not `graded_by_time` (a practice round's: a long case, read in Italian, isn't a shaky answer)."""
@@ -651,10 +651,10 @@ class QuizStore:
             part = (answer.get("awarded") or 0) / q["points"] if isinstance(answer, dict) and q.get("points") else 0.0
         if grade is None or q.get("type") != "card" or not right and grade != srs.AGAIN:
             grade = srs.grade_of(right, part, slow(q, seconds) if graded_by_time else False)
-        self.conn.execute(
+        return self.conn.execute(
             "INSERT INTO quiz_answers (course_id, qkey, answer, correct, answered_at, grade, seconds) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)", (course_id, q["qkey"], "open" if isinstance(answer, dict) else answer,
-                                             int(right), at, grade, timed(seconds)))
+                                             int(right), at, grade, timed(seconds))).lastrowid
 
     def check(self, public_id: str, n: int, answer: str | dict | None, seconds: float | None = None) -> dict:
         """One question answered while taking a practice or mock exam, for answers shown after each question: the
@@ -704,8 +704,10 @@ class QuizStore:
         if quiz["finished_at"] or q.get("type") != "open" or not isinstance(a, dict):
             raise ValueError(f"Question {n} has no answer to mark.")
         a |= {"awarded": min(q["points"], max(0.0, awarded)), "feedback": feedback}
+        if "row" in a:  # marked before, now overridden: that row is replaced, or the day's worst grade would stay
+            self.conn.execute("DELETE FROM quiz_answers WHERE id = ?", (a["row"],))
+        a["row"] = self._record(quiz["course_id"], q, a, utcnow().isoformat())
         self.conn.execute("UPDATE quizzes SET checked = ? WHERE id = ?", (json.dumps(quiz["checked"]), quiz["id"]))
-        self._record(quiz["course_id"], q, a, utcnow().isoformat())
         return self.question_json(quiz, n, reveal=True)
 
     # -- marking a mock exam's open answers ----------------------------------------------
