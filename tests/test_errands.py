@@ -80,6 +80,7 @@ class FakeBrowser:
             raise BrowserError(f"There's no [{ref}] on the page now: read_page again.")
         e = els[ref]
         return {"tag": e.get("tag", "button"), "type": "", "text": e["text"], "sensitive": e.get("sensitive", False),
+                "texts": e.get("texts", []),
                 "submits": e.get("submits", ""), "hints": e.get("hints", ""), "submit_hints": "", "in_form": False}
 
     async def focused(self, owner):
@@ -116,7 +117,7 @@ class FakeBrowser:
         self.typed.append(text)
         return "Typed."
 
-    async def choose(self, owner, ref, option):
+    async def choose(self, owner, ref, option, check=None):
         return "Chose."
 
     async def press(self, owner, key):
@@ -375,6 +376,33 @@ async def test_confirming_the_rest_sends_the_next_forms_unless_one_has_a_guess(e
     [action] = db.pending_actions(CONVERSATION, runner_ttl())
     assert action["detail"]["guessed"] == ["attendance 50-70%"]
     assert any("Confirmed with the rest: Send questionnaire 2" in s["text"] for s in e["steps"])
+
+
+@pytest.mark.parametrize("page", ["https://other.example.org/2", "https://forms.example.it/checkout",
+                                  "https://forms.example.it/priced"])
+async def test_the_rest_doesnt_reach_another_site_or_anything_to_pay(env, page):
+    make, db, browser = env
+    form = "https://forms.example.it/"
+    browser.pages[f"{form}1"] = ("Questionario 1", "Questionario 1", {"1": {"text": "Invia", "goes": page}})
+    browser.pages[page] = ("Next", "Totale: 40,00 €" if page.endswith("priced") else "Next",
+                           {"2": {"text": "Invia"}})
+    ask = lambda ref: ("ask_confirm", {"summary": f"Send {ref}", "ref": ref, "total": "", "items": []})
+    runner, agent, _ = make([
+        calls(("open_page", {"url": f"{form}1"})), calls(ask("1")),
+        calls(("click", {"ref": "1"})), calls(ask("2")),
+    ])
+    runner.start("Fill in the questionnaires", "Questionnaires", "forms.example.it", CONVERSATION)
+    await next_phase(runner)
+    await agent.confirm(CONVERSATION, rest=True)
+    e = await next_phase(runner)
+    assert e["status"] == "waiting_confirm" and e["reason"] == "Send 2"
+    assert browser.clicked == ["Invia"]
+
+
+def test_the_labelled_total_wins_over_the_same_amount_elsewhere():
+    assert not _same_total("12,98 €", "Cavo 12,98 € x 2. Totale ordine: 25,96 €")
+    assert _same_total("25,96 €", "Cavo 12,98 € x 2. Totale ordine: 25,96 €")
+    assert _same_total("12,98 €", "Totale articoli: 1. Da pagare 12,98 €")  # a count isn't the total
 
 
 async def test_an_answer_holds_after_a_confirm(env):

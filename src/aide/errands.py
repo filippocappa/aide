@@ -520,11 +520,26 @@ def parse_money(text: str) -> tuple[float | None, str | None]:
         return None, currency
 
 
+def _money_total(page_text: str) -> float | None:
+    """`order_total`, counting only the labelled totals written as money (cents or a currency by it): "Totale
+    articoli: 1" isn't one."""
+    amounts = []
+    for m in TOTAL_LINE.finditer(page_text or ""):
+        around = m.group(0) + page_text[m.end():m.end() + 5]
+        if re.search(r"[.,]\d\d$", m.group(1)) or re.search(r"[€$£]|\b(EUR|USD|GBP|CHF)\b", around):
+            if (amount := parse_money(m.group(1))[0]) is not None:
+                amounts.append(amount)
+    return max(amounts) if amounts else None
+
+
 def _same_total(confirmed: str, page_text: str) -> bool:
-    """The confirmed total is still on the page: the same amount, written as the site writes it."""
+    """The confirmed total is still the page's: the total it labels, or, when it labels none, the same amount
+    anywhere on it."""
     amount, _ = parse_money(confirmed)
     if amount is None:
         return confirmed.strip() in page_text
+    if (total := _money_total(page_text)) is not None:
+        return abs(total - amount) < 0.005
     for m in re.finditer(r"\d[\d.,]*\d|\d", page_text):
         value, _ = parse_money(m.group(0))
         if value is not None and abs(value - amount) < 0.005:
@@ -763,6 +778,7 @@ class ErrandRunner:
         confirm["go"] = True
         if rest and not str(confirm.get("total") or "").strip():
             confirm["standing"] = utcnow().isoformat()
+            confirm["standing_host"] = confirm.get("host")
         self.store.update(errand_id, confirm=confirm)
         self._resume(e, f"The user confirmed: {confirm['summary']} (total {confirm['total']}). Check the page still "
                         f"shows the total {confirm['total']}, then click the button \"{confirm['label']}\" "
@@ -2149,11 +2165,18 @@ class Phase:
                 log.warning("errand %s: no screenshot for the Confirm", self.errand_id, exc_info=True)
         site = e["site"] or (self.browser.where(self.owner) or {}).get("site")
         standing = (e["confirm"] or {}).get("standing")
-        if standing and not str(total or "").strip() and not guessed:
+        standing_host = (e["confirm"] or {}).get("standing_host")
+        url = (self.browser.where(self.owner) or {}).get("url")
+        host = urlparse(url or "").hostname
+        page = await self.browser.text(self.owner)
+        kept = {"standing": standing, "standing_host": standing_host} if standing else {}
+        # "The rest like it" holds on the same site, never where something may be paid.
+        if (standing and standing_host and host == standing_host and not str(total or "").strip() and not guessed
+                and not at_checkout(url, page) and order_total(page) is None):
             # The user confirmed "this and the rest like it": a send with nothing to pay and nothing guessed goes
             # through on that tap, logged as theirs.
             self.store.update(self.errand_id, confirm={"ref": ref, "label": label, "total": total, "summary": summary,
-                                                       "go": True, "standing": standing})
+                                                       "go": True, "host": host, **kept})
             self.store.log(self.errand_id, f"Confirmed with the rest: {summary}", counts=False)
             activity.record(self.store.conn, "aide", "confirmed", f"{summary} (with the rest the user confirmed)",
                             conversation=e["conversation"])
@@ -2173,7 +2196,7 @@ class Phase:
         self.store.update(self.errand_id, status="waiting_confirm", reason=said,
                           step="Waiting for your Confirm",
                           confirm={"action_id": action_id, "ref": ref, "label": label, "total": total,
-                                   "summary": summary, **({"standing": standing} if standing else {})})
+                                   "summary": summary, "host": host, **kept})
         self.store.log(self.errand_id, f"Asked to confirm: {said}", counts=False)
         self.outcome = ("ask_confirm", {})
         raise Stop()
