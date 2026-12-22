@@ -21,14 +21,14 @@ from .agenda import Agenda
 from .lang import language
 from .material import FileStore, PdfError, page_image
 from . import activity, usage
-from .agents import (AGENTS, AIDE_VOICE_PROMPT, looking, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, WATCH_REFUSED, WRITES, check_agent,
+from .agents import (AGENTS, AIDE_VOICE_PROMPT, looking, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, OUTSIDE_REFUSED, WATCH_REFUSED, WRITES, check_agent,
                      mentions)
 from .db import Database, utcnow
 from .engine import Engine, ask_text
 from .photos import PhotoStore
 from .router import Router
 from .undo import UndoStore
-from .routines import RoutineStore
+from .routines import RoutineStore, hook_note
 from .tools import Tool, ToolRegistry
 from .tools.memory import memory_tools
 from .tools.persona import style_tools
@@ -102,7 +102,7 @@ class _TurnState:
         self.team: list[dict] = []
         self.routing = self.passed = self.read = self.on_team = self.on_step = None
         self.photos, self.files, self.file_parts = (), (), {}
-        self.watching = self.plan = self.plan_tools = self.voice = self.last_round = False
+        self.watching = self.outside = self.plan = self.plan_tools = self.voice = self.last_round = False
         self.plan_calls = self.turn = 0
         self.images: dict[str, list[dict]] = {}
 
@@ -278,6 +278,7 @@ class Agent:
     _read = _per_turn("read")
     _on_team = _per_turn("on_team")
     _watching = _per_turn("watching")
+    _outside = _per_turn("outside")  # a routine run its webhook started with data from outside (#62): no pages opened
     _plan = _per_turn("plan")
     _plan_calls = _per_turn("plan_calls")
     _plan_tools = _per_turn("plan_tools")
@@ -895,16 +896,18 @@ class Agent:
         self.turn = self._turns
         self._images = {}
         self._attachments, self._consulted, self._team, self._on_team = [], [], [], on_team
-        self._watching, self._photos, self._read = False, (), None
+        self._watching, self._outside, self._photos, self._read = False, False, (), None
         self._files, self._file_parts = (), {}
         self._plan, self._plan_calls, self._plan_tools = False, 0, False
         # on_step(agent, label, kind) when a tool starts; on_step(agent, None, None, page) with a browsed page's picture
         self._on_step: Callable[..., None] | None = None
 
-    async def run_routine(self, channel: str, routine: dict) -> tuple[str | None, int]:
+    async def run_routine(self, channel: str, routine: dict, hook: str | None = None) -> tuple[str | None, int]:
         """One run of a routine: its agent answers the hidden prompt in the routine's chat, with that chat's history.
         Returns the reply and how many actions it queued. A watch that finds nothing returns (None, 0) and leaves
-        no trace in the chat, so its history holds only the notes it posted."""
+        no trace in the chat, so its history holds only the notes it posted. `hook`: started by its webhook, with
+        what the sender sent (#62): quoted after the prompt as data, and no pages are opened in the run (a page
+        address could carry what the run read to whoever wrote the data)."""
         async with self._turn(routine["public_id"], channel):
             conversation = routine["public_id"]
             conversation_id = self._resolve(channel, conversation)
@@ -919,6 +922,9 @@ class Agent:
             else:
                 note = (f"{_ROUTINE} \"{routine['title']}\". The user set this up to run on a schedule and isn't in "
                         "the chat right now: write the message they'll read here.]\n" + routine["prompt"])
+            if hook is not None:
+                self._outside = bool(hook)
+                note += "\n\n" + hook_note(hook)
             turn: list[dict] = [{"role": "user", "content": await self._stamp(channel, note, agent=routine["agent"])}]
             self._plan = self.engine is not None and self.engine.plan_for_background()
             with usage.labels(purpose="watch" if routine.get("watch") else "routine", conversation=conversation):
@@ -1439,6 +1445,9 @@ class Agent:
         try:
             registry = self._registry(agent)
             tool = registry.get(name)  # an agent can only call its own tools
+            if self._outside and name in OUTSIDE_REFUSED:
+                return ("Not in a run started from outside: nothing that opens an address (pages, errands, price "
+                        "watches, videos) runs then; web_search still works. Suggest it in your note instead.", True)
             if self._watching and (tool.confirm or name in WATCH_REFUSED):
                 if name in WRITES or tool.confirm:
                     return "Not during a check: nothing can be changed now. Suggest it in your note instead.", True

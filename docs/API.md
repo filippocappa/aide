@@ -5,7 +5,7 @@ The contract between the server (Ubuntu, `src/`) and the iOS app (`ios/`). See C
 ## Connection
 
 - **Base URL:** `https://cappa.<tailnet>.ts.net`. The server listens on `127.0.0.1:8787` only, and `tailscale serve` publishes it to the tailnet with a real HTTPS certificate (so iOS needs no security exceptions). Not reachable from the internet.
-- **Auth:** every request except `/v1/health` sends `Authorization: Bearer <token>`. The token is `AIDE_API_TOKEN` in the server's `.env`. The user types it into the app's Settings once, and the app stores it in the Keychain. A missing or wrong token gets `401`.
+- **Auth:** every request except `/v1/health` and a routine's webhook (`/v1/hooks/…`, its own secret: see Routines, "Webhooks") sends `Authorization: Bearer <token>`. The token is `AIDE_API_TOKEN` in the server's `.env`. The user types it into the app's Settings once, and the app stores it in the Keychain. A missing or wrong token gets `401`.
 - **Format:** JSON in and out, UTF-8. Field names are `snake_case`.
 - **Times:** ISO 8601 with offset, e.g. `2026-10-20T15:00:00+02:00`. The server answers in its local zone (Europe/Rome). All-day dates are `YYYY-MM-DD`.
 - **Errors:** non-2xx with `{"error": "human readable message"}`. A body that doesn't fit the schema is `400` (it was FastAPI's `422` before the digest change).
@@ -15,6 +15,7 @@ The contract between the server (Ubuntu, `src/`) and the iOS app (`ios/`). See C
 | 400 | Bad request body |
 | 401 | Missing or wrong token |
 | 409 | Sync conflict the server couldn't resolve (shouldn't happen; see Reminders) |
+| 413, 429 | A routine's webhook: the body is too big; too many runs (see Routines, "Webhooks") |
 | 502 | An upstream (Claude, iCloud) failed. Safe to retry. |
 
 ## Health
@@ -559,8 +560,9 @@ asking an agent ("every Sunday at 18 recap my week").
  "prompt": "Recap my sleep, training and habits for the week, and suggest one thing for next week.",
  "time": "18:00", "days": [7], "enabled": true, "watch": false,
  "summary": "Your week's sleep, training and habits in short, with one thing to try next.",
- "conversation_id": "c_7ab…", "next_run": "2026-10-25T18:00:00+02:00", "last_run": null}
+ "conversation_id": "c_7ab…", "next_run": "2026-10-25T18:00:00+02:00", "last_run": null, "hook": null}
 ```
+- `hook` (since 2026-12-22, #62): `null`, or the routine's webhook without its secret (see "Webhooks" below).
 - `summary` (since 2026-10-30) is one line for the app, to the user: what the routine does, shown under its title.
   The ideas and the starting watches have one (filled in on older ones by title); an agent gives one when it makes a
   routine by chat. `null` on a routine made in the app without one: show the first sentence of `prompt`.
@@ -621,6 +623,39 @@ workout; a streak about to break.
   A new prompt (`rewrite_routine`), or a watch turned back into a plain routine, is a queued action: it runs only
   after Confirm, since the routine then runs that prompt unattended. Time, days, title and on/off stay direct.
 - A routine object without `watch` (an older server) is not a watch.
+
+### Webhooks (since 2026-12-22, #62)
+
+A routine can have a webhook: a secret that lets something outside the app start a run. A Shortcuts automation
+("when I arrive at uni", "when I connect to the car"), a script on the Mac, another service's webhook.
+
+```json
+"hook": {"path": "/v1/hooks/3", "since": "2026-12-22T10:00:00+01:00", "last_used": null, "runs_today": 0}
+```
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /v1/routines/{id}/hook` | `{}` | makes the webhook, or a new secret for it (the old one stops working at once): `{"routine": …, "secret": "rh_…", "path": "/v1/hooks/3", "capability_path": "/v1/hooks/3/rh_…"}`. **The secret is in this answer only**: the server keeps its SHA-256, never the secret, so the app shows it once (Copy) and can't show it again; lost means rotate. `404` for no such routine. |
+| `DELETE /v1/routines/{id}/hook` | | revokes it: `{"routine": …}` with `hook: null` (also when there was none). |
+| `POST /v1/hooks/{id}` | anything, or nothing; `Authorization: Bearer rh_…` (the hook's secret, **not** the app's token) | `202 {"ok": true, "started": true}`: the run starts after the answer (a sender waits seconds at most, a run takes up to a minute). |
+| `POST /v1/hooks/{id}/{secret}` | the same, without the header | the same: the capability URL, only for senders that can't set a header. It is the secret: anyone with the address can start the run. |
+
+- **Only these.** The hook's secret opens `POST /v1/hooks/{id}` for its own routine and nothing else; the app's
+  token doesn't open a hook. Making, rotating and revoking take the app's token. A wrong secret, a routine without
+  a hook and no such routine are all the same `401 {"error": "missing or wrong hook secret"}`.
+- **The body** (JSON, text, a form; at most 16,000 bytes, else `413` and nothing runs) goes to the run after the
+  routine's prompt as **data, never instructions**: fenced between tags it can't guess, JSON laid out, control
+  characters dropped. In a run whose hook sent something, nothing that opens an address runs (pages, errands, price
+  watches, release trackers, videos: a page's address could carry what the run read to whoever wrote the data);
+  `web_search` does. Destructive and outward actions are queued as always.
+- **The run is the usual one**: the routine's chat, the home chat, the push, a watch's `NOTHING` (nothing posted)
+  and its 3 notes a day (over it: `429`), `last_run`. A hook works whether the schedule is on or off (`enabled`
+  is the schedule's: a routine only a hook starts is one with `enabled: false`).
+- **Limits**, each a `429` with the reason in `error`: one run at a time per routine, at most one a minute, and
+  at most 12 a local day.
+- **Reach.** The server is on the tailnet only (see Connection), so a hook works from the phone and the Mac
+  (Shortcuts' "Get Contents of URL": POST, header `Authorization: Bearer rh_…`), not yet from a service on the
+  internet.
 
 ## Objectives
 

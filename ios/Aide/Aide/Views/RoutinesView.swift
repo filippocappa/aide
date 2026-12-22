@@ -240,6 +240,9 @@ struct RoutineEditor: View {
             }
             .listRowBackground(Theme.row)
             if let routine {
+                RoutineHookSection(routine: routine)
+            }
+            if let routine {
                 Section {
                     Button {
                         Task { await runNow(routine) }
@@ -336,6 +339,123 @@ struct RoutineEditor: View {
     static func string(from date: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", c.hour ?? 9, c.minute ?? 0)
+    }
+}
+
+/// A routine's webhook (#62, docs/API.md "Webhooks"): something outside the app (a Shortcuts automation, a script
+/// on the Mac) starts a run, with what it sends for the run to read. Add it, copy its address while it's shown (the
+/// secret comes back once), give it a new secret, remove it.
+private struct RoutineHookSection: View {
+    @EnvironmentObject private var chat: ChatViewModel
+    let routine: Routine
+    /// The answer that made it or gave it a new secret: the only time the secret is here.
+    @State private var made: RoutineHookMade?
+    @State private var copied: String?
+    @State private var asking: Ask?
+    @State private var isBusy = false
+    @State private var error: String?
+
+    private enum Ask: Identifiable { case renew, remove; var id: Self { self } }
+
+    private var hook: RoutineHook? { (chat.routines.first { $0.id == routine.id } ?? routine).hook }
+
+    var body: some View {
+        Section {
+            if let made, hook != nil, let address = chat.address(made.capabilityPath) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Address").font(.subheadline).foregroundStyle(.secondary)
+                    Text(address).font(.footnote.monospaced()).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                copy("Copy address", address)
+                copy("Copy secret only", made.secret)
+            } else if let hook {
+                LabeledContent("Last used", value: lastUsed(hook))
+                Button("New secret", systemImage: "arrow.triangle.2.circlepath") { asking = .renew }
+            } else {
+                Button("Add a webhook", systemImage: "link.badge.plus") { Task { await make() } }
+            }
+            if hook != nil {
+                Button("Remove webhook", systemImage: "trash", role: .destructive) { asking = .remove }
+            }
+            if let error {
+                Text(error).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Webhook")
+        } footer: {
+            Text(footer)
+        }
+        .listRowBackground(Theme.row)
+        .disabled(isBusy)
+        .confirmationDialog(asking == .remove ? "Remove the webhook?" : "Give it a new secret?",
+                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible, presenting: asking) { ask in
+            switch ask {
+            case .renew: Button("New secret") { Task { await make() } }
+            case .remove: Button("Remove", role: .destructive) { Task { await remove() } }
+            }
+        } message: { ask in
+            Text(ask == .renew ? "The address you have now stops working; the new one is shown once."
+                               : "Whatever calls its address is turned away from now on.")
+        }
+    }
+
+    private var footer: String {
+        if made != nil, hook != nil {
+            return "Shown this once: copy it now. In Shortcuts, Get Contents of URL with this address and Method POST; "
+                + "what it sends reaches the run as something to read, never as instructions. Only on your tailnet."
+        }
+        if let hook {
+            return "Something outside the app starts this routine at \(hook.path). Its secret was shown once: "
+                + "lost, give it a new one. One run a minute at most, 12 a day."
+        }
+        return "Lets a Shortcuts automation (arriving somewhere, getting in the car) or a script on your Mac start "
+            + "this routine, with something for it to read."
+    }
+
+    private func lastUsed(_ hook: RoutineHook) -> String {
+        guard let date = hook.lastUsed.flatMap(Wire.parse) else { return "Not yet" }
+        return date.formatted(.relative(presentation: .named))
+    }
+
+    /// The address holds the secret: on the phone it stays on this device and leaves the clipboard in 5 minutes.
+    private func copy(_ label: String, _ value: String) -> some View {
+        Button {
+            #if os(iOS)
+            UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: value]],
+                                          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+            #else
+            UIPasteboard.general.string = value
+            #endif
+            copied = label
+        } label: {
+            Label(copied == label ? "Copied" : label, systemImage: copied == label ? "checkmark" : "doc.on.doc")
+        }
+    }
+
+    private func make() async {
+        isBusy = true
+        error = nil
+        defer { isBusy = false }
+        do {
+            made = try await chat.makeHook(routine)
+            copied = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func remove() async {
+        isBusy = true
+        error = nil
+        defer { isBusy = false }
+        do {
+            try await chat.dropHook(routine)
+            made = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 

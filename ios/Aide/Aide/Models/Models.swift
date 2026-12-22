@@ -556,10 +556,28 @@ struct Routine: Decodable, Identifiable, Hashable {
     var conversationId: String?
     var nextRun: String?
     var lastRun: String?
+    /// Its webhook, without the secret (since 2026-12-22, #62); nil without one, or from an older server.
+    var hook: RoutineHook?
 
     var isWatch: Bool { watch == true }
     var blurb: String { Schedule.blurb(summary, prompt) }
 }
+/// A routine's webhook (docs/API.md, "Webhooks"): something outside the app starts a run with its secret.
+struct RoutineHook: Decodable, Hashable {
+    /// "/v1/hooks/3", on the app's own server address.
+    let path: String
+    let since: String?
+    let lastUsed: String?
+    let runsToday: Int?
+}
+/// A webhook just made or given a new secret: the one time the secret is seen.
+struct RoutineHookMade: Decodable {
+    let routine: Routine
+    let secret: String
+    let path: String
+    let capabilityPath: String
+}
+struct RoutineHookGone: Decodable { let routine: Routine }
 struct RoutineList: Decodable { let routines: [Routine] }
 /// `spoke` is false when a watch found nothing and posted nothing.
 struct RoutineRun: Decodable { let routine: Routine; let conversationId: String?; let spoke: Bool? }
