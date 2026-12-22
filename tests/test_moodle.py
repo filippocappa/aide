@@ -300,3 +300,14 @@ async def test_the_token_goes_only_to_the_moodle_site(tmp_path):
             await client.download(url, tmp_path / "b")
     assert len(seen) == 1
     await client.close()
+
+
+async def test_one_courses_error_doesnt_lose_the_others_files(env):
+    api, moodle, server, push, _ = env()
+    await moodle.sync()
+    law = moodle.study.course_by_name("business law")["id"]
+    api.patch("/v1/moodle/courses/102", json={"course": law}, headers=AUTH)
+    server.contents[101] = {"exception": "x", "errorcode": "x", "message": "timed out"}
+    assert "timed out" in (await moodle.sync())["error"]
+    assert [f["name"] for f in moodle.files.files(law)] == ["Codice civile.pdf"]
+    assert push.moodle[-1] == ("Business law: Codice civile", False)

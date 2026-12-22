@@ -368,15 +368,23 @@ class MoodleSync:
                 updated = 0
                 changed: set[int] = set()  # courses whose page changed: their dates are read again
                 touched: dict[int, list[dict]] = {}  # new or changed files: read again if one looks like it says when
+                failure: MoodleError | None = None  # one course's; what was fetched is processed all the same
                 for row in self.courses():
                     if row["course_id"] is None:
                         continue
-                    for f, was_new in await self._sync_course(client, row):
+                    fetched: list[tuple[dict, bool]] = []
+                    try:
+                        await self._sync_course(client, row, fetched)
+                    except MoodleError as e:
+                        failure = e
+                    for f, was_new in fetched:
                         touched.setdefault(row["course_id"], []).append(f)
                         if was_new:
                             new.setdefault(row["course_id"], []).append(f)
                         else:
                             updated += 1
+                    if isinstance(failure, LoginNeeded):
+                        break
                     if self.conn.execute("SELECT text FROM moodle_courses WHERE moodle_id = ?",
                                          (row["moodle_id"],)).fetchone()[0] != row["text"]:
                         changed.add(row["course_id"])
@@ -384,8 +392,9 @@ class MoodleSync:
                 return await self._failed(e)
             finally:
                 await client.close()
-            self._set("last_sync", utcnow().isoformat())
-            self._set("error", None)
+            if failure is None:
+                self._set("last_sync", utcnow().isoformat())
+                self._set("error", None)
             for course_id, files in new.items():
                 self._attach(course_id, files)
                 if self.notebook is not None:
@@ -399,11 +408,14 @@ class MoodleSync:
             count = sum(len(fs) for fs in new.values())
             if count:
                 await self._announce(new)
+            if failure is not None:
+                return await self._failed(failure)
             log.info("Moodle sync: %d new, %d updated", count, updated)
             return {"new": count, "updated": updated}
 
-    async def _sync_course(self, client: MoodleClient, row: dict) -> list[tuple[dict, bool]]:
-        out = []
+    async def _sync_course(self, client: MoodleClient, row: dict, out: list[tuple[dict, bool]]) -> None:
+        """Downloads one course's new and changed files into `out` (file, whether it's new), so what was fetched
+        before an error isn't lost: those files are in moodle_files already and are never seen as new again."""
         page: list[str] = []  # the course page's text
         intros = await self._forum_intros(client, row["moodle_id"])
         for section in await client.call("core_course_get_contents", courseid=row["moodle_id"]):
@@ -430,7 +442,6 @@ class MoodleSync:
                         out.append((f, seen is None))
         text = "\n\n".join(p for p in page if p)[:COURSE_TEXT]
         self.conn.execute("UPDATE moodle_courses SET text = ? WHERE moodle_id = ?", (text, row["moodle_id"]))
-        return out
 
     async def _forum_intros(self, client: MoodleClient, moodle_id: int) -> dict[int, str]:
         """Each forum's description by its instance. Some courses write a notice there and post nothing
