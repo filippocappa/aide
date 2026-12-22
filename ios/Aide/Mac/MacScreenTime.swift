@@ -176,21 +176,21 @@ final class ScreenTimeService: ObservableObject {
         let now = Date()
         let byLocks = locks.filter { $0.focus != nil ? focusCovers(bundleID) : holds(entries(for: $0), over: bundleID) }
             .compactMap { lock in holdsUntil(lock, at: now).map { MacHold(lock: lock, until: $0) } }
-        let midnight = Calendar.current.startOfDay(for: now).addingTimeInterval(86400 + 3600)
+        let midnight = Self.midnight(after: now)
         let byLimits = limits.filter { heldLimits.contains($0.id) && MacSites.covers(apps(for: $0), bundleID) }
-            .map { MacHold(limit: $0, until: Calendar.current.startOfDay(for: midnight)) }
+            .map { MacHold(limit: $0, until: midnight) }
         if let strongest = (byLocks + byLimits).max(by: { $0.until < $1.until }) { return strongest }
         if let list = list(focusFilterList), holds(entries(for: list), over: bundleID) {
             return MacHold(list: list, until: .distantFuture)
         }
         return rations.first { rationHolds($0, now) && MacSites.covers(apps(for: $0), bundleID) }
-            .map { MacHold(ration: $0, until: Calendar.current.startOfDay(for: midnight)) }
+            .map { MacHold(ration: $0, until: midnight) }
     }
 
     /// What holds websites now, each with its list (sites and allows), for Aide's browser extension and the browsers
     /// it closes (`MacExtension`). A focus round never holds a website.
     func siteHolds(_ now: Date = Date()) -> [(hold: MacHold, entries: Set<String>)] {
-        let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86400 + 3600))
+        let midnight = Self.midnight(after: now)
         var out: [(hold: MacHold, entries: Set<String>)] = []
         for lock in locks where lock.focus == nil {
             if let until = holdsUntil(lock, at: now) { out.append((MacHold(lock: lock, until: until), entries(for: lock))) }
@@ -204,6 +204,12 @@ final class ScreenTimeService: ObservableObject {
         }
         // An allow list holds the whole web but what's on it.
         return out.filter { $0.entries.contains { MacSites.site(of: $0) != nil || $0 == MacSites.only } }
+    }
+
+    /// The midnight that ends `now`'s day.
+    private static func midnight(after now: Date) -> Date {
+        let calendar = Calendar.current
+        return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
     }
 
     // MARK: Free time (a lock's allowance, docs/API.md "Screen Time")
