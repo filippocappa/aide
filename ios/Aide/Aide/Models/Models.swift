@@ -1531,6 +1531,18 @@ struct HealthDay: Encodable, Equatable {
     var maxHr: Int?
     var hrMinutes: [[Double]]?
     var hrHourly: [Int?]?
+    /// State of Mind logged that day (iOS 18+), oldest first; nil when there was none.
+    var moods: [HealthMood]? = nil
+}
+
+/// One State of Mind entry from Apple Health (docs/API.md, "Health day"): a daily mood or a moment's emotion.
+struct HealthMood: Encodable, Equatable {
+    var at: String
+    var kind: String  // daily_mood, momentary_emotion
+    var valence: Double  // -1 (very unpleasant) to 1 (very pleasant)
+    var feeling: String?  // Apple's classification: very_unpleasant … very_pleasant
+    var labels: [String]?
+    var associations: [String]?
 }
 
 struct HealthUpload: Encodable { let days: [HealthDay] }

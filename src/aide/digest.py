@@ -451,6 +451,10 @@ class DigestService:
             lines += ["", "Nudges from the Mac and the phone (still active near bedtime, or a Work-list app while the "
                       "calendar said study). Data for you, not a scolding: mention it only if it helps tomorrow, in a "
                       "few kind words:", *(f"- {l}" for l in nudged)]
+        if kind == "evening" and self.health is not None and (moods := self.health.mood_lines(now.date())):
+            lines += ["", "How they said they felt today (State of Mind in Apple Health). For you, not to report: say "
+                      "nothing of it on an ordinary day; after a hard one at most a few warm words (something easy "
+                      "tonight, an early night), never a judgement, a score or a diagnosis:", *(f"- {l}" for l in moods)]
         if later:
             lines += ["", "After that period:", *(f"- {_event_line(event_json(e, self.tz), self.tz)}"
                                                   for e in later[:30])]

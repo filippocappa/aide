@@ -2364,7 +2364,13 @@ the server's liveness check; these routes sit under it and need the token like e
   "vo2max": 51.3,
   "max_hr": 184,
   "hr_minutes": [[90, 212.5], [95, 96.0], [100, 41.5], [140, 12.0], [145, 18.5], [150, 9.0]],
-  "hr_hourly": [52, 50, 49, null, 48, 50, 51, 74, 98, 81, …, 66]
+  "hr_hourly": [52, 50, 49, null, 48, 50, 51, 74, 98, 81, …, 66],
+  "moods": [
+    {"at": "2026-10-19T13:20:00+02:00", "kind": "momentary_emotion", "valence": 0.42, "feeling": "slightly_pleasant",
+     "labels": ["calm"], "associations": ["friends"]},
+    {"at": "2026-10-19T21:04:00+02:00", "kind": "daily_mood", "valence": -0.35, "feeling": "slightly_unpleasant",
+     "labels": ["stressed", "drained"], "associations": ["work", "education"]}
+  ]
 }
 ```
 Each workout may also carry `"avg_hr": 151, "max_hr": 184`.
@@ -2397,6 +2403,17 @@ Each workout may also carry `"avg_hr": 151, "max_hr": 184`.
   sample counts until the next one, at most 10 min. `hr_hourly` is 24 averages (00:00 to 23:00, `null` for an hour
   with no sample), for the day chart. `max_hr` is the day's highest sample. `workouts[].avg_hr` and `max_hr` come from
   the workout's own heart-rate statistics.
+- `moods` (since 2026-12-22, iOS 18+; missing when none was logged, and from older builds) is the day's State of
+  Mind from Apple Health (logged in the Health app, Journal or on the Watch), oldest first, placed in the day by `at`
+  (its local time). `kind` is `daily_mood` (how the day went) or `momentary_emotion` (a moment). `valence` runs from
+  -1 (very unpleasant) to 1 (very pleasant), two decimals. `feeling` is Apple's classification of it, one of
+  `very_unpleasant`, `unpleasant`, `slightly_unpleasant`, `neutral`, `slightly_pleasant`, `pleasant`,
+  `very_pleasant` (the server works it out from `valence` when it's missing). `labels` are Apple's feelings
+  (`calm`, `stressed`, `anxious`, `grateful`…: HKStateOfMind.Label in snake case) and `associations` what it was
+  about (`work`, `family`, `self_care`, `current_events`…); each list missing when empty, and a word the app doesn't
+  know yet is left out. An entry without a known `kind`, a numeric `valence` or an `at` with its offset is dropped;
+  the rest of the day is kept. Coach reads them gently next to sleep and recovery, against the user's own usual
+  (the health tool, the evening digest), never as a judgement or a diagnosis.
 
 ### Workout types
 

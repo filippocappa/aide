@@ -75,11 +75,16 @@ final class HealthService: ObservableObject {
     /// The food kinds are read too, so the app finds its own entries again. Weight, height, age, sex and VO2 max
     /// are for the food targets (the profile Coach proposes from). Heart rate is for Strain (sent as a summary);
     /// adding it asks again, and that re-sends the 60 days.
-    private static let readTypes: Set<HKObjectType> = Set([
-        sleep, restingHR, hrv, heartRate, respiratory, wristTemp, steps, activeEnergy, restingEnergy, exercise, inhaler,
-        HKObjectType.workoutType(), bodyMass, height, vo2Max,
-        HKCharacteristicType(.dateOfBirth), HKCharacteristicType(.biologicalSex),
-    ] + food.map(\.0) + distances)
+    /// State of Mind (iOS 18+) is the moods logged in Health or Journal, for Coach.
+    private static let readTypes: Set<HKObjectType> = {
+        var types: Set<HKObjectType> = Set([
+            sleep, restingHR, hrv, heartRate, respiratory, wristTemp, steps, activeEnergy, restingEnergy, exercise, inhaler,
+            HKObjectType.workoutType(), bodyMass, height, vo2Max,
+            HKCharacteristicType(.dateOfBirth), HKCharacteristicType(.biologicalSex),
+        ] + food.map(\.0) + distances)
+        if #available(iOS 18, *) { types.insert(HKObjectType.stateOfMindType()) }
+        return types
+    }()
     /// Inhaler Usage: a limit habit's counts logged through Aide are written there (the user may log the habit in it too).
     /// The food kinds: every meal logged through Aide. Body Mass: the weights logged through Aide.
     private static let shareTypes: Set<HKSampleType> = Set([inhaler, bodyMass] + food.map(\.0))
@@ -116,10 +121,13 @@ final class HealthService: ObservableObject {
         }
         guard hasAsked, !observing else { return }
         observing = true
-        let watched: [(HKSampleType, HKUpdateFrequency)] = [
+        var watched: [(HKSampleType, HKUpdateFrequency)] = [
             (Self.sleep, .immediate), (HKObjectType.workoutType(), .immediate), (Self.steps, .hourly),
             (Self.inhaler, .immediate), // a limit habit counts from it, so it should show up soon
         ]
+        if #available(iOS 18, *) { // a mood logged in the evening, before the evening digest
+            watched.append((HKObjectType.stateOfMindType(), .immediate))
+        }
         for (type, frequency) in watched {
             try? await store.enableBackgroundDelivery(for: type, frequency: frequency)
             let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
@@ -491,6 +499,7 @@ final class HealthService: ObservableObject {
         async let weightSamples = quantitySamples(Self.bodyMass, from: first, to: end)
         async let vo2Samples = quantitySamples(Self.vo2Max, from: first, to: end)
         async let heartByDay = heart(from: first, count: count, calendar: calendar)
+        async let moodsRead = moods(from: first, to: end)
 
         let segments = try await sleepSamples.compactMap(Self.segment)
         let (hrv, respiratory, temp) = try await (hrvSamples, respiratorySamples, tempSamples)
@@ -500,6 +509,7 @@ final class HealthService: ObservableObject {
         let restingEnergy = try await restingEnergyByDay
         let (weights, vo2) = try await (weightSamples, vo2Samples)
         let heart = await heartByDay
+        let moods = await moodsRead
         let vo2Unit = HKUnit.literUnit(with: .milli).unitDivided(by: .gramUnit(with: .kilo).unitMultiplied(by: .minute()))
 
         let bpm = HKUnit.count().unitDivided(by: .minute())
@@ -539,7 +549,8 @@ final class HealthService: ObservableObject {
                 vo2max: Self.latest(vo2, vo2Unit, day, nextDay).map(Self.oneDecimal),
                 maxHr: pulse.max,
                 hrMinutes: pulse.minutes.isEmpty ? nil : pulse.minutes,
-                hrHourly: pulse.hourly.isEmpty ? nil : pulse.hourly
+                hrHourly: pulse.hourly.isEmpty ? nil : pulse.hourly,
+                moods: Optional(moods.filter { $0.at >= day && $0.at < nextDay }.map { $0.mood }).flatMap { $0.isEmpty ? nil : $0 }
             )
         }
     }
@@ -581,6 +592,16 @@ final class HealthService: ObservableObject {
             out[offset] = AsleepHeart(readings, asleep: asleep)
         }
         return out
+    }
+
+    /// The State of Mind entries in `from`–`to`, oldest first, each with its time; none before iOS 18 or when it
+    /// can't be read (a mood never stops the day's summary).
+    private func moods(from: Date, to: Date) async -> [(at: Date, mood: HealthMood)] {
+        guard #available(iOS 18, *) else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
+        let query = HKSampleQueryDescriptor(predicates: [.stateOfMind(predicate)], sortDescriptors: [SortDescriptor(\.startDate)])
+        guard let samples = try? await query.result(for: store) else { return [] }
+        return samples.map { ($0.startDate, Self.mood($0)) }
     }
 
     private func categorySamples(_ type: HKCategoryType, from: Date, to: Date) async throws -> [HKCategorySample] {
@@ -674,6 +695,99 @@ final class HealthService: ObservableObject {
                              km: meters.flatMap { $0 > 0 ? ($0 / 10).rounded() / 100 : nil },
                              avgHr: pulse?.averageQuantity().map { Int($0.doubleValue(for: bpm).rounded()) },
                              maxHr: pulse?.maximumQuantity().map { Int($0.doubleValue(for: bpm).rounded()) })
+    }
+
+    @available(iOS 18, *)
+    private static func mood(_ s: HKStateOfMind) -> HealthMood {
+        let labels = s.labels.compactMap(label)
+        let associations = s.associations.compactMap(association)
+        return HealthMood(at: Wire.local(s.startDate), kind: s.kind == .dailyMood ? "daily_mood" : "momentary_emotion",
+                          valence: (s.valence * 100).rounded() / 100, feeling: feeling(s.valenceClassification),
+                          labels: labels.isEmpty ? nil : labels, associations: associations.isEmpty ? nil : associations)
+    }
+
+    @available(iOS 18, *)
+    private static func feeling(_ c: HKStateOfMind.ValenceClassification) -> String? {
+        switch c {
+        case .veryUnpleasant: "very_unpleasant"
+        case .unpleasant: "unpleasant"
+        case .slightlyUnpleasant: "slightly_unpleasant"
+        case .neutral: "neutral"
+        case .slightlyPleasant: "slightly_pleasant"
+        case .pleasant: "pleasant"
+        case .veryPleasant: "very_pleasant"
+        @unknown default: nil // the server works it out from the valence
+        }
+    }
+
+    @available(iOS 18, *)
+    private static func label(_ l: HKStateOfMind.Label) -> String? {
+        switch l {
+        case .amazed: "amazed"
+        case .amused: "amused"
+        case .angry: "angry"
+        case .annoyed: "annoyed"
+        case .anxious: "anxious"
+        case .ashamed: "ashamed"
+        case .brave: "brave"
+        case .calm: "calm"
+        case .confident: "confident"
+        case .content: "content"
+        case .disappointed: "disappointed"
+        case .discouraged: "discouraged"
+        case .disgusted: "disgusted"
+        case .drained: "drained"
+        case .embarrassed: "embarrassed"
+        case .excited: "excited"
+        case .frustrated: "frustrated"
+        case .grateful: "grateful"
+        case .guilty: "guilty"
+        case .happy: "happy"
+        case .hopeful: "hopeful"
+        case .hopeless: "hopeless"
+        case .indifferent: "indifferent"
+        case .irritated: "irritated"
+        case .jealous: "jealous"
+        case .joyful: "joyful"
+        case .lonely: "lonely"
+        case .overwhelmed: "overwhelmed"
+        case .passionate: "passionate"
+        case .peaceful: "peaceful"
+        case .proud: "proud"
+        case .relieved: "relieved"
+        case .sad: "sad"
+        case .satisfied: "satisfied"
+        case .scared: "scared"
+        case .stressed: "stressed"
+        case .surprised: "surprised"
+        case .worried: "worried"
+        @unknown default: nil
+        }
+    }
+
+    @available(iOS 18, *)
+    private static func association(_ a: HKStateOfMind.Association) -> String? {
+        switch a {
+        case .community: "community"
+        case .currentEvents: "current_events"
+        case .dating: "dating"
+        case .education: "education"
+        case .family: "family"
+        case .fitness: "fitness"
+        case .friends: "friends"
+        case .health: "health"
+        case .hobbies: "hobbies"
+        case .identity: "identity"
+        case .money: "money"
+        case .partner: "partner"
+        case .selfCare: "self_care"
+        case .spirituality: "spirituality"
+        case .tasks: "tasks"
+        case .travel: "travel"
+        case .weather: "weather"
+        case .work: "work"
+        @unknown default: nil
+        }
     }
 
     /// HealthKit's activity types folded into the contract's list (docs/API.md, "Workout types").

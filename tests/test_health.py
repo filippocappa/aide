@@ -523,3 +523,62 @@ async def test_the_health_tool_gives_sleep_stages_efficiency_and_the_night_befor
     out = await tool.handler(from_date=TODAY.isoformat(), to_date=TODAY.isoformat())
     assert "awake 7 min over 5 awakenings" in out
     assert "night before 6h20 (+2h00)" in out
+
+
+# -- mood (State of Mind) -------------------------------------------------------------
+
+
+def mood(d: date, valence: float, hour=21, kind="daily_mood", **extra) -> dict:
+    at = datetime.combine(d, datetime.min.time(), ROME).replace(hour=hour)
+    return {"at": at.isoformat(), "kind": kind, "valence": valence, **extra}
+
+
+def test_moods_are_kept_per_day_and_a_bad_one_dropped(world):
+    w = world()
+    day = {"date": TODAY.isoformat(), "steps": 100, "moods": [
+        mood(TODAY, -0.4, labels=["stressed", "drained"], associations=["work", "education"],
+             feeling="slightly_unpleasant"),
+        mood(TODAY, 1.7, hour=9, kind="momentary_emotion", labels=[]),  # clamped, its word worked out
+        {"at": "2026-12-22T09:00:00", "kind": "daily_mood", "valence": 0},  # no offset
+        {"at": mood(TODAY, 0)["at"], "kind": "weekly", "valence": 0},
+        {"at": mood(TODAY, 0)["at"], "kind": "daily_mood", "valence": "low"},
+        "sad"]}
+    assert w.http.post("/v1/health/days", json={"days": [day]}, headers=AUTH).json()["saved"] == 1
+    [got] = w.http.get("/v1/health/days", headers=AUTH).json()["days"]
+    assert got["moods"] == [
+        {"at": mood(TODAY, 0, hour=9)["at"], "kind": "momentary_emotion", "valence": 1.0, "feeling": "very_pleasant"},
+        {"at": mood(TODAY, 0)["at"], "kind": "daily_mood", "valence": -0.4, "feeling": "slightly_unpleasant",
+         "labels": ["stressed", "drained"], "associations": ["work", "education"]}]
+    w.health.save([{"date": TODAY.isoformat(), "moods": ["x"]}])
+    assert "moods" not in w.health.get(TODAY)  # nothing usable: no field
+
+
+def test_mood_lines_compare_with_the_usual_and_short_nights(world):
+    w = world()
+    assert w.health.mood_lines(TODAY) == []
+    days = []
+    for i in range(1, 15):  # short nights (6h) with low moods, the rest (8h) pleasant
+        d = TODAY - timedelta(days=i)
+        days.append(night(d, 360 if i % 3 == 0 else 480, moods=[mood(d, -0.5 if i % 3 == 0 else 0.5)]))
+    days.append(night(TODAY, 360, moods=[mood(TODAY, -0.6, labels=["anxious"], associations=["education"])]))
+    w.health.save(days)
+    lines = w.health.mood_lines(TODAY)
+    assert lines[0] == "21:00 daily mood: unpleasant (anxious; about education)"
+    assert lines[1] == ("The day overall: unpleasant, lower than their usual (pleasant, over 14 days with "
+                        "a mood in the last 30).")
+    assert lines[2].startswith("Over the last 30 days, after a short night (under 7h20) their mood was unpleasant "
+                               "on average (5 days), after the others pleasant (10 days).")
+
+
+async def test_the_health_tool_and_the_evening_digest_have_the_moods(world):
+    w = world([done("Evening.\n---\n- x")])
+    w.health.save([night(TODAY, 420, moods=[mood(TODAY, 0.2, hour=8, kind="momentary_emotion", labels=["calm"]),
+                                           mood(TODAY, -0.3, labels=["stressed"], associations=["work"])])])
+    [tool] = health_tools(w.health, ROME)
+    out = await tool.handler(from_date=TODAY.isoformat(), to_date=TODAY.isoformat())
+    assert "mood 08:00 momentary emotion: slightly pleasant (calm) · mood 21:00 daily mood: slightly unpleasant " \
+           "(stressed; about work)" in out
+    assert "- mood: slightly unpleasant on average (-0.30, over 1 days with a mood)" in out
+    await w.digest.generate("evening", MORNING.replace(hour=21))
+    prompt = w.model.requests[-1]["messages"][0]["content"]
+    assert "How they said they felt today" in prompt and "- 21:00 daily mood: slightly unpleasant" in prompt

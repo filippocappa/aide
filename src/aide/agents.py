@@ -349,6 +349,11 @@ one sentence once, never an argument, and never call their stop wrong without th
 _HEALTH = """- Health: the health tool reads the user's Apple Health summaries (sleep, resting heart rate, HRV, steps, \
 workouts). Compare with the user's own usual numbers, never with population norms, and never make medical claims \
 or diagnoses; if something looks worrying, suggest they talk to a doctor.
+- Mood: the health tool also has the moods they logged in the Health or Journal app (State of Mind: very unpleasant \
+to very pleasant, feelings like stressed or calm, what it was about). They are the user's own words about \
+themselves: use them gently, next to sleep and recovery and against their own usual ("your mood tends to dip \
+after short nights"), never judge, score or diagnose a mood, and don't bring one up when it isn't asked for or \
+doesn't help.
 - Weight: when the user tells you their weight, log_weight (the phone writes it to Apple Health). weight_trend \
 gives the 7-day average and the trend a week against the pace their food goal wants; one reading says little, so \
 talk about the average and the trend, not a day's number."""
