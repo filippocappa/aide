@@ -295,3 +295,37 @@ def test_the_settings_endpoint(db):
     assert client.put("/v1/standing", json={"mode": "shadow"}, headers=auth).json()["mode"] == "shadow"
     assert client.put("/v1/standing", json={"mode": "loud"}, headers=auth).status_code == 400
     assert client.put("/v1/standing", json={}, headers=auth).status_code == 400
+
+
+async def test_a_tell_that_was_never_posted_can_be_told_again(db):
+    posts = []
+    s = standing(db, Engine([tell("mail:1", "The exam moved.")]), [], posts=posts)
+    await s.run("2026-12-22 09:00", NOON)  # the shadow week
+    s.set_mode("on")
+    s.engine = Engine([])
+    await s.run("2026-12-22 13:00", NOON + timedelta(hours=1))
+    assert posts == []  # nothing from the trial week is posted after it
+
+    async def down(note, text):
+        raise RuntimeError("no chat")
+
+    post, s.post = s.post, down
+    s.engine = Engine([tell("mail:1", "The exam moved.")])
+    await s.run("2026-12-22 17:00", NOON + timedelta(hours=2))
+    assert s.ledger.get("mail:1")["told_at"] is None and "DUE NOW" in s.ledger.text(NOON + timedelta(hours=3))
+    s.post = post
+    s.engine = Engine([tell("mail:1", "The exam moved.")])
+    await s.run("2026-12-22 20:00", NOON + timedelta(hours=3))
+    assert len(posts) == 1 and s.ledger.get("mail:1")["told_at"]
+
+
+async def test_a_tell_raised_again_when_due_is_posted_again(db):
+    posts = []
+    watch = ("note", {"key": "mail:1", "about": "x", "decision": "tell", "would": "The parcel is late.",
+                      "until": "2026-12-23T09:00"})
+    s = standing(db, Engine([watch]), [], posts=posts)
+    s.set_mode("on")
+    await s.run("2026-12-22 09:00", NOON)
+    s.engine = Engine([tell("mail:1", "Still not here.")])
+    await s.run("2026-12-24 09:00", NOON + timedelta(days=2))
+    assert [text for _, text in posts] == ["The parcel is late.", "Still not here."]

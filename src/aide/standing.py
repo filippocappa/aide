@@ -151,9 +151,11 @@ class Ledger:
         return dict(row) if row else None
 
     def note(self, key: str, about: str, decision: str, why: str | None = None, would: str | None = None,
-             until: datetime | None = None, turn: int | None = None, now: datetime | None = None) -> str:
+             until: datetime | None = None, turn: int | None = None, now: datetime | None = None,
+             posting: bool = False) -> str:
         """Note one thing; the model reads what's returned. A thing already prepared or told isn't again until its
-        `until` has come: the answer says so, and the row is only seen again."""
+        `until` has come: the answer says so, and the row is only seen again. `posting` (mode on): a tell that was
+        never posted (noted in the shadow week, or its post failed) doesn't stop a new one."""
         now = now or utcnow()
         key, about = key.strip()[:200], about.strip()[:300]
         if not key or not about:
@@ -165,7 +167,9 @@ class Ledger:
         if decision == "tell" and not (would or "").strip():
             raise ValueError("a tell needs `would`: the message for the user")
         old = self.get(key)
-        if old and decision in ACTED and old["decision"] in ACTED and not self._due(old, now):
+        due = bool(old) and self._due(old, now)
+        unsent = bool(old) and posting and decision == "tell" and old["decision"] == "tell" and not old["told_at"]
+        if old and decision in ACTED and old["decision"] in ACTED and not due and not unsent:
             self.conn.execute("UPDATE considered SET seen_at = ?, times = times + 1 WHERE id = ?",
                               (now.isoformat(), old["id"]))
             self.conn.commit()
@@ -176,6 +180,8 @@ class Ledger:
         if old:
             self.conn.execute("UPDATE considered SET about = ?, decision = ?, why = ?, would = ?, until = ?, "
                               "seen_at = ?, turn = ?, times = times + 1 WHERE id = ?", (*fields, old["id"]))
+            if decision == "tell" and due:  # raised again: this one is still to be posted
+                self.conn.execute("UPDATE considered SET told_at = NULL WHERE id = ?", (old["id"],))
         else:
             self.conn.execute("INSERT INTO considered (about, decision, why, would, until, seen_at, turn, key, "
                               "first_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (*fields, key, now.isoformat()))
@@ -233,6 +239,11 @@ class Ledger:
         at = (now or utcnow()).isoformat()
         self.conn.executemany("UPDATE considered SET told_at = ? WHERE id = ?", [(at, r["id"]) for r in rows])
         self.conn.execute("UPDATE standing_turns SET posted = 1, pushed = ? WHERE id = ?", (int(pushed), turn))
+        self.conn.commit()
+
+    def failed(self, rows: list[dict], now: datetime) -> None:
+        """A post that didn't go: its tells are due again, so the next look sees them and may tell them."""
+        self.conn.executemany("UPDATE considered SET until = ? WHERE id = ?", [(now.isoformat(), r["id"]) for r in rows])
         self.conn.commit()
 
     def sent_since(self, since: datetime) -> tuple[int, int]:
@@ -485,7 +496,7 @@ class Standing:
                 try:
                     until = _local(args.get("until"), self.tz)
                     said = self.ledger.note(args.get("key", ""), args.get("about", ""), args.get("decision", ""),
-                                            args.get("why"), args.get("would"), until, turn)
+                                            args.get("why"), args.get("would"), until, turn, now=now, posting=mode == "on")
                 except ValueError as e:
                     return str(e), True
                 if args.get("decision") == "tell" and args.get("push") and said.startswith("Noted"):
@@ -528,6 +539,7 @@ class Standing:
                             "didn't ask.]", text)
         except Exception:
             log.warning("standing %s: the post failed", slot, exc_info=True)
+            self.ledger.failed(tells, now)
             return
         pushed = False
         if self.notify is not None and self.left_today(now)[1] > 0 and any(r["key"] in wants_push for r in tells):
