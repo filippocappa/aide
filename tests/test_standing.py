@@ -180,6 +180,8 @@ async def test_the_snapshot_has_the_chats_without_stamps_and_not_the_routines(db
         {"role": "user", "content": "[Tue 22 Dec 2026 10:00, at home] I'll send the report tomorrow"
                                     "\n[Queued, waiting for the user's OK:\n#1 Delete x\n(On the user's screen)]"},
         {"role": "assistant", "content": [{"type": "text", "text": "Fine, I'll keep it in mind."}]}])
+    db.append_turn(conv_id, "app", [{"role": "user", "content": "[Errand #4: finished] the report"},
+                                    {"role": "assistant", "content": "Found it."}])
     routine_chat = db.new_app_conversation("aide")
     db.conn.execute("INSERT INTO routines (agent, title, prompt, time, days, conversation_id, since) "
                     "VALUES ('aide', 'Morning', 'p', '08:00', '[1]', ?, ?)",
@@ -192,4 +194,5 @@ async def test_the_snapshot_has_the_chats_without_stamps_and_not_the_routines(db
     assert "Queued" not in text and "at home" not in text
     assert "Aide: Fine, I'll keep it in mind." in text
     assert "A routine's note" not in text
+    assert "Note: [Errand #4: finished]" in text and "User: [Errand" not in text
     assert "## Your ledger" in text and "mail:1" in text

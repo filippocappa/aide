@@ -274,7 +274,8 @@ class Standing:
         if found is None:
             return "(mail couldn't be read)"
         return "\n".join(f"- [{m['id']}] {m['from']}: {m['subject']}" + (" (unread)" if m["unread"] else "")
-                         + (f" — {m['preview'][:200]}" if m["preview"] else "") for m in found[:MAIL_ITEMS]) or "None."
+                         + (f" — {_squash(m['preview'])[:200]}" if m["preview"] else "")
+                         for m in found[:MAIL_ITEMS]) or "None."
 
     def _reminders(self, local: datetime) -> str | None:
         if self.reminders is None:
@@ -340,8 +341,11 @@ class Standing:
                 continue
             chat = "home" if r["home"] else (r["title"] or "a chat")
             when = datetime.fromisoformat(r["ts"]).astimezone(self.tz)
-            who = "User" if r["role"] == "user" else "Aide"
-            lines.append(f"[{when:%a %H:%M}, {chat}] {who}: {text[:400 if r['role'] == 'user' else 200]}")
+            # A user turn that's a note in brackets (an errand's report, a specialist's post, the digest) isn't the
+            # user's own words: it would read as a promise they made.
+            who, size = (("Note", 160) if text.startswith("[") else ("User", 400)) if r["role"] == "user" \
+                else ("Aide", 200)
+            lines.append(f"[{when:%a %H:%M}, {chat}] {who}: {_squash(text)[:size]}")
         out, size = [], 0
         for line in reversed(lines):  # the newest kept
             if size + len(line) > CHAT_CHARS:
@@ -459,13 +463,21 @@ def _text(content) -> str:
     return " ".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text").strip()
 
 
-_STAMP = re.compile(r"^\[[^\]]*\]\s*")
+_STAMP = re.compile(r"^\[\w{3} \d{1,2} \w{3} \d{4} \d{2}:\d{2}[^\]]*\]\s*")  # [Tue 22 Dec 2026 10:00, …]
 
 
 def _unstamp(text: str) -> str:
     """A user message without the stamp in front and the queue behind (agent.py's _stamp)."""
     text = text.split("\n[Queued, waiting for the user's OK:")[0]
     return _STAMP.sub("", text).strip()
+
+
+_BLANK = re.compile(r"[\s\u034f\u200b-\u200f\u2060\ufeff\u00ad]+")
+
+
+def _squash(text: str) -> str:
+    """One line: newlines, runs of spaces and the invisible padding mail previews carry, each one space."""
+    return _BLANK.sub(" ", text).strip()
 
 
 def _ms(started: float) -> int:
