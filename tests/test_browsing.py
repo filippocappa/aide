@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from aide.agent import Agent
+from aide.browser import Browser
 from aide.browsing import ChatBrowsing, PageGuard, browsing_tools, page_tools
 from aide.db import Database
 from aide.tools import Tool, ToolOutput, ToolRegistry
@@ -310,3 +311,75 @@ async def test_a_hanging_web_tool_is_stopped_and_the_turn_goes_on(db, monkeypatc
     agent = Agent(client, db, tools, model="fast-model", delegate=False)
     assert await agent.reply("discord", "GAM price?") == "From the other site: 8 €."
     assert "took too long" in _results(client.requests[1])[0]["content"]
+
+
+# -- what would commit without being a click ------------------------------------------------------------------------
+
+def pay_page(chat):
+    browser, _, _, tools = chat
+    browser.pages[SHOP][2].update({
+        "9": {"text": "Place your order and pay 45,90 EUR Place your order", "tag": "button",
+              "texts": ["Place your order and pay 45,90 EUR", "Place your order"]}})
+    return browser, tools
+
+
+async def test_select_option_never_presses_a_committing_button(chat):
+    browser, tools = pay_page(chat)
+    chosen = []
+
+    async def choose(owner, ref, option, check=None):
+        if ref == "2":  # a made-up dropdown: the option it would click is a button that sends
+            check({"tag": "li", "text": option})
+        chosen.append(ref)
+        return "Chose."
+    browser.choose = choose
+    await browse(tools, action="open", url=SHOP)
+    with pytest.raises(ValueError, match="could change"):
+        await browse(tools, action="select", ref="4", option="x")
+    await browse(tools, action="open", url=HOME)
+    with pytest.raises(ValueError, match="could change"):
+        await browse(tools, action="select", ref="2", option="Invia ordine")
+    assert chosen == []
+
+
+async def test_each_label_of_a_button_is_checked(chat):
+    browser, tools = pay_page(chat)
+    await browse(tools, action="open", url=SHOP)
+    with pytest.raises(ValueError, match="could change"):
+        await browse(tools, action="click", ref="9")
+    assert browser.clicked == []
+
+
+async def test_enter_on_a_focused_committing_button_is_refused(chat):
+    browser, tools = pay_page(chat)
+    await browse(tools, action="open", url=SHOP)
+    press = {t.name: t for t in page_tools(browser, "chat:c1", PageGuard())}["press_key"].handler
+
+    async def focused(owner):
+        return {"tag": "div", "role": "button", "text": "Acquista ora", "submits": ""}
+    browser.focused = focused
+    with pytest.raises(ValueError, match="could change"):
+        await press(key="Enter")
+
+    async def typing(owner):
+        return {"tag": "input", "type": "search", "text": "book", "submits": ""}
+    browser.focused = typing
+    assert await press(key="Enter") == "Pressed."
+
+
+async def test_real_chromium_checks_a_made_up_dropdowns_option(tmp_path):
+    browser = Browser(tmp_path / "browser")
+    html = ('<div id="box" onclick="document.getElementById(\'list\').style.display=\'block\'">Stage</div>'
+            '<ul id="list" style="display:none"><li role="option"><button onclick="document.title=\'sent\'">'
+            'Invia ordine</button></li></ul>')
+    try:
+        context = await browser._context("shop.test")
+        await context.route("**/*", lambda route: route.fulfill(body=html, content_type="text/html"))
+        await browser.open("chat:c1", "https://shop.test/")
+        await browser._page("chat:c1").evaluate("() => document.getElementById('box').dataset.aideRef = '1'")
+        tools = {t.name: t for t in page_tools(browser, "chat:c1", PageGuard())}
+        with pytest.raises(ValueError, match="could change"):
+            await tools["select_option"].handler(ref="1", option="Invia ordine")
+        assert await browser._page("chat:c1").title() != "sent"
+    finally:
+        await browser.stop()

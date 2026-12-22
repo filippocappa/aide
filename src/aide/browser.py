@@ -426,8 +426,13 @@ _INSPECT_JS = r"""
 (el) => {
   const sensitive = el.type === 'password' ||
     /cc-|card|cvv|cvc|csc|iban|expir/i.test([el.autocomplete, el.name, el.id].join(' '));
-  const text = [el.getAttribute('aria-label'), el.innerText, el.type === 'password' ? '' : el.value,
-                el.getAttribute('title'), el.getAttribute('alt')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const typed = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|email|tel|search|number|password)$/.test(el.type));
+  const parts = [el.getAttribute('aria-label'), el.innerText, el.type === 'password' ? '' : el.value,
+                 el.getAttribute('title'), el.getAttribute('alt')];
+  const text = clean(parts.filter(Boolean).join(' '));
+  // Each label on its own, for the commit guard: joined they're too long to be a button's. Not what was typed.
+  const texts = parts.map((p, i) => i === 2 && typed ? '' : clean(p).slice(0, 200)).filter(Boolean);
   // The button Enter in this field would press: the form's submit button.
   const form = el.form || (el.closest && el.closest('form'));
   const submit = form && el.tagName !== 'BUTTON' &&
@@ -443,7 +448,8 @@ _INSPECT_JS = r"""
   const ids = [...(form ? form.querySelectorAll('input[type=hidden]') : [])]
     .filter(i => /_ID$|^id$/i.test(i.name || '')).map(i => `${i.name}=${i.value}`)
     .concat(el.tagName === 'A' && el.search ? [el.search.slice(1)] : []).join('&').slice(0, 400);
-  return {tag: el.tagName.toLowerCase(), type: el.type || '', text: text.slice(0, 200), sensitive,
+  return {tag: el.tagName.toLowerCase(), type: el.type || '', role: el.getAttribute('role') || '',
+          text: text.slice(0, 200), texts, sensitive,
           submits: submits.replace(/\s+/g, ' ').trim().slice(0, 120), hints: hintsOf(el, el.form),
           submit_hints: hintsOf(submit, form), in_form: inForm, ids};
 }
@@ -1334,7 +1340,8 @@ class Browser:
             return "Typed and pressed Enter. Now: " + await self._heading(self._page(owner))
         return "Typed."
 
-    async def choose(self, owner: str, ref: str, option: str) -> str:
+    async def choose(self, owner: str, ref: str, option: str, check=None) -> str:
+        """`check(info)` (inspect's) sees what a made-up dropdown is about to click and raises to stop it."""
         locator = self._ref(self._page(owner), ref)
         box, _ = await self._where_is(locator)
         self._did(owner, "choose", option, box)
@@ -1342,7 +1349,7 @@ class Browser:
             await locator.select_option(label=option)
         except Exception as first:
             if "not a <select>" in str(first):  # a made-up dropdown (a combobox of divs): open it, click the option
-                return await self._choose_listed(owner, locator, ref, option)
+                return await self._choose_listed(owner, locator, ref, option, check)
             try:
                 await locator.select_option(value=option)
             except Exception as e:
@@ -1350,7 +1357,7 @@ class Browser:
         await asyncio.sleep(SETTLE)
         return f"Chose {option}."
 
-    async def _choose_listed(self, owner: str, locator, ref: str, option: str) -> str:
+    async def _choose_listed(self, owner: str, locator, ref: str, option: str, check=None) -> str:
         """`choose` on a dropdown that isn't a <select> (#77: a schedule's Stage filter): click it open, then the
         option by its role, else by its text; when there's none, its options are in the error."""
         page = self._page(owner)
@@ -1364,9 +1371,20 @@ class Browser:
             pick = found.first
             try:
                 if await found.count() and await pick.is_visible():
+                    if check is not None:  # the option, and the button or link around it: the click reaches both
+                        for info in await pick.evaluate(
+                                f"e => [e, e.closest('button, a[href], [role=button]')].filter(Boolean)"
+                                f".map(x => ({_INSPECT_JS})(x))"):
+                            try:
+                                check(info)
+                            except ValueError:
+                                await page.keyboard.press("Escape")
+                                raise
                     await pick.click(timeout=3000)
                     await self._settle(page)
                     return f"Chose {option}."
+            except ValueError:
+                raise
             except Exception:
                 continue
         listed = await page.evaluate("() => [...document.querySelectorAll('[role=option]')].filter(o => "

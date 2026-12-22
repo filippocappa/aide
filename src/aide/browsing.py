@@ -100,13 +100,14 @@ def commit_reason(info: dict, url: str | None, page_text: str | None) -> str | N
     """Why clicking this element (browser.inspect's) could buy, book, send or delete, or None. Its text (`commits`),
     what the page's code calls it (`COMMIT_HINT`), and on a checkout any button that only says to go on, or nothing."""
     text = info.get("text") or ""
-    if commits(text):
+    labels = [t for t in info.get("texts") or [] if t] or [text]  # aria-label, what it shows, value…: each on its own
+    if any(commits(t) for t in [text, *labels]):
         return "its text"
     if COMMIT_HINT.search(info.get("hints") or ""):
         return "what the page calls it"
     if at_checkout(url, page_text) and info.get("tag") in ("button", "input", "a", "div", "span", "img", "svg") \
             and info.get("type") not in ("text", "email", "tel", "search", "number", "checkbox", "radio") \
-            and len(_norm(text)) <= COMMIT_TEXT and GO_ON.search(_norm(text)) \
+            and any(len(_norm(t)) <= COMMIT_TEXT and GO_ON.search(_norm(t)) for t in labels) \
             and not STEPPER.search(info.get("hints") or ""):
         return "on a checkout, a button that only says to go on"
     return None
@@ -122,6 +123,12 @@ def enter_sends(info: dict, url: str | None, page_text: str | None) -> bool:
     one the page's code calls so, or any form on a checkout."""
     return commits(info.get("submits")) or bool(COMMIT_HINT.search(info.get("submit_hints") or "")) or \
         bool(info.get("in_form") and at_checkout(url, page_text))
+
+
+def _enter_presses(info: dict) -> bool:
+    """The focused element is one Enter clicks: a button or a link, not a field or the page."""
+    return info.get("tag") in ("button", "a", "summary") or info.get("role") == "button" \
+        or (info.get("tag") == "input" and info.get("type") in ("submit", "button", "image"))
 
 
 def _obj(properties: dict, required: list[str]) -> dict:
@@ -232,17 +239,33 @@ def page_tools(browser: Browser, owner: str, guard: PageGuard) -> list[Tool]:
         return await b.fill(owner, ref, text, bool(press_enter))
 
     async def select_option(ref: str, option: str, doing: str | None = None) -> str:
+        url, page = (b.where(owner) or {}).get("url"), await b.text(owner)
+
+        def check(info: dict) -> None:
+            # A "dropdown" may really be a button that buys or sends: choosing never commits (click does, guarded).
+            if why := guard.commits(info, url, page):
+                raise ValueError(f"[{ref}] \"{(info.get('text') or info.get('tag') or '')[:80]}\" could change "
+                                 f"something (buy, book, send, sign up, delete): {why}. select_option doesn't do "
+                                 "that.")
+
+        info = await b.inspect(owner, ref)
+        if info.get("tag") != "select":
+            check(info)
         guard.step(f"Chose \"{option[:60]}\" in [{ref}]", doing=doing)
-        out = await b.choose(owner, ref, option)
+        out = await b.choose(owner, ref, option, check)
         await guard.after(f"{option} (a drop-down)")
         return out
 
     async def press_key(key: str, doing: str | None = None) -> str:
         if key not in KEYS:
             raise ValueError(f"key must be one of {', '.join(KEYS)}")
-        if key == "Enter" and enter_sends(await b.focused(owner), (b.where(owner) or {}).get("url"),
-                                          await b.text(owner)):
-            raise ValueError(guard.enter())
+        if key == "Enter":
+            info, url, page = await b.focused(owner), (b.where(owner) or {}).get("url"), await b.text(owner)
+            if enter_sends(info, url, page):
+                raise ValueError(guard.enter())
+            if _enter_presses(info) and (why := guard.commits(info, url, page)):
+                raise ValueError(f"Enter would press \"{(info.get('text') or info.get('tag') or '')[:80]}\", which "
+                                 f"could change something ({why}): use click on its ref instead.")
         guard.step(f"Pressed {key}", doing=doing)
         return await b.press(owner, key)
 
