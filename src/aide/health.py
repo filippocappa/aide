@@ -27,6 +27,13 @@ MAX_DAYS = 90  # per upload
 WINDOW = 30  # days before, for "usual" numbers
 MIN_SLEEP_NIGHTS = 7
 MIN_RECOVERY_DAYS = 14
+MIN_MOOD_DAYS = 5  # days with a mood in the window before, for "usual"
+MIN_MOOD_SPLIT = 3  # days on each side, for mood after short nights against the others
+MAX_MOODS = 50  # per day
+MOOD_KINDS = ("daily_mood", "momentary_emotion")
+# Apple's ValenceClassification, very unpleasant to very pleasant; the app sends Apple's own word for each entry.
+FEELINGS = ("very_unpleasant", "unpleasant", "slightly_unpleasant", "neutral", "slightly_pleasant", "pleasant",
+            "very_pleasant")
 WORKOUT_TYPES = ("strength", "run", "walk", "hike", "cycle", "swim", "hiit", "yoga", "pilates", "core", "dance",
                  "climb", "row", "elliptical", "stairs", "cardio", "martial_arts", "sport", "other")
 
@@ -68,6 +75,56 @@ def _sleep(sleep: dict) -> dict | None:
     return out
 
 
+def feeling(valence: float) -> str:
+    """A valence (-1 to 1) as one of the seven words: Apple's word for an entry when the app didn't send one, and
+    the word for an average."""
+    return FEELINGS[min(len(FEELINGS) - 1, int((valence + 1) / 2 * len(FEELINGS)))]
+
+
+def _words(value) -> list[str]:
+    return [w for w in value if isinstance(w, str) and w] if isinstance(value, list) else []
+
+
+def _mood(raw) -> dict | None:
+    """One State of Mind entry as stored, or None when it's not usable (dropped; the rest of the day is kept)."""
+    if not isinstance(raw, dict) or raw.get("kind") not in MOOD_KINDS:
+        return None
+    valence = raw.get("valence")
+    if not isinstance(valence, (int, float)) or isinstance(valence, bool):
+        return None
+    try:
+        if datetime.fromisoformat(raw["at"]).tzinfo is None:
+            return None  # a time without its offset can't be placed in the day
+    except (KeyError, TypeError, ValueError):
+        return None
+    valence = round(max(-1.0, min(1.0, float(valence))), 2)
+    out = {"at": raw["at"], "kind": raw["kind"], "valence": valence,
+           "feeling": raw["feeling"] if raw.get("feeling") in FEELINGS else feeling(valence)}
+    for key in ("labels", "associations"):
+        if words := _words(raw.get(key)):
+            out[key] = words
+    return out
+
+
+def mood_line(m: dict, tz: ZoneInfo) -> str:
+    """'21:04 daily mood: slightly unpleasant (stressed, drained; about work)'."""
+    what = [", ".join(w.replace("_", " ") for w in m.get("labels", []))]
+    if about := m.get("associations"):
+        what.append("about " + ", ".join(w.replace("_", " ") for w in about))
+    detail = "; ".join(w for w in what if w)
+    return (f"{datetime.fromisoformat(m['at']).astimezone(tz):%H:%M} {m['kind'].replace('_', ' ')}: "
+            f"{m['feeling'].replace('_', ' ')}" + (f" ({detail})" if detail else ""))
+
+
+def day_valence(d: dict) -> float | None:
+    """The day's mood as one number: its daily mood if it has one (the last), else the average of its moments."""
+    moods = d.get("moods") or []
+    daily = [m["valence"] for m in moods if m["kind"] == "daily_mood"]
+    if daily:
+        return daily[-1]
+    return round(sum(m["valence"] for m in moods) / len(moods), 2) if moods else None
+
+
 def check_day(raw: dict) -> dict:
     if not isinstance(raw, dict):
         raise ValueError("each day must be an object")
@@ -93,6 +150,11 @@ def check_day(raw: dict) -> dict:
         raise ValueError(f"{day['date']}: workouts must be a list of objects with an id")
     if "workouts" in day:  # one without a type can't be shown: dropped
         day["workouts"] = [w for w in workouts if isinstance(w.get("type"), str) and w["type"]]
+    if "moods" in day:  # State of Mind (since 2026-12-22): a bad entry is dropped, the rest kept, oldest first
+        moods = [m for m in map(_mood, day["moods"] if isinstance(day["moods"], list) else []) if m]
+        day["moods"] = sorted(moods, key=lambda m: datetime.fromisoformat(m["at"]))[-MAX_MOODS:]
+        if not day["moods"]:
+            del day["moods"]
     return day
 
 
@@ -162,6 +224,46 @@ class HealthStore:
                         "recovery": recovery and recovery["score"], "strain": strain and strain["score"]})
         return out
 
+    # -- mood (State of Mind) --------------------------------------------------
+
+    def mood_lines(self, day: date) -> list[str]:
+        """How the user said they felt on `day`, against their own usual and next to their sleep, for Coach and the
+        evening digest. Empty when nothing was logged that day."""
+        found = self.get(day) or {}
+        today = day_valence(found)
+        if today is None:
+            return []
+        out = [mood_line(m, self.tz) for m in found["moods"]]
+        past = [v for d in self._before(day) if (v := day_valence(d)) is not None]
+        if len(past) >= MIN_MOOD_DAYS:
+            usual = median(past)
+            diff = today - usual
+            than = "lower than" if diff <= -0.25 else "higher than" if diff >= 0.25 else "about"
+            out.append(f"The day overall: {feeling(today).replace('_', ' ')}, {than} their usual "
+                       f"({feeling(usual).replace('_', ' ')}, over {len(past)} days with a mood in the last {WINDOW}).")
+        if split := self.mood_after_short_nights(day):
+            out.append(split)
+        return out
+
+    def mood_after_short_nights(self, day: date) -> str | None:
+        """Mood on days after a short night (40 min or more under the usual) against the other days, over the
+        window up to `day`; None without enough of either."""
+        days = self.between(day - timedelta(days=WINDOW), day)
+        usual = self.usual_asleep(day)
+        if usual is None:
+            return None
+        short, other = [], []
+        for d in days:
+            v, asleep = day_valence(d), (d.get("sleep") or {}).get("asleep_min")
+            if v is not None and asleep is not None:
+                (short if asleep <= usual - 40 else other).append(v)
+        if len(short) < MIN_MOOD_SPLIT or len(other) < MIN_MOOD_SPLIT:
+            return None
+        a, b = sum(short) / len(short), sum(other) / len(other)
+        return (f"Over the last {WINDOW} days, after a short night (under {hours(usual - 40)}) their mood was "
+                f"{feeling(a).replace('_', ' ')} on average ({len(short)} days), after the others "
+                f"{feeling(b).replace('_', ' ')} ({len(other)} days).")
+
     # -- digest sections -------------------------------------------------------
 
     def usual_asleep(self, day: date) -> int | None:
@@ -212,7 +314,9 @@ training block, HRV drifting);
 - one concrete thing to do today or tonight.
 Talk to him as "you". Speak only from the data you're given; say so when it's thin. Compare with his own usual, \
 not population norms. No diagnoses or medical claims; if something has been off for days (breathing rate, \
-temperature, resting heart rate), suggest he keeps an eye on it."""
+temperature, resting heart rate), suggest he keeps an eye on it. A day's `moods` are how he said he felt (State of \
+Mind): not part of any score; mention one only if it plainly goes with the pattern (lower after short nights), \
+kindly, never judging or reading anything into it."""
 
 
 def insight_input(store: HealthStore, kind: str, day: date, memories: list[str]) -> str:
