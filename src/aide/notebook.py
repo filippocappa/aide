@@ -2257,6 +2257,8 @@ class NotebookWorker:
             self.pages.ask = lambda system, content, max_tokens: self._ask(system, content, max_tokens)
         if self.pages.post is None:
             self.pages.post = lambda course, note, text: self._post(course, note, text, push=False)
+        if self.vault is not None:
+            self.pages.pull = self.vault.pull
         with usage.labels(purpose="page tidy"):
             await self.pages.tidy(ref)
 
@@ -2608,6 +2610,10 @@ class NotebookWorker:
             raise RuntimeError("the merged page came back shorter than the page")
         body = await self.even_options(topic, body, topic["body"])
         body = await self.check_answers(topic, body, topic["body"])
+        if self.vault is not None:
+            self.vault.pull()
+        if self.store.topic(topic["public_id"])["body"] != topic["body"]:  # typed in meanwhile: merged again, into that
+            raise RuntimeError("the page was edited while it was being merged")
         return self.store.set_body(topic["id"], body, cards=new_cards, sources=it["sources"])
 
     async def scan(self, sources: list[dict]) -> int:

@@ -139,3 +139,28 @@ async def test_exercise_and_lecture_pages_are_read_back(nb):
     assert nb.notebook.exercise_set(e["public_id"])["body"].endswith("More $G$.\n\nTidied: $x$.")
     assert nb.study.get(lecture["public_id"])["notes"] == "## Summary\nIS meets LM.\nTidied: $x$."
     assert {t["title"] for t in pages.tidies()} == {"Exercises: The IS-LM model", "IS-LM"}
+
+
+async def test_what_is_typed_while_it_tidies_isnt_written_over(nb):
+    await built(nb)
+    pages, _ = wire(nb)
+    nb.worker.vault = nb.vault
+    await nb.vault.sync()
+    disk = nb.vault.folder / TOPIC
+    disk.write_text(disk.read_text() + "\nmy line\n")
+    await nb.vault.sync()
+    quiet(nb)
+    await nb.vault.sync()
+    calls = []
+
+    async def ask(system, content, max_tokens):
+        calls.append(1)
+        disk.write_text(disk.read_text() + "\ntyped meanwhile\n")  # not pulled yet
+        return json.dumps({"parts": [{"n": 1, "text": "My line, tidied.", "question": None, "about": None}]})
+    pages.ask = ask
+    await drain(nb)
+    body = nb.notebook.topics(nb.macro["id"])[0]["body"]
+    assert calls and "typed meanwhile" in body and "my line" in body and pages.tidies() == []
+    quiet(nb)
+    await nb.vault.sync()
+    assert nb.notebook.next_job() is not None  # tidied once left alone again

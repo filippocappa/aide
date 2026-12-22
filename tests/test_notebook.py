@@ -1128,3 +1128,22 @@ def test_a_date_name_is_cut_where_it_reads_whole():
     assert _what("Mid-term (written)") == "Mid-term (written)"
     assert _what("  Oral   exam ") == "Oral exam"
     assert _what("word " * 30).endswith("word") and len(_what("word " * 30)) <= 80
+
+
+async def test_a_page_edited_while_its_merged_isnt_written_over(nb, monkeypatch):
+    is_lm, _ = await built(nb)
+    topic = nb.notebook.topic(is_lm["public_id"])
+
+    async def ask(*args, **kwargs):  # the user types while the model works
+        nb.notebook.set_body(topic["id"], topic["body"] + "\n\nTyped meanwhile.", by_user=True)
+        return topic["body"] + "\n\nThe new part."
+
+    async def keep(topic, body, before=""):
+        return body
+    monkeypatch.setattr(nb.worker, "_ask", ask)
+    monkeypatch.setattr(nb.worker, "even_options", keep)
+    monkeypatch.setattr(nb.worker, "check_answers", keep)
+    with pytest.raises(RuntimeError, match="edited while"):
+        await nb.worker.merge(topic, {"sources": [], "add": "x"})
+    body = nb.notebook.topic(is_lm["public_id"])["body"]
+    assert "Typed meanwhile." in body and "The new part." not in body

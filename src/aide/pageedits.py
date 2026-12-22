@@ -107,6 +107,7 @@ class PageEdits:
         self.asks = None  # AskStore (reading.py), set after: a question in a page answered
         self.ask = None  # async (system, content, max_tokens) -> str: the smart model, set by the notebook worker
         self.post = None  # async (course, note, text): a line in the course chat, no push
+        self.pull = None  # the vault's, set by the notebook worker: the user's latest edits read back
 
     # -- the pages --
 
@@ -215,6 +216,18 @@ class PageEdits:
                 new_lines.append("")  # or the next line would be read as part of it
             out[i:j] = new_lines
         body = "\n".join(out).strip()
+        # The calls took minutes: what was typed meanwhile is read back first, and never written over.
+        if self.pull is not None:
+            self.pull()
+        latest = self.conn.execute("SELECT mine FROM page_edits WHERE ref = ?", (ref,)).fetchone()
+        if latest is None:
+            return None
+        if latest["mine"] != row["mine"]:  # they went on writing: tidied again once the page is left alone
+            self.conn.execute("UPDATE page_edits SET queued = 0 WHERE ref = ?", (ref,))
+            return None
+        if (now_page := self.read(ref)) is None or now_page["body"] != row["mine"]:  # gone, or changed by Aide
+            self._drop(ref)
+            return None
         if body == row["mine"].strip():
             self._drop(ref)
             return None
