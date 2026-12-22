@@ -19,9 +19,7 @@ enum MacWayOut {
     static func inHours(_ rule: UnlockRule, at now: Date = Date()) -> Bool {
         guard rule.how == UnlockRule.hours, let start = LockClock.minutes(rule.start), let end = LockClock.minutes(rule.end)
         else { return true }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? .current
-        let parts = calendar.dateComponents([.hour, .minute], from: now)
+        let parts = Calendar.locks.dateComponents([.hour, .minute], from: now)
         let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         return start < end ? (start <= minute && minute < end) : (minute >= start || minute < end)
     }

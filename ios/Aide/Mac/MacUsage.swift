@@ -250,7 +250,7 @@ final class MacUsage: ObservableObject {
     private func credit(_ id: String, name: String?, site: String?, alongside: Set<String>, now: Date,
                         elapsed: TimeInterval) {
         let key = Self.key(now)
-        let hour = Calendar.current.component(.hour, from: now)
+        let hour = Calendar.locks.component(.hour, from: now)
         var day = days[key] ?? load(key)
         var app = day.apps[id] ?? StoredApp(name: name ?? id)
         if let name { app.name = name }
@@ -276,7 +276,7 @@ final class MacUsage: ObservableObject {
     /// Still, no video: the app in front's time waits for the next touch.
     private func hold(_ id: String, name: String, site: String?, now: Date, elapsed: TimeInterval) {
         let key = Self.key(now)
-        let hour = Calendar.current.component(.hour, from: now)
+        let hour = Calendar.locks.component(.hour, from: now)
         if let last = pending.last, last.key == key, last.app == id, last.site == site, last.hour == hour {
             pending[pending.count - 1].seconds += elapsed
         } else {
@@ -388,7 +388,8 @@ final class MacUsage: ObservableObject {
     /// A day as the Screen page reads it.
     func day(_ date: Date) -> UsageDay {
         let start = Calendar.current.startOfDay(for: date)
-        let stored = stored(Self.key(start))
+        // By its noon: days are kept by the server's date, and the Mac may be in another zone.
+        let stored = stored(Self.key(start.addingTimeInterval(12 * 3600)))
         var day = UsageDay(date: start)
         day.firstPickup = stored.firstPickup
         day.apps = stored.apps.filter { !Self.ignored.contains($0.key) }.map { id, app in
@@ -421,6 +422,7 @@ final class MacUsage: ObservableObject {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = Calendar.locks.timeZone
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()

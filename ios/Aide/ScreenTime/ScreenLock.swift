@@ -129,6 +129,18 @@ struct ScreenRation: Codable, Identifiable, Hashable {
     let summary: String
 }
 
+extension Calendar {
+    /// The calendar locks and limits take their days and times from. On the Mac it's in the server's time zone:
+    /// changing the Mac's in System Settings doesn't move a lock or start a limit's day again.
+    static var locks: Calendar {
+        var calendar = Calendar.current
+        #if os(macOS)
+        calendar.timeZone = TimeZone(identifier: "Europe/Rome") ?? .current
+        #endif
+        return calendar
+    }
+}
+
 /// A daily app limit (docs/API.md, "Daily app limits"): its apps get `minutes` a day, then lock until midnight. Which
 /// apps lives on this phone only (`LockBook.limitApps`); the server has the title the user typed.
 struct ScreenLimit: Codable, Identifiable, Hashable {
@@ -149,7 +161,7 @@ struct ScreenLimit: Codable, Identifiable, Hashable {
     var list: Int? = nil
 
     /// Whether it counts on the day of `date`.
-    func counts(on date: Date = Date(), calendar: Calendar = .current) -> Bool {
+    func counts(on date: Date = Date(), calendar: Calendar = .locks) -> Bool {
         guard enabled else { return false }
         let weekday = calendar.component(.weekday, from: date) // 1 = Sunday
         return days.isEmpty || days.contains(weekday == 1 ? 7 : weekday - 1)

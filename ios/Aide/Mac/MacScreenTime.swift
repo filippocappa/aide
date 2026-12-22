@@ -208,7 +208,7 @@ final class ScreenTimeService: ObservableObject {
 
     /// The midnight that ends `now`'s day.
     private static func midnight(after now: Date) -> Date {
-        let calendar = Calendar.current
+        let calendar = Calendar.locks
         return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
     }
 
