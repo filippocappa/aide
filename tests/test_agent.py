@@ -361,3 +361,40 @@ async def test_a_queued_action_only_replaces_one_on_the_same_kind_of_thing():
     await agent._run_tool("aide", "main", "delete_meal", {"meal_id": 3})
     assert [a["tool"] for a in db.pending_actions("main", timedelta(hours=1))] == ["delete_lecture", "delete_meal"]
     db.close()
+
+
+def confirming(db, act):
+    tools = ToolRegistry([Tool("send", "s", {"type": "object", "properties": {"to": {"type": "string"}},
+                                             "required": ["to"], "additionalProperties": False}, act, confirm=True)])
+    return Agent(FakeClient([]), db, tools, model="fast-model", delegate=False)
+
+
+async def test_an_action_is_claimed_before_it_runs(db):
+    sent = []
+
+    async def send(to: str) -> str:
+        sent.append(to)
+        # Meanwhile the model tries to cancel both: the one running can't be, the next one can and then doesn't run.
+        assert db.cancel_pending("main", [first, second]) == 1
+        return f"Sent to {to}"
+
+    agent = confirming(db, send)
+    first, _ = db.add_pending("main", "send", {"to": "a"}, "Send to a")
+    second, _ = db.add_pending("main", "send", {"to": "b"}, "Send to b")
+    assert await agent.confirm("main") == "✓ Sent to a"
+    assert sent == ["a"]
+    assert db.pending_status(first, timedelta(hours=1)) == "done"
+
+
+async def test_an_action_cut_off_by_a_restart_is_not_run_again(db):
+    async def send(to: str) -> str:
+        raise AssertionError("run again")
+
+    agent = confirming(db, send)
+    action, _ = db.add_pending("main", "send", {"to": "a"}, "Send to a")
+    assert db.claim_pending(action)  # the stop came while it ran
+    agent.recover_interrupted()
+    assert db.pending_status(action, timedelta(hours=1)) == "failed"
+    assert await agent.confirm("main", [action]) == "Nothing is waiting for confirmation."
+    shown = agent.visible_history("main")
+    assert len(shown) == 1 and "may have gone through" in shown[0]["text"]

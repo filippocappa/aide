@@ -497,6 +497,17 @@ class Database:
         row = self.conn.execute("SELECT status FROM pending_actions WHERE id = ?", (action_id,)).fetchone()
         return row["status"] if row else None
 
+    def claim_pending(self, action_id: int) -> bool:
+        """Take a pending action to run it: 'running' until it's done or failed. False when it isn't pending any more
+        (run already, cancelled, replaced), so it is never run twice."""
+        return self.conn.execute("UPDATE pending_actions SET status = 'running' WHERE id = ? AND status = 'pending'",
+                                 (action_id,)).rowcount == 1
+
+    def running_actions(self) -> list[dict]:
+        rows = self.conn.execute("SELECT id, channel, summary, conversation, agent FROM pending_actions "
+                                 "WHERE status = 'running' ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
+
     def set_pending_status(self, action_id: int, status: str) -> None:
         self.conn.execute("UPDATE pending_actions SET status = ? WHERE id = ?", (status, action_id))
 

@@ -556,6 +556,7 @@ def main() -> None:
 
     async def run() -> None:
         await live.sweep()  # activities of jobs the last stop cut off
+        agent.recover_interrupted()  # confirmed actions the last stop cut off: told, never run again
         replanner.start()
         wake = WakeService(digest, health, settings.timezone, push)
         host_watch = HostWatcher()  # what else runs on cappa (#83): a first look now, before the voice loads

@@ -475,8 +475,12 @@ class Agent:
             actions = self._answerable(channel, ids)
             if not actions:
                 return "Nothing is waiting for confirmation."
-            lines = []
+            lines, ran = [], []
             for action in actions:
+                # Claimed one by one: cancel_queued may have taken a later one while an earlier one ran.
+                if not self.db.claim_pending(action["id"]):
+                    continue
+                ran.append(action)
                 # The tool runs for the chat that queued it (a tool that posts back there: an Esse3 sign-up).
                 was, self._conversation = self._conversation, action["conversation"]
                 try:
@@ -490,6 +494,9 @@ class Agent:
                 activity.record(self.db.conn, action["agent"] or ORCHESTRATOR, "failed" if err else "confirmed",
                                 action["summary"] + (" (said yes by voice)" if by_voice else ""), out,
                                 action["conversation"] or channel)
+            if not ran:
+                return "Nothing is waiting for confirmation."
+            actions = ran
             result = _hide_ids("\n".join(lines))
             # Each chat that queued something learns how its own actions went.
             for conversation in dict.fromkeys(a["conversation"] for a in actions):
@@ -497,6 +504,17 @@ class Agent:
                 how = "said yes by voice" if by_voice else "tapped Confirm"
                 self._note(channel, conversation, f"[The user {how}. Results:\n{own}]")
             return result
+
+    def recover_interrupted(self) -> None:
+        """At start: an action still 'running' was cut off by the stop. It's never run again; it's marked failed
+        and the chat that queued it is told it may have gone through."""
+        for action in self.db.running_actions():
+            self.db.set_pending_status(action["id"], "failed")
+            out = "Aide restarted while doing this, so it may have gone through. Check before asking again."
+            activity.record(self.db.conn, action["agent"] or ORCHESTRATOR, "failed", action["summary"], out,
+                            action["conversation"] or action["channel"])
+            self._note(action["channel"], action["conversation"],
+                       f"[The user tapped Confirm. Results:\n✗ {action['summary']}: {out}]")
 
     async def cancel(self, channel: str, ids: list[int] | None = None, by_voice: bool = False) -> str:
         """Cancel every pending action, or only those with the given ids (`by_voice`: a spoken no)."""
