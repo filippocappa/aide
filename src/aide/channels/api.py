@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import anthropic
 import httpx
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -49,7 +49,7 @@ from ..photos import MAX_BYTES as MAX_PHOTO, TYPES as PHOTO_TYPES, PhotoStore
 from ..push import Push
 from ..reminders import ReminderStore
 from ..reviews import ReviewStore
-from ..routines import EDITABLE as ROUTINE_FIELDS, deliver
+from ..routines import EDITABLE as ROUTINE_FIELDS, HOOK_BODY_CAP, WATCH_CAP, deliver, hook_data
 from ..shapes import event_json, event_start, reminder_json
 from ..material import MAX_FILE, PdfError, page_image
 from ..reading import AskStore
@@ -1418,6 +1418,74 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         reply = await deliver(agent, CONVERSATION, r, push)
         return {"routine": routines.as_json(routines.get(routine_id)), "conversation_id": r["public_id"],
                 "spoke": reply is not None}
+
+    # -- a routine's webhook (#62) ---------------------------------------------------
+    # Made, rotated and revoked with the app's token; `POST /v1/hooks/{id}` takes only the hook's own secret, and that
+    # secret opens nothing else.
+
+    @app.post("/v1/routines/{routine_id}/hook", dependencies=[Depends(auth)])
+    async def make_hook(routine_id: int):
+        routine_or_404(routine_id)
+        secret = routines.new_hook(routine_id)
+        return {"routine": routines.as_json(routines.get(routine_id)), "secret": secret,
+                "path": f"/v1/hooks/{routine_id}", "capability_path": f"/v1/hooks/{routine_id}/{secret}"}
+
+    @app.delete("/v1/routines/{routine_id}/hook", dependencies=[Depends(auth)])
+    async def drop_hook(routine_id: int):
+        routine_or_404(routine_id)
+        routines.drop_hook(routine_id)
+        return {"routine": routines.as_json(routines.get(routine_id))}
+
+    hook_running: set[int] = set()  # routines whose hook run is going: one at a time
+
+    async def hook_body(request: Request) -> bytes:
+        """The body, refused (413) past HOOK_BODY_CAP without reading on."""
+        try:
+            if int(request.headers.get("content-length") or 0) > HOOK_BODY_CAP:
+                raise HTTPException(413, f"the body is over {HOOK_BODY_CAP} bytes")
+        except ValueError:
+            raise HTTPException(400, "bad Content-Length")
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > HOOK_BODY_CAP:
+                raise HTTPException(413, f"the body is over {HOOK_BODY_CAP} bytes")
+        return body
+
+    async def hook_run(r: dict, data: str) -> None:
+        try:
+            await deliver(agent, CONVERSATION, r, push, hook=data)
+            log.info("routine %s (%s) ran from its webhook", r["id"], r["title"])
+        except Exception:
+            log.exception("routine %s (%s) from its webhook failed", r["id"], r["title"])
+        finally:
+            hook_running.discard(r["id"])
+
+    async def take_hook(routine_id: int, secret: str, request: Request, tasks: BackgroundTasks) -> JSONResponse:
+        r = routines.hooked(routine_id, secret)
+        if r is None:
+            raise HTTPException(401, "missing or wrong hook secret")
+        data = hook_data(await hook_body(request), request.headers.get("content-type", ""))
+        if r["id"] in hook_running:
+            raise HTTPException(429, "a run is already going")
+        if r["watch"] and routines.watch_notes_today() >= WATCH_CAP:
+            raise HTTPException(429, f"{WATCH_CAP} watch notes today already")
+        if why := routines.take_hook_run(r):
+            raise HTTPException(429, why)
+        hook_running.add(r["id"])
+        tasks.add_task(hook_run, r, data)  # after the answer: senders time out long before a run is done
+        return JSONResponse({"ok": True, "started": True}, status_code=202)
+
+    @app.post("/v1/hooks/{routine_id}")
+    async def routine_hook(routine_id: int, request: Request, tasks: BackgroundTasks,
+                           authorization: str = Header(default="")):
+        scheme, _, given = authorization.partition(" ")
+        return await take_hook(routine_id, given.strip() if scheme.lower() == "bearer" else "", request, tasks)
+
+    @app.post("/v1/hooks/{routine_id}/{secret}")
+    async def routine_hook_url(routine_id: int, secret: str, request: Request, tasks: BackgroundTasks):
+        """The capability URL, for senders that can't set a header."""
+        return await take_hook(routine_id, secret, request, tasks)
 
     # -- objectives ------------------------------------------------------------------
 

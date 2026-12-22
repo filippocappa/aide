@@ -98,7 +98,12 @@ CREATE TABLE IF NOT EXISTS routines (
     since           TEXT NOT NULL,  -- UTC; only slots after this run (set on create and on schedule changes)
     last_run        TEXT,           -- UTC
     watch           INTEGER NOT NULL DEFAULT 0, -- 1: posts only when something needs the user
-    summary         TEXT            -- one line for the app: what it does, to the user
+    summary         TEXT,           -- one line for the app: what it does, to the user
+    hook_hash       TEXT,           -- its webhook's secret, SHA-256 (#62); NULL: no webhook
+    hook_since      TEXT,           -- UTC; when that secret was made
+    hook_used       TEXT,           -- UTC; the hook's last run
+    hook_day        TEXT,           -- local date hook_runs counts
+    hook_runs       INTEGER NOT NULL DEFAULT 0
 );
 
 -- Things the server does once per database, like setting up the starting watches.
@@ -203,6 +208,10 @@ class Database:
         columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(routines)")}
         if "watch" not in columns:  # databases created before watches
             self.conn.execute("ALTER TABLE routines ADD COLUMN watch INTEGER NOT NULL DEFAULT 0")
+        for column, kind in (("hook_hash", "TEXT"), ("hook_since", "TEXT"), ("hook_used", "TEXT"),
+                             ("hook_day", "TEXT"), ("hook_runs", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in columns:  # databases created before routines' webhooks (#62)
+                self.conn.execute(f"ALTER TABLE routines ADD COLUMN {column} {kind}")
         # Discord and the app now share one conversation, keyed "main" instead of "discord".
         for table in ("conversations", "messages", "pending_actions"):
             self.conn.execute(f"UPDATE {table} SET channel = 'main' WHERE channel = 'discord'")
