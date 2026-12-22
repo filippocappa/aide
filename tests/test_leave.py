@@ -286,3 +286,18 @@ async def test_an_unread_calendar_takes_no_alert_away(leave):
     cal.events = lambda start, end: Events([], unread={"Work"})
     await w.tick(utc(at(7, 40)))
     assert len(alerts.all()) == 1 and db.conn.execute("SELECT COUNT(*) FROM leave_plans").fetchone()[0] == 1
+
+
+async def test_a_newer_alert_with_a_fired_ones_id_is_left_alone(leave):
+    make, (db, timetable, location, alerts, push) = leave
+    cal = FakeCal(lecture())
+    w = make(cal, FakeMaps(ride()))
+    location.save(*HOME, 10, at(7, 25))
+    await w.tick(utc(at(7, 30)))
+    (old,) = alerts.all()
+    alerts.delete(old["id"])  # fired
+    mine = alerts.create(old["stop"], old["line"], "18:00", now=utc(at(7, 35)))
+    assert mine["id"] == old["id"]
+    cal.list = []
+    await w.tick(utc(at(7, 40)))
+    assert [a["id"] for a in alerts.all()] == [mine["id"]]

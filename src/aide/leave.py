@@ -172,12 +172,18 @@ class LeaveWatcher:
         for r in plans:
             if (r["event"], r["starts"]) in keys:
                 continue
-            if r["alert"] is not None:
+            if r["alert"] is not None and self._sets(r):
                 self.alerts.delete(r["alert"])
                 log.info("leave-now: event %s moved or went, its tram alert %s too", r["event"], r["alert"])
             self.conn.execute("DELETE FROM leave_plans WHERE event = ? AND starts = ?", (r["event"], r["starts"]))
         self.conn.execute("DELETE FROM leave_plans WHERE starts < ?", ((now - timedelta(days=2)).isoformat(),))
         self.conn.execute("DELETE FROM leave_skips WHERE at < ?", ((now - timedelta(days=2)).isoformat(),))
+
+    def _sets(self, plan) -> bool:
+        """Whether the plan's alert id is still the alert it set: a fired one-off is deleted and its id used again,
+        by an alert made after the plan."""
+        return self.conn.execute("SELECT 1 FROM transit_alerts WHERE id = ? AND event IS NOT NULL AND created_at <= ?",
+                                 (plan["alert"], plan["at"])).fetchone() is not None
 
     # -- one event --------------------------------------------------------------------------------------------
 
