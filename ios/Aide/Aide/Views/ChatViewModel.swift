@@ -120,8 +120,14 @@ final class ChatViewModel: ObservableObject {
     private var lastLoaded: Date?
     /// Which blank chat is open, for its waiting messages before it's made on the server.
     private var blankID = UUID()
-    /// Waiting messages on their way out from another chat than the open one.
+    /// Waiting messages on their way out. They stay in `queue` (and on disk) until the server has answered.
     private var inFlight: Set<UUID> = []
+    /// Those of them whose bubble `send` has put in the chat: not drawn a second time as waiting.
+    private var handedOver: Set<UUID> = []
+    /// Chats with a `send` of this app running.
+    private var asking: [String: Int] = [:]
+    /// Messages put back in line because the history didn't have them: once each.
+    private var requeued: Set<UUID> = []
     private var flushing = false
     private var reconnect: Task<Void, Never>?
     /// Chats with a reply on its way, by conversation id, also after you've left them: the agent's card says so.
@@ -455,7 +461,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     /// This chat's messages waiting to go.
-    var queued: [Outgoing] { queue.filter(isHere) }
+    var queued: [Outgoing] { queue.filter { isHere($0) && !handedOver.contains($0.id) } }
 
     /// The waiting message belongs to the open chat.
     private func isHere(_ item: Outgoing) -> Bool {
@@ -509,8 +515,21 @@ final class ChatViewModel: ObservableObject {
         guard !isSending, !isOpening, !isOffline,
               let next = queue.first(where: { isHere($0) && $0.failed == nil && !inFlight.contains($0.id) }) else { return }
         let (photos, files) = contents(of: next)
-        queue.removeAll { $0.id == next.id }
-        Task { await send(next.text, photos: photos, files: files, id: next.id, writtenAt: next.writtenAt) }
+        if next.text.isEmpty && photos.isEmpty && files.isEmpty { // its photos or PDFs are gone from the device
+            markFailed(next.id, "Its attachments couldn't be read.")
+            return
+        }
+        inFlight.insert(next.id)
+        Task {
+            await send(next.text, photos: photos, files: files, id: next.id, writtenAt: next.writtenAt)
+            inFlight.remove(next.id)
+            handedOver.remove(next.id)
+            sendNextQueued() // the next, or this one again if it was put back in line
+        }
+    }
+
+    private func markFailed(_ id: UUID, _ reason: String) {
+        if let i = queue.firstIndex(where: { $0.id == id }) { queue[i].failed = reason }
     }
 
     // MARK: Offline (#79, #80)
@@ -561,9 +580,14 @@ final class ChatViewModel: ObservableObject {
         flushing = true
         defer { flushing = false }
         var sent = false
+        var tried: Set<UUID> = [] // one still being answered stays in line: not asked again in this round
         while !isOffline, let next = queue.first(where: { item in
-            !isHere(item) && item.failed == nil && !inFlight.contains(item.id) && item.chat.map { working[$0] == nil } ?? true
+            !isHere(item) && item.failed == nil && !inFlight.contains(item.id) && !tried.contains(item.id)
+                && item.chat.map { chat in
+                    working[chat] == nil && !queue.contains { $0.chat == chat && inFlight.contains($0.id) }
+                } ?? true
         }) {
+            tried.insert(next.id)
             await sendAway(next)
             sent = true
         }
@@ -573,8 +597,10 @@ final class ChatViewModel: ObservableObject {
     /// Sends what waited and waits for it: a background task's work.
     func sendWaiting() async {
         await loadConversations()
-        while flushing { try? await Task.sleep(for: .milliseconds(300)) }
+        while flushing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
         await flushOutbox()
+        // The open chat's goes through `send` in a task of its own: a background refresh waits for that too.
+        while flushing || !inFlight.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
     }
 
     /// Whether anything waits to be sent (a background task is scheduled for it).
@@ -585,6 +611,7 @@ final class ChatViewModel: ObservableObject {
         inFlight.insert(item.id)
         defer { inFlight.remove(item.id) }
         var turn: String?
+        var open: String? // its chat, to settle if it's the one on screen by the end
         do {
             var chat = item.chat
             if chat == nil { // a new chat, written offline
@@ -596,6 +623,7 @@ final class ChatViewModel: ObservableObject {
                 chat = made
             }
             guard let chat else { return }
+            open = chat
             let (photos, files) = contents(of: item)
             var ids: [String] = []
             for photo in photos { ids.append(try await api.uploadPhoto(photo.jpeg)) }
@@ -608,17 +636,26 @@ final class ChatViewModel: ObservableObject {
             working[chat] = nil
             queue.removeAll { $0.id == item.id }
             live?.agentFinished(conversation: chat, reply: reply.reply)
-            if conversationID == chat, !isSending { await loadHistory() }
         } catch APIError.transport {
             if let turn { working[turn] = nil }
             wentOffline()
-        } catch APIError.server(let status, _) where status == 409 { // already being answered: it'll be in the history
+        } catch APIError.server(let status, _) where status == 409 { // still being answered: it stays until it is
             if let turn { working[turn] = nil }
-            queue.removeAll { $0.id == item.id }
         } catch {
             if let turn { working[turn] = nil }
-            if let i = queue.firstIndex(where: { $0.id == item.id }) { queue[i].failed = error.localizedDescription }
+            markFailed(item.id, error.localizedDescription)
         }
+        if let open { await settle(open) }
+    }
+
+    /// A message sent from outside the chat now on screen: whatever "reply on its way" the chat took from it ends,
+    /// the history loads and what waits behind it goes.
+    private func settle(_ chat: String) async {
+        guard conversationID == chat, asking[chat] == nil else { return }
+        isSending = false
+        liveStep = nil
+        await loadHistory()
+        sendNextQueued()
     }
 
     /// Keeps the histories of the chats that matter offline: each agent's newest that aren't archived, course chats,
@@ -944,7 +981,8 @@ final class ChatViewModel: ObservableObject {
     ///
     /// `park` is the message again, when it was sent from here: if the server isn't heard from at all, it may never
     /// have got it, so it waits to be sent again with the same key (#80) instead of being given up on.
-    private func recover(turn: String, asked: Message, reason: String, park: (() -> Outgoing)? = nil) async {
+    private func recover(turn: String, asked: Message, reason: String, key: UUID? = nil,
+                         writtenAt: Date = .now, park: (() -> Outgoing)? = nil) async {
         working[turn]?.status = "Still working…"
         var misses = 0
         var reached = false
@@ -964,7 +1002,8 @@ final class ChatViewModel: ObservableObject {
                 if !reached, misses >= 3, let park { // ~10 s and not a word from the server: it waits
                     working[turn] = nil
                     live?.agentFinished(conversation: turn, reply: "Waiting to send", failed: true)
-                    queue.insert(park(), at: 0)
+                    if !queue.contains(where: { $0.id == key }) { queue.insert(park(), at: 0) }
+                    handedOver = handedOver.filter { $0 != key }
                     if (conversationID ?? "main") == turn {
                         messages.removeAll { $0.id == asked.id }
                         liveTeam = []
@@ -984,6 +1023,40 @@ final class ChatViewModel: ObservableObject {
         let answered = list.last?.role == "assistant"
             && list.dropLast().last.map { $0.role == "user" && $0.text == asked.text } == true
         guard let history, answered else {
+            // Whether the server has the message at all (not an earlier one with the same words).
+            let has = list.contains { row in
+                row.role == "user" && row.text == asked.text
+                    && (row.ts.flatMap(Wire.parse).map { $0 > writtenAt.addingTimeInterval(-120) } ?? true)
+            }
+            if let key, let park, let history, history.working == nil, !has, !requeued.contains(key) {
+                // It never got there: in line again, with the same key.
+                requeued.insert(key)
+                working[turn] = nil
+                if !queue.contains(where: { $0.id == key }) { queue.insert(park(), at: 0) }
+                handedOver.remove(key)
+                if here {
+                    messages.removeAll { $0.id == asked.id }
+                    liveTeam = []
+                    liveReply = ""
+                    liveStep = nil
+                    isSending = false
+                    sendNextQueued()
+                } else {
+                    Task { await flushOutbox() }
+                }
+                return
+            }
+            if let key, let history, history.working == nil {
+                if has {
+                    queue.removeAll { $0.id == key }
+                } else if queue.contains(where: { $0.id == key }) { // waits for Try again
+                    markFailed(key, reason)
+                    handedOver.remove(key)
+                    if here { messages.removeAll { $0.id == asked.id } }
+                }
+            } else if key != nil {
+                wentOffline() // gave up while it was still at it: it stays in line
+            }
             live?.agentFinished(conversation: turn, reply: reason, failed: true)
             guard here else { return }
             messages.append(Message(role: .assistant, text: reason, isError: true, team: liveTeam))
@@ -995,6 +1068,13 @@ final class ChatViewModel: ObservableObject {
             return
         }
         live?.agentFinished(conversation: turn, reply: list.last?.text ?? "")
+        // Answered: it leaves the line. A turn found running after a restart has no key: the first waiting there with
+        // those words is it.
+        if let key {
+            queue.removeAll { $0.id == key }
+        } else if let i = queue.firstIndex(where: { $0.chat == turn && $0.text == asked.text && $0.failed == nil }) {
+            queue.remove(at: i)
+        }
         if here {
             liveTeam = []
             liveReply = ""
@@ -1020,8 +1100,12 @@ final class ChatViewModel: ObservableObject {
               id: UUID = UUID(), writtenAt: Date = .now, onDraft: ((String, Bool) -> Void)? = nil) async {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        // One that waited is still in `queue` and stays there until the server has answered.
+        let waited = queue.first { $0.id == id }
+        if let waited, !isHere(waited) { return } // another chat opened meanwhile
         // A reply is on its way: this one goes after it (#69). Or the server can't be reached: it goes when it's back.
         guard !isSending, !isOpening, !isOffline else {
+            if waited != nil { return }
             queue.append(outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt))
             wrote(in: conversationID)
             if isOffline { wentOffline() }
@@ -1030,6 +1114,7 @@ final class ChatViewModel: ObservableObject {
         let asked = Message(role: .user, text: text, localPhotos: photos.map(\.jpeg),
                             files: files.map { StudyFile(id: $0.id.uuidString, name: $0.name, pages: $0.pages) })
         messages.append(asked)
+        if waited != nil { handedOver.insert(id) }
         isSending = true
         liveReply = ""
         liveStep = nil
@@ -1037,6 +1122,13 @@ final class ChatViewModel: ObservableObject {
         let blank = blankID
         var chat = conversationID // the chat it's for, once made
         var started: String? // the turn's chat, once known
+        defer {
+            if let started { asking[started] = asking[started].flatMap { $0 > 1 ? $0 - 1 : nil } }
+        }
+        let park = { [unowned self] in
+            outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt, chat: .some(started),
+                     agent: speaker)
+        }
         do {
             var ids: [String] = []
             for photo in photos { ids.append(try await api.uploadPhoto(photo.jpeg)) }
@@ -1060,6 +1152,7 @@ final class ChatViewModel: ObservableObject {
             // and the reply lands in the chat's history (shown when you open it again).
             let here = { [weak self] in (self?.conversationID ?? "main") == turn }
             started = turn
+            asking[turn, default: 0] += 1
             working[turn] = Working(agent: speaker, status: "Thinking…")
             live?.agentStarted(conversation: turn, agent: agent)
             let reply = try await api.chatLive(text, photos: ids, files: fileIDs, conversationID: conversationID, voice: voice,
@@ -1093,6 +1186,7 @@ final class ChatViewModel: ObservableObject {
                 livePage = jpeg
             })
             working[turn] = nil
+            queue.removeAll { $0.id == id }
             live?.agentFinished(conversation: turn, reply: reply.reply)
             if here(), messages.contains(where: { $0.id == asked.id }) {
                 messages.append(Message(role: .assistant, text: reply.reply, attachments: reply.attachments,
@@ -1108,6 +1202,8 @@ final class ChatViewModel: ObservableObject {
                 liveStep = nil
                 isSending = false
                 if writing == nil { watchNotebook() } // "yes" to a proposal starts the writing
+                // Sent again, the answer may already have been in the history: the server's copy shows it once.
+                if waited != nil { await loadHistory() }
                 sendNextQueued()
                 Task { _ = try? await api.history(limit: 200, conversationID: turn) } // kept for offline, with the reply
             } else if here() { // left and came back while it was on its way: the history has it all now
@@ -1122,10 +1218,9 @@ final class ChatViewModel: ObservableObject {
             }
             await onServerChange?()
         } catch APIError.transport(let reason) where started != nil {
-            await recover(turn: started ?? "main", asked: asked, reason: reason) { [unowned self] in
-                outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt, chat: .some(started),
-                         agent: speaker)
-            }
+            await recover(turn: started ?? "main", asked: asked, reason: reason, key: id, writtenAt: writtenAt, park: park)
+        } catch APIError.server(let status, let reason) where status == 409 && started != nil { // still being answered
+            await recover(turn: started ?? "main", asked: asked, reason: reason, key: id, writtenAt: writtenAt, park: park)
         } catch APIError.transport {
             // It never reached the server (a photo, the new chat or a PDF couldn't go up): it waits, first in line.
             if messages.contains(where: { $0.id == asked.id }) {
@@ -1133,15 +1228,28 @@ final class ChatViewModel: ObservableObject {
                 liveTeam = []
                 isSending = false
             }
-            queue.insert(outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt, chat: .some(chat),
-                                  blank: blank, agent: speaker), at: 0)
+            handedOver.remove(id)
+            if !queue.contains(where: { $0.id == id }) {
+                queue.insert(outgoing(text, photos: photos, files: files, id: id, writtenAt: writtenAt,
+                                      chat: .some(chat), blank: blank, agent: speaker), at: 0)
+            }
             wentOffline()
         } catch {
             let turn = started ?? conversationID ?? "main"
             working[turn] = nil
             live?.agentFinished(conversation: turn, reply: error.localizedDescription, failed: true)
+            // One that waited isn't dropped: it shows as not sent, with Try again.
+            let kept = queue.contains { $0.id == id }
+            if kept {
+                markFailed(id, error.localizedDescription)
+                handedOver.remove(id)
+            }
             guard (conversationID ?? "main") == turn else { return } // you've left: the card stops saying so
-            messages.append(Message(role: .assistant, text: error.localizedDescription, isError: true, team: liveTeam))
+            if kept {
+                messages.removeAll { $0.id == asked.id }
+            } else {
+                messages.append(Message(role: .assistant, text: error.localizedDescription, isError: true, team: liveTeam))
+            }
             liveTeam = []
             liveReply = ""
             liveStep = nil
