@@ -13,6 +13,7 @@ def reminder_json(r: Reminder, tz: ZoneInfo) -> dict:
         "due_at": r.due_at.astimezone(tz).isoformat() if r.due_at else None,
         "completed": r.completed, "apple_id": r.apple_id,
         "modified_at": r.modified_at.isoformat().replace("+00:00", "Z"), "deleted": r.deleted, "list": r.list,
+        "location": r.location.to_dict() if r.location else None,
     }
 
 

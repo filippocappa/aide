@@ -4,6 +4,8 @@ Sync rules are in docs/API.md. Every write bumps a global `seq`, and a sync curs
 simply the highest seq the app has seen.
 """
 
+import json
+import math
 import sqlite3
 import uuid
 from dataclasses import dataclass, replace
@@ -22,7 +24,8 @@ CREATE TABLE IF NOT EXISTS reminders (
     deleted     INTEGER NOT NULL DEFAULT 0, -- tombstone
     notified    INTEGER NOT NULL DEFAULT 0, -- the fallback push was already tried
     seq         INTEGER NOT NULL,           -- server change counter, for sync cursors
-    list        TEXT                        -- the Apple Reminders list it's in, by name; NULL: the default one
+    list        TEXT,                       -- the Apple Reminders list it's in, by name; NULL: the default one
+    location    TEXT                        -- JSON, a Place: alert on arriving at or leaving it (#56); NULL: none
 );
 -- The phone's Apple Reminders lists, as of its last sync.
 CREATE TABLE IF NOT EXISTS reminder_lists (
@@ -52,6 +55,54 @@ def _utc(dt: datetime | None) -> str | None:
     return dt.astimezone(timezone.utc).isoformat() if dt else None
 
 
+PROXIMITIES = ("arrive", "leave")
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where a location reminder alerts: on arriving at it or leaving it (#56). The phone writes it to Apple
+    Reminders as an EKAlarm with an EKStructuredLocation, so Apple fires it. `radius_m` None: the system's own."""
+    name: str
+    lat: float
+    lon: float
+    radius_m: float | None = None
+    proximity: str = "arrive"
+
+    def __post_init__(self):
+        if not self.name.strip():
+            raise ValueError("a place needs a name")
+        if not (math.isfinite(self.lat) and math.isfinite(self.lon) and -90 <= self.lat <= 90
+                and -180 <= self.lon <= 180):
+            raise ValueError("the place's lat and lon are out of range")
+        if self.radius_m is not None and not (math.isfinite(self.radius_m) and 0 <= self.radius_m <= 100_000):
+            raise ValueError("radius_m must be between 0 and 100000 metres")
+        if self.proximity not in PROXIMITIES:
+            raise ValueError("proximity must be arrive or leave")
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "Place | None":
+        if not d:
+            return None
+        radius = d.get("radius_m")
+        return cls(str(d.get("name") or ""), float(d["lat"]), float(d["lon"]),
+                   float(radius) if radius else None,  # 0 is the system's radius too, as in EventKit
+                   d.get("proximity") or "arrive")
+
+    @classmethod
+    def from_text(cls, text: str | None) -> "Place | None":
+        return cls.from_dict(json.loads(text)) if text else None
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "lat": self.lat, "lon": self.lon, "radius_m": self.radius_m,
+                "proximity": self.proximity}
+
+    def to_text(self) -> str:
+        return json.dumps(self.to_dict())
+
+    def describe(self) -> str:
+        return f"when arriving at {self.name}" if self.proximity == "arrive" else f"when leaving {self.name}"
+
+
 @dataclass(frozen=True)
 class Reminder:
     id: str
@@ -63,14 +114,18 @@ class Reminder:
     modified_at: datetime
     deleted: bool = False
     list: str | None = None
+    location: Place | None = None
 
 
 class ReminderStore:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
-        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'reminders'").fetchone() and not any(
-                c["name"] == "list" for c in self.conn.execute("PRAGMA table_info(reminders)")):
-            self.conn.execute("ALTER TABLE reminders ADD COLUMN list TEXT")  # before reminder lists
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'reminders'").fetchone():
+            columns = {c["name"] for c in self.conn.execute("PRAGMA table_info(reminders)")}
+            if "list" not in columns:
+                self.conn.execute("ALTER TABLE reminders ADD COLUMN list TEXT")  # before reminder lists
+            if "location" not in columns:
+                self.conn.execute("ALTER TABLE reminders ADD COLUMN location TEXT")  # before location reminders
         self.conn.executescript(SCHEMA)
         # Called after a server-side change (not the phone's own sync), e.g. to send a silent sync push.
         self.on_change: list[Callable[[], None]] = []
@@ -88,7 +143,7 @@ class ReminderStore:
             id=r["id"], title=r["title"], notes=r["notes"],
             due_at=parse_time(r["due_at"]), completed=bool(r["completed"]),
             apple_id=r["apple_id"], modified_at=parse_time(r["modified_at"]), deleted=bool(r["deleted"]),
-            list=r["list"],
+            list=r["list"], location=Place.from_text(r["location"]),
         )
 
     def get(self, reminder_id: str) -> Reminder | None:
@@ -165,13 +220,14 @@ class ReminderStore:
         renotify = old is None or old.due_at != rem.due_at
         self.conn.execute(
             """INSERT INTO reminders (id, title, notes, due_at, completed, apple_id, modified_at, deleted, notified, seq,
-                                      list)
+                                      list, location)
                VALUES (:id, :title, :notes, :due_at, :completed, :apple_id, :modified_at, :deleted, 0,
-                       (SELECT COALESCE(MAX(seq), 0) + 1 FROM reminders), :list)
+                       (SELECT COALESCE(MAX(seq), 0) + 1 FROM reminders), :list, :location)
                ON CONFLICT(id) DO UPDATE SET
                  title = excluded.title, notes = excluded.notes, due_at = excluded.due_at,
                  completed = excluded.completed, apple_id = excluded.apple_id,
                  modified_at = excluded.modified_at, deleted = excluded.deleted, list = excluded.list,
+                 location = excluded.location,
                  notified = CASE WHEN :renotify THEN 0 ELSE notified END, seq = excluded.seq""",
             {
                 "id": rem.id, "title": rem.title, "notes": rem.notes,
@@ -179,12 +235,14 @@ class ReminderStore:
                 "completed": int(rem.completed), "apple_id": rem.apple_id,
                 "modified_at": _utc(rem.modified_at), "deleted": int(rem.deleted),
                 "renotify": int(renotify), "list": rem.list,
+                "location": rem.location.to_text() if rem.location else None,
             },
         )
         return rem
 
-    def create(self, title: str, due_at: datetime | None = None, notes: str = "", list: str | None = None) -> Reminder:
-        rem = Reminder(str(uuid.uuid4()), title, notes, due_at, False, None, utcnow(), list=list)
+    def create(self, title: str, due_at: datetime | None = None, notes: str = "", list: str | None = None,
+               location: Place | None = None) -> Reminder:
+        rem = Reminder(str(uuid.uuid4()), title, notes, due_at, False, None, utcnow(), list=list, location=location)
         with self.conn:
             self.conn.execute("BEGIN")
             self._save(rem)
@@ -238,12 +296,15 @@ class ReminderStore:
             modified_at=parse_time(c["modified_at"]),
             deleted=bool(c.get("deleted")),
             list=c.get("list"),
+            location=Place.from_dict(c.get("location")),
         )
         current = self.get(incoming.id) if incoming.id else None
         if current is None and incoming.apple_id:
             current = self.by_apple_id(incoming.apple_id)  # a retry of a sync whose reply was lost
         if "list" not in c and current is not None:
             incoming = replace(incoming, list=current.list)  # an app from before lists: the list stays
+        if "location" not in c and current is not None:
+            incoming = replace(incoming, location=current.location)  # nor places (#56): the place stays
         if current is None:
             return self._save(replace(incoming, id=incoming.id or str(uuid.uuid4())))
 

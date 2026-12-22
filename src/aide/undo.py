@@ -215,10 +215,11 @@ def targets(reminders=None) -> dict[str, list[Target]]:
     reminder goes back through it, so the phone's sync sees the change."""
 
     def reminder_back(key: dict, before: dict) -> None:
-        from .reminders import parse_time
+        from .reminders import Place, parse_time
         reminders.update(key["id"], title=before["title"], notes=before["notes"],
                          due_at=parse_time(before["due_at"]) if before["due_at"] else None,
-                         completed=bool(before["completed"]), list=before["list"])
+                         completed=bool(before["completed"]), list=before["list"],
+                         location=Place.from_text(before.get("location")))
 
     out = {
         "update_habit": [by_arg("habits", "habit_id", columns=(
@@ -237,8 +238,8 @@ def targets(reminders=None) -> dict[str, list[Target]]:
         "food_targets": [fixed("settings", ("value",), key="food_targets")],
     }
     if reminders is not None:
-        reminder = by_arg("reminders", "reminder_id", columns=("title", "notes", "due_at", "completed", "list"),
-                          restore=reminder_back)
+        reminder = by_arg("reminders", "reminder_id",
+                          columns=("title", "notes", "due_at", "completed", "list", "location"), restore=reminder_back)
         out["update_reminder"] = [reminder]
         out["complete_reminder"] = [reminder]
     return out

@@ -91,7 +91,7 @@ from .tools.weight import weight_tools
 from .tools.finance import finance_tools
 from .tools.mail import draft_tools, mail_tools
 from .tools.maps import GoogleMaps, maps_tools
-from .tools.reminders import reminder_tools
+from .tools.reminders import PlaceFinder, reminder_tools
 from .tools.search import Tavily, search_tools
 from .tools.plans import plan_tools
 from .tools.quiz import quiz_tools
@@ -224,7 +224,8 @@ def main() -> None:
 
     live = LiveActivities(db.conn, push)
 
-    tools = [clock_tool(settings.timezone), *reminder_tools(reminders, settings.timezone), *habit_tools(habits),
+    places = PlaceFinder(settings.home_address)  # where location reminders alert (#56); Maps and the phone below
+    tools = [clock_tool(settings.timezone), *reminder_tools(reminders, settings.timezone, places), *habit_tools(habits),
              *health_tools(health, settings.timezone), *food_tools(food, photos, settings.timezone, foods, off, health),
              *weight_tools(weights), *lock_tools(locks, settings.timezone)]
     cal = agenda = None
@@ -349,9 +350,11 @@ def main() -> None:
     videos = VideoWorker(video_store, engine, photos, push, whisper_transcribe if whisper_available() else None)
     tools += video_tools(videos, lambda: CONVERSATION if agent._conversation in (None, TEAM) else agent._conversation)
     location = Location(db.conn, push)
+    places.here = location.here
     maps = None
     if settings.google_maps_api_key:
         maps = GoogleMaps(settings.google_maps_api_key, photos=settings.db_path.parent / "places")
+        places.locate, places.address_near = maps.locate, maps.address_near
         tools += maps_tools(maps, settings.timezone, settings.home_address, location.here)
         if not settings.home_address:
             log.warning("AIDE_HOME_ADDRESS not set: Maps tools need an explicit origin")

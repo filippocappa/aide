@@ -2777,9 +2777,26 @@ The server keeps the master list. Apple Reminders on the phone is a mirror the a
   "apple_id": "x-apple-reminder://…",    // EKReminder.calendarItemExternalIdentifier, or null if not on the phone yet
   "modified_at": "2026-10-18T11:20:00Z", // when the content last changed, on either side (UTC)
   "deleted": false,                      // tombstone: delete it on the phone too
-  "list": "Groceries"                    // its Apple Reminders list, by name; null: the default list
+  "list": "Groceries",                   // its Apple Reminders list, by name; null: the default list
+  "location": {                          // or null: no place (#56, 2026-12-22)
+    "name": "Home",                      // shown in the alert ("Arriving: Home")
+    "lat": 45.0703, "lon": 7.6869,
+    "radius_m": 150,                     // or null: the system's own radius (EventKit's 0)
+    "proximity": "arrive"                // "arrive" or "leave"
+  }
 }
 ```
+
+**Location reminders** (#56): a reminder with a `location` alerts on arriving at the place or leaving it, with or
+without a due time too. The app writes it to Apple Reminders as an `EKAlarm` with an `EKStructuredLocation`
+(`geoLocation`, `radius`) and `proximity` `.enter` or `.leave`, so the Reminders app fires it with Aide closed and
+no server in the way (Reminders' own location access, not Aide's). The app reads such an alarm back as `location`,
+so a place set in Apple Reminders comes to the server too; a proximity alarm with no coordinates (Reminders'
+"getting in the car") is left alone and not sent. The agents set one in chat (`create_reminder` and
+`update_reminder` take `place`: "home" is `AIDE_HOME_ADDRESS`, "here" the phone's last fix, anything else an
+address or a place found on Google Maps, near the phone; `place_name`, `when`: arrive | leave, `radius_m`,
+`clear_place`). The server's fallback push is for due times only: a place reminder that never reached the phone
+can't alert.
 
 ### Sync
 
@@ -2799,6 +2816,8 @@ The server keeps the master list. Apple Reminders on the phone is a mirror the a
 ```
 - `id: null` means it was created on the phone. The server assigns an id and returns it.
 - `modified_at` comes from `EKReminder.lastModifiedDate`.
+- `location`: the reminder's place from its alarms, or `null` when it has none. A change without `location` (an app
+  from before places) leaves the place as it is.
 - A reminder deleted on the phone is sent with `"deleted": true` and its `id`.
 
 → `200`
@@ -2810,7 +2829,7 @@ The server keeps the master list. Apple Reminders on the phone is a mirror the a
 }
 ```
 
-**What the app does with the response:** for each reminder, create, update or delete the matching EKReminder (match by `apple_id`, or create it if `apple_id` is null). Give it an absolute EKAlarm at `due_at`, and send the new `apple_id` back in the next sync. Then store `cursor`.
+**What the app does with the response:** for each reminder, create, update or delete the matching EKReminder (match by `apple_id`, or create it if `apple_id` is null). Give it an absolute EKAlarm at `due_at` and, with a `location`, one location alarm (see above), and send the new `apple_id` back in the next sync. Then store `cursor`.
 
 **Conflicts:** if both sides changed the same reminder, the newer `modified_at` wins. Deletion beats edits.
 
