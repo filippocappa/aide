@@ -807,3 +807,14 @@ def test_an_older_database_gets_the_hook_columns(tmp_path):
     db = Database(path)
     assert {"hook_hash", "hook_runs"} <= {r["name"] for r in db.conn.execute("PRAGMA table_info(routines)")}
     db.close()
+
+
+async def test_a_routine_that_failed_after_a_change_is_not_run_again(env):
+    _, agent, store, push = env()
+    agent.engine = FakePlan([("create_reminder", {"title": "Milk"})], fail=RuntimeError("Claude Code: gone"))
+    r = agent.routines.create(**{**RECAP, "agent": "secretary"})
+    reply = await deliver(agent, "main", r, push)
+    assert "already happened" in reply and "Milk" in reply
+    assert agent.routines.get(r["id"])["last_run"]  # so the schedule doesn't retry it
+    stored = agent.db.history(agent.db.app_conversation(r["public_id"])["id"])
+    assert stored[-1]["content"][0]["text"] == reply

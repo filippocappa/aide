@@ -100,6 +100,7 @@ class _TurnState:
         self.consulted: list[str] = []
         self.asked: list[str] = []
         self.team: list[dict] = []
+        self.did: list[str] = []  # what the turn changed or queued, said if it fails afterwards (`_broke_off`)
         self.routing = self.passed = self.read = self.on_team = self.on_step = None
         self.photos, self.files, self.file_parts = (), (), {}
         self.watching = self.outside = self.plan = self.plan_tools = self.voice = self.last_round = False
@@ -272,6 +273,7 @@ class Agent:
     _routing = _per_turn("routing")
     _passed = _per_turn("passed")
     _team = _per_turn("team")
+    _did = _per_turn("did")
     _photos = _per_turn("photos")
     _files = _per_turn("files")
     _file_parts = _per_turn("file_parts")
@@ -653,6 +655,11 @@ class Agent:
                 else:
                     reply = await self._chat_turn(agent, channel, conversation, model, history, turn, on_text,
                                                   bool(photos))
+            except Exception:
+                if not self._did:
+                    raise  # nothing changed: the message can simply be sent again
+                log.exception("chat: the turn failed after it had changed things")
+                reply = self._broke_off(turn)
             finally:
                 self._on_team = None
                 self._voice = False
@@ -765,6 +772,17 @@ class Agent:
                 self._plan = False
                 del turn[1:]
                 return await self._run(agent, channel, model, history, turn, on_text)
+
+    def _broke_off(self, turn: list[dict]) -> str:
+        """A turn that failed after it changed things is kept, not thrown away: otherwise "Try again" (or a
+        routine's retry) would do them twice. Ends `turn` with what was done and returns that as the reply."""
+        while turn and turn[-1]["role"] == "assistant" and isinstance(turn[-1]["content"], list) \
+                and any(b.get("type") == "tool_use" for b in turn[-1]["content"]):
+            turn.pop()  # a call with no result: the API would refuse the history
+        reply = ("Something went wrong before I finished. This had already happened, so don't ask for it again:\n"
+                 + "\n".join(f"- {line}" for line in self._did))
+        turn.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+        return reply
 
     async def _quiz_answer(self, agent: str, conversation: str | None, history: list[dict], text: str,
                            turn: list[dict]) -> str | None:
@@ -916,6 +934,7 @@ class Agent:
         self._attachments, self._consulted, self._team, self._on_team = [], [], [], on_team
         self._watching, self._outside, self._photos, self._read = False, False, (), None
         self._files, self._file_parts = (), {}
+        self._did = []
         self._plan, self._plan_calls, self._plan_tools = False, 0, False
         # on_step(agent, label, kind) when a tool starts; on_step(agent, None, None, page) with a browsed page's picture
         self._on_step: Callable[..., None] | None = None
@@ -947,14 +966,20 @@ class Agent:
             self._plan = self.engine is not None and self.engine.plan_for_background()
             with usage.labels(purpose="watch" if routine.get("watch") else "routine", conversation=conversation):
                 try:
-                    reply = await self._run(routine["agent"], channel, model, history, turn)
-                except Exception as e:
-                    if not self._plan or self._plan_calls:
-                        raise  # nothing ran on the plan yet, or it can't be run again safely
-                    log.warning("routine %s: the Claude plan failed (%s); on OpenRouter instead", routine["id"], e)
-                    self._plan = False
-                    del turn[1:]
-                    reply = await self._run(routine["agent"], channel, model, history, turn)
+                    try:
+                        reply = await self._run(routine["agent"], channel, model, history, turn)
+                    except Exception as e:
+                        if not self._plan or self._plan_calls:
+                            raise  # nothing ran on the plan yet, or it can't be run again safely
+                        log.warning("routine %s: the Claude plan failed (%s); on OpenRouter instead", routine["id"], e)
+                        self._plan = False
+                        del turn[1:]
+                        reply = await self._run(routine["agent"], channel, model, history, turn)
+                except Exception:
+                    if not self._did:
+                        raise  # nothing changed: the schedule tries it again
+                    log.exception("routine %s failed after it had changed things: not run again", routine["id"])
+                    reply = self._broke_off(turn)
             if self._watching and _nothing(reply):
                 self.routines.mark_run(routine["id"])
                 activity.record(self.db.conn, routine["agent"], "quiet", routine["title"],
@@ -1490,6 +1515,7 @@ class Agent:
                 if not err and name in WRITES and name != "ask_agent":
                     activity.record(self.db.conn, agent, "action", activity.label(name), out,
                                     self._conversation or channel)
+                    self._did.append(f"{activity.label(name)}: {_hide_ids(activity.first_line(out) or 'done')}")
                 return out, err
             # Queue instead of running. describe() also validates, so impossible actions fail now.
             summary = await tool.describe(**args) if tool.describe else f"{name} {args}"
@@ -1502,6 +1528,7 @@ class Agent:
         action_id, replaced = self.db.add_pending(channel, name, args, summary, target, self._conversation, agent)
         self.db.audit(name, args, f"queued #{action_id}: {summary}")
         activity.record(self.db.conn, agent, "queued", summary, conversation=self._conversation or channel)
+        self._did.append(f"Queued, waiting for your OK: {summary}")
         note = " This replaces the change queued earlier for it." if replaced else ""
         if self._voice:  # a call asks the yes or no right after the reply (livecall.py)
             return (f"Queued, waiting for the user's OK: {summary}.{note} The user is asked for it right after "

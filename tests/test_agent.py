@@ -398,3 +398,19 @@ async def test_an_action_cut_off_by_a_restart_is_not_run_again(db):
     assert await agent.confirm("main", [action]) == "Nothing is waiting for confirmation."
     shown = agent.visible_history("main")
     assert len(shown) == 1 and "may have gone through" in shown[0]["text"]
+
+
+async def test_a_turn_that_failed_after_a_change_is_kept(db):
+    async def create_event(title: str) -> str:
+        return f"Added {title}"
+
+    tools = ToolRegistry([Tool("create_event", "c", {"type": "object", "properties": {"title": {"type": "string"}},
+                                                     "required": ["title"], "additionalProperties": False},
+                               create_event)])
+    client = FakeClient([("tool_use", [tool_use("t1", "create_event", {"title": "Dentist"})])])  # then it runs out
+    agent = Agent(client, db, tools, model="fast-model", delegate=False)
+    reply = await agent.reply("discord", "add the dentist")
+    assert "already happened" in reply and "Added Dentist" in reply
+    history = db.history(db.current_conversation("discord", timedelta(hours=1)))
+    assert [m["role"] for m in history] == ["user", "assistant", "user", "assistant"]
+    assert history[-1]["content"][0]["text"] == reply
