@@ -152,10 +152,21 @@ enum MacExtension {
     static func watchWakes() { _ = wakeWatch; _ = safariWatch }
 
     /// The first hour after this Mac first had the extension: time to turn it on before browsers without it close.
-    static var settingUp: Bool {
-        let created = (try? FileManager.default.attributesOfItem(atPath: ExtensionFiles.folder.path))?[.creationDate] as? Date
-        return Date().timeIntervalSince(created ?? Date()) < 3600
-    }
+    static var settingUp: Bool { Date().timeIntervalSince(firstHad) < 3600 }
+
+    /// When this Mac first had the extension, kept once in the defaults the app and the Guard share: by its folder's
+    /// date alone, deleting the folder gave the hour again each time. An install from before that takes the oldest of
+    /// what it left on disk.
+    private static let firstHad: Date = {
+        let key = "macExtensionSince"
+        if let kept = MacGuard.defaults.object(forKey: key) as? Date { return kept }
+        let made = [ExtensionFiles.folder, ExtensionFiles.beats, chromiumFolder].compactMap { folder in
+            (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.creationDate] as? Date
+        }
+        let first = made.min() ?? Date()
+        MacGuard.defaults.set(first, forKey: key)
+        return first
+    }()
 
     /// What Pebble says under the headline.
     static func note(_ state: State, browser: String) -> String? {
