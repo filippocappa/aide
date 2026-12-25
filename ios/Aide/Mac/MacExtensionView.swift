@@ -58,7 +58,11 @@ struct MacExtensionSection: View {
             return beats[id] == nil ? ("Not set up yet", .orange) : ("Not open", .secondary.opacity(0.4))
         }
         switch MacExtension.state(of: app, beats: beats) {
-        case .fine: return ("On", .green)
+        case .fine:
+            if let profiles = MacExtension.profiles(of: id) {
+                return ("On in \(profiles.on) of \(profiles.all) profiles", .orange)
+            }
+            return ("On", .green)
         case .starting: return ("Starting", .secondary.opacity(0.4))
         case .asleep: return ("Asleep in the background", .secondary.opacity(0.4))
         case .noPrivate: return ("Not in private windows", .orange)
@@ -68,8 +72,8 @@ struct MacExtensionSection: View {
 
     private static let howTo = """
         Chrome, Arc, Brave: open chrome://extensions, turn on Developer mode, Load unpacked and choose the folder \
-        above, then Details → Allow in Incognito. Safari: Settings → Extensions → Aide Screen Time, Allow in Private \
-        Browsing, and Always Allow on Every Website. While a website is held, a browser without it (or kept out of \
+        above, then Details → Allow in Incognito. Each profile needs it, and a guest window can't have it. Safari: \
+        Settings → Extensions → Aide Screen Time, Allow in Private Browsing, and Always Allow on Every Website. While a website is held, a browser without it (or kept out of \
         private windows) closes; Firefox too.
         """
 

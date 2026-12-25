@@ -168,6 +168,19 @@ enum MacExtension {
         return first
     }()
 
+    /// How many of a Chromium browser's profiles Aide has heard the extension from, of those it has; nil when it's all
+    /// of them, or can't be told. Each profile needs the extension turned on. Only for the Browsers tab: a page in a
+    /// profile without it is left to `MacShield`'s look at the front tab, since a beat can't say which windows it's for.
+    static func profiles(of id: String) -> (on: Int, all: Int)? {
+        guard let folder = chromium[id] else { return nil }
+        let state = ExtensionFiles.home.appending(path: "Library/Application Support/\(folder)/Local State")
+        guard let data = try? Data(contentsOf: state),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let known = (json["profile"] as? [String: Any])?["info_cache"] as? [String: Any] else { return nil }
+        let on = ExtensionFiles.profiles(of: id)
+        return on > 0 && on < known.count ? (on, known.count) : nil
+    }
+
     /// What Pebble says under the headline.
     static func note(_ state: State, browser: String) -> String? {
         switch state {
@@ -279,6 +292,7 @@ enum MacExtension {
                     ExtensionFiles.apply(message, to: &beat)
                     ExtensionFiles.write(beat)
                     if message["type"] as? String == "hello" {
+                        if !greeted { ExtensionFiles.dropOldBeats() }
                         greeted = true
                         sendRules(force: true)
                     }

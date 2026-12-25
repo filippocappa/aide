@@ -3,8 +3,9 @@ import Foundation
 /// What Aide and its browser extension (`Extension/`) tell each other, as small files in
 /// ~/Library/Application Support/Aide/extension/: Aide writes `rules.json` (what holds on websites now), and each
 /// browser's side writes `beats/<browser bundle ID>.json` (it's there, whether it runs in private windows, the page
-/// it last stopped). Chrome, Arc and Brave reach them through Aide Guard's binary as their native messaging host
-/// (`MacExtension.runHost`), Safari through the app extension's handler (`SafariExtension/`), which is sandboxed: hence
+/// it last stopped), a Chromium one a file for each of its profiles (`<bundle ID>~<profile>.json`, extension 1.4+: each
+/// runs its own copy, and one closing isn't the browser's gone). Chrome, Arc and Brave reach them through Aide Guard's
+/// binary as their native messaging host (`MacExtension.runHost`), Safari through the app extension's handler (`SafariExtension/`), which is sandboxed: hence
 /// files, under a path its entitlements open, and the real home folder rather than its container.
 enum ExtensionFiles {
     static var home: URL {
@@ -54,6 +55,8 @@ enum ExtensionFiles {
         /// (extension 1.3+): what Aide counts there when the browser won't answer its own question (`MacBrowser`).
         var front: String?
         var frontAt: Double?
+        /// The browser profile's own ID, made by the extension there (Chromium, 1.4+).
+        var profile: String?
     }
 
     static func readRules() -> Data? { try? Data(contentsOf: rulesURL) }
@@ -69,22 +72,64 @@ enum ExtensionFiles {
     static func write(_ beat: Beat) {
         guard let data = try? JSONEncoder.sorted.encode(beat) else { return }
         try? FileManager.default.createDirectory(at: beats, withIntermediateDirectories: true)
-        try? data.write(to: beats.appending(path: beat.browser + ".json"), options: .atomic)
+        let name = beat.browser + (beat.profile.map { "~" + $0 } ?? "")
+        try? data.write(to: beats.appending(path: name + ".json"), options: .atomic)
     }
 
     static func readBeat(_ browser: String) -> Beat? {
-        (try? Data(contentsOf: beats.appending(path: browser + ".json"))).flatMap { try? JSONDecoder().decode(Beat.self, from: $0) }
+        merged(files(of: browser).compactMap(read))
     }
 
     static func readBeats() -> [String: Beat] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: beats, includingPropertiesForKeys: nil)) ?? []
-        var out: [String: Beat] = [:]
-        for file in files where file.pathExtension == "json" {
-            if let data = try? Data(contentsOf: file), let beat = try? JSONDecoder().decode(Beat.self, from: data) {
-                out[beat.browser] = beat
-            }
+        Dictionary(grouping: files(of: nil).compactMap(read), by: \.browser).compactMapValues(merged)
+    }
+
+    /// The profiles of a browser Aide has heard the extension from (a profile not opened in 90 days is forgotten).
+    static func profiles(of browser: String) -> Int {
+        Set(files(of: browser).compactMap(read).compactMap(\.profile)).count
+    }
+
+    /// Beats of profiles not heard from in 90 days go (one deleted, or the extension taken out and put back).
+    static func dropOldBeats() {
+        for file in files(of: nil) {
+            guard let beat = read(file), beat.profile != nil, Date().timeIntervalSince1970 - beat.at > 90 * 86400 else { continue }
+            try? FileManager.default.removeItem(at: file)
         }
-        return out
+    }
+
+    /// A browser's beats, one for each of its profiles (nil: every browser's).
+    private static func files(of browser: String?) -> [URL] {
+        // Safari has the one, and its handler, sandboxed, reads it by name.
+        if browser == "com.apple.Safari" { return [beats.appending(path: "com.apple.Safari.json")] }
+        let all = (try? FileManager.default.contentsOfDirectory(at: beats, includingPropertiesForKeys: nil)) ?? []
+        return all.filter { file in
+            guard file.pathExtension == "json" else { return false }
+            let name = file.deletingPathExtension().lastPathComponent
+            return browser.map { name == $0 || name.hasPrefix($0 + "~") } ?? true
+        }
+    }
+
+    private static func read(_ file: URL) -> Beat? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Beat.self, from: $0) }
+    }
+
+    /// The browser as a whole from its profiles' beats: the latest that isn't gone; not in private windows when one
+    /// open profile isn't (private windows are opened from a profile); the page last stopped and the site in front
+    /// from whichever said it last.
+    private static func merged(_ beats: [Beat]) -> Beat? {
+        let there = beats.filter { $0.gone != true }
+        guard var beat = (there.isEmpty ? beats : there).max(by: { $0.at < $1.at }) else { return nil }
+        let open = there.filter { $0.pid == beat.pid && beat.at - $0.at < 45 }
+        if open.contains(where: { $0.incognito == false }) { beat.incognito = false }
+        if let last = open.max(by: { ($0.frontAt ?? 0) < ($1.frontAt ?? 0) }) {
+            beat.front = last.front
+            beat.frontAt = last.frontAt
+        }
+        if let last = beats.max(by: { ($0.triedAt ?? 0) < ($1.triedAt ?? 0) }) {
+            beat.tried = last.tried
+            beat.triedAt = last.triedAt
+        }
+        return beat
     }
 
     /// The reply both sides send the extension: `{"type": "rules", "rules": {...}}`.
@@ -100,6 +145,10 @@ enum ExtensionFiles {
         beat.gone = nil
         if let incognito = message["incognito"] as? Bool { beat.incognito = incognito }
         if let version = message["version"] as? String { beat.version = version }
+        if let profile = message["profile"] as? String, !profile.isEmpty, profile.count <= 64,
+           profile.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) {
+            beat.profile = profile // it names a file: letters, digits and dashes only
+        }
         if let front = message["front"] as? String {
             beat.front = front.isEmpty ? nil : String(front.prefix(300))
             beat.frontAt = beat.at
