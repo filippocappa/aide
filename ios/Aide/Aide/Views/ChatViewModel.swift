@@ -758,7 +758,10 @@ final class ChatViewModel: ObservableObject {
         } catch APIError.server(let status, _) where status == 404 {
             conversations = [] // server without conversations yet
         } catch {
-            conversations = []
+            // One bad answer (a 500, a token refused): the list stays as it was, else as it was last kept.
+            if conversations.isEmpty, let (kept, _) = api.cached("conversations", as: ConversationList.self) {
+                conversations = kept.conversations
+            }
         }
     }
 
