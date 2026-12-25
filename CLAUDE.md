@@ -426,8 +426,8 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 
 watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; complications in `AideWatchWidgets`
 (`.watchkitapp.widgets`): the next event, habits done, Talk to Aide. Three pages: Today (the next event, reminders
-with tick boxes), habits (tick, +1, swipe for -1) and Talk (dictation into Aide's home chat, the reply as it's written,
-read aloud in AirPods, Confirm and Cancel for what it queued; sent as `voice: true`, so a spoken turn: Haiku).
+with tick boxes), habits (tick, +1, swipe for -1) and Talk (dictation into Aide's home chat, the reply shown, Confirm
+and Cancel for what it queued; a typed turn, so Sonnet on the plan; nothing read aloud since 2026-12-25: `Speaker.on`).
 - `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
   `WatchShared/WatchSnapshot.swift` what the complications read; it reuses the phone's Models, `APIClient`,
   `AppSettings` and Keychain.

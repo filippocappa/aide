@@ -194,9 +194,9 @@ final class WatchStore: ObservableObject {
 
     var isWriting: Bool { writing != nil }
 
-    /// Sends what was dictated and waits for the reply, shown as it's written. Marked spoken (`voice`), so it comes
-    /// as short plain sentences: what reads well on a Watch and sounds right in AirPods. The same `client_id` on
-    /// the second way makes a retry harmless (docs/API.md, Chat).
+    /// Sends what was dictated and waits for the reply. A typed message to the server, not a spoken one (`voice`): so
+    /// it's answered on the Claude plan, as on the phone, and nothing reads it aloud. The same `client_id` on the
+    /// second way makes a retry harmless (docs/API.md, Chat).
     func send(_ text: String) async -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, writing == nil else { return nil }
@@ -209,7 +209,7 @@ final class WatchStore: ObservableObject {
         do {
             let id = try await home()
             let reply = try await call { api in
-                try await api.chatLive(text, conversationID: id, voice: true, clientID: key,
+                try await api.chatLive(text, conversationID: id, clientID: key,
                                        onText: { [weak self] delta, restart in
                                            guard let self, self.writing != nil else { return }
                                            self.writing = restart ? delta : (self.writing ?? "") + delta
@@ -224,10 +224,24 @@ final class WatchStore: ObservableObject {
         } catch APIError.server(409, _) {
             // Still answering the first time it arrived: the reply comes in the history.
             return await waitForReply()
+        } catch APIError.transport(let message) {
+            // The phone may be cut off in the background before a long reply is done: the message still got there.
+            if await arrived(text) { return await waitForReply() }
+            talkError = APIError.transport(message).localizedDescription
+            return nil
         } catch {
             talkError = error.localizedDescription
             return nil
         }
+    }
+
+    /// Whether the message is in the chat, or being answered now.
+    private func arrived(_ text: String) async -> Bool {
+        guard let id = homeID,
+              let history = try? await call({ try await $0.history(limit: 2, conversationID: id) }) else { return false }
+        if history.working != nil { return true }
+        let said = history.messages.last { $0.role == "user" }?.text
+        return said?.trimmingCharacters(in: .whitespacesAndNewlines) == text
     }
 
     /// The reply to a message that's still being answered, read from the history (up to two minutes).
