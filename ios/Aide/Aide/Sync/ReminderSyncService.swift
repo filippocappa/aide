@@ -25,6 +25,41 @@ struct SyncState: Codable, Equatable {
     var entries: [String: SnapshotEntry] = [:]
     /// Deletions held back because one pass would have deleted too many at once (#35).
     var held: HeldDeletes?
+    /// Whose lists they are, and since when one's been missing. Nil in state from before it was kept.
+    var lists: ListWatch?
+}
+
+/// Tells a list deleted on the phone from one that's only away (#35). A list the phone can't see counts as deleted
+/// only when its account is still there with other lists, and it has been missing for a day of that: an account signed
+/// out, or access lost, shows none of its lists, and the wait starts again when it's back. A list whose account was
+/// never seen (gone before this was kept) never counts.
+struct ListWatch: Codable, Equatable {
+    /// Each list's account (EKSource), by the list's title, as last seen.
+    var accounts: [String: String] = [:]
+    /// The lists missing now while their account shows others, and when that was first seen.
+    var missing: [String: Date] = [:]
+
+    static let goneAfter: TimeInterval = 24 * 3600
+
+    /// One look at the phone's lists (title and account). `used`: the lists the snapshot's reminders were in.
+    /// Returns those of them taken as deleted.
+    mutating func look(_ seen: [(title: String, account: String)], used: Set<String>, now: Date) -> Set<String> {
+        let titles = Set(seen.map { $0.title }), visible = Set(seen.map { $0.account })
+        accounts = accounts.filter { used.contains($0.key) && !titles.contains($0.key) }
+        for list in seen where !list.account.isEmpty { accounts[list.title] = list.account }
+        missing = missing.filter { used.contains($0.key) && !titles.contains($0.key) }
+        var gone: Set<String> = []
+        for title in used.subtracting(titles) {
+            guard let account = accounts[title], visible.contains(account) else {
+                missing[title] = nil
+                continue
+            }
+            let since = missing[title] ?? now
+            missing[title] = since
+            if now.timeIntervalSince(since) >= Self.goneAfter { gone.insert(title) }
+        }
+        return gone
+    }
 }
 
 struct HeldDeletes: Codable, Equatable {
@@ -34,7 +69,8 @@ struct HeldDeletes: Codable, Equatable {
 
 /// Which snapshot entries missing from a fetch go up as deleted (#35). A fetch can miss reminders that are still
 /// there (an iCloud list briefly unavailable), and the server deletes for good, so: nothing in a list the phone
-/// can't see right now, and a pass that would delete many at once is held until a later pass sees the same.
+/// can't see right now, unless the list itself was deleted (`gone`, from `ListWatch`), and a pass that would delete
+/// many at once is held until a later pass sees the same.
 struct DeletePlan: Equatable {
     /// Sent as deleted now.
     var send: Set<String>
@@ -47,10 +83,10 @@ struct DeletePlan: Equatable {
     static let confirmAfter: TimeInterval = 60
 
     static func make(entries: [String: SnapshotEntry], seen: Set<String>, lists: Set<String>,
-                     held: HeldDeletes?, now: Date) -> DeletePlan {
+                     gone: Set<String> = [], held: HeldDeletes?, now: Date) -> DeletePlan {
         let missing = Set(entries.keys).subtracting(seen)
         // An entry from before lists were recorded can't be checked; the mass rule still covers it.
-        let eligible = missing.filter { entries[$0]?.list.map(lists.contains) ?? true }
+        let eligible = missing.filter { entries[$0]?.list.map { lists.contains($0) || gone.contains($0) } ?? true }
         let mass = eligible.count > massCount && eligible.count * 3 > entries.count
         guard mass else { return DeletePlan(send: eligible, kept: missing.subtracting(eligible), held: nil) }
 
@@ -205,8 +241,12 @@ final class ReminderSyncService: ObservableObject {
             if let entry, entry.list != nil, moved, !edited { c.modifiedAt = Wire.utc(Date()) }
             changes.append(c)
         }
+        var watch = state.lists ?? ListWatch()
+        let gone = watch.look(calendars.map { ($0.title, $0.source?.sourceIdentifier ?? "") },
+                              used: Set(state.entries.values.compactMap(\.list)), now: Date())
+        state.lists = watch
         let deletes = DeletePlan.make(entries: state.entries, seen: Set(localByID.keys),
-                                      lists: Set(calendars.map(\.title)), held: state.held, now: Date())
+                                      lists: Set(calendars.map(\.title)), gone: gone, held: state.held, now: Date())
         for ext in deletes.send {
             guard let entry = state.entries[ext] else { continue }
             changes.append(ReminderChange(

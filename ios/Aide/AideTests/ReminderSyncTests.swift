@@ -56,6 +56,45 @@ final class DeletePlanTests: XCTestCase {
         XCTAssertNil(back.held)
     }
 
+    func testADeletedListsRemindersGoUpAfterADay() {
+        let all = entries(8).merging(entries(2, list: "Shopping", from: 8)) { a, _ in a }
+        let used: Set<String> = ["Inbox", "Shopping"]
+        let seen = Set(all.filter { $0.value.list == "Inbox" }.keys)
+        let t0 = Date()
+        var watch = ListWatch()
+        XCTAssertTrue(watch.look([("Inbox", "icloud"), ("Shopping", "icloud")], used: used, now: t0).isEmpty)
+        XCTAssertTrue(watch.look([("Inbox", "icloud")], used: used, now: t0 + 60).isEmpty)
+        XCTAssertTrue(watch.look([("Inbox", "icloud")], used: used, now: t0 + 3600).isEmpty)
+        let gone = watch.look([("Inbox", "icloud")], used: used, now: t0 + 60 + ListWatch.goneAfter)
+        XCTAssertEqual(gone, ["Shopping"])
+        let plan = DeletePlan.make(entries: all, seen: seen, lists: ["Inbox"], gone: gone, held: nil, now: Date())
+        XCTAssertEqual(plan.send, ["r8", "r9"])
+    }
+
+    func testASignedOutAccountsListsNeverCountAsDeleted() {
+        let used: Set<String> = ["Inbox", "Work"]
+        let t0 = Date(), day = ListWatch.goneAfter
+        var watch = ListWatch()
+        _ = watch.look([("Inbox", "icloud"), ("Work", "exchange")], used: used, now: t0)
+        // Signed out for days: only the other account's lists show.
+        XCTAssertTrue(watch.look([("Inbox", "icloud")], used: used, now: t0 + day).isEmpty)
+        XCTAssertTrue(watch.look([("Inbox", "icloud")], used: used, now: t0 + 5 * day).isEmpty)
+        XCTAssertTrue(watch.look([], used: used, now: t0 + 6 * day).isEmpty)
+        // Back, its lists still coming down: the day starts now.
+        let back: [(title: String, account: String)] = [("Inbox", "icloud"), ("Tasks", "exchange")]
+        XCTAssertTrue(watch.look(back, used: used, now: t0 + 7 * day).isEmpty)
+        XCTAssertTrue(watch.look(back + [("Work", "exchange")], used: used, now: t0 + 7 * day + 60).isEmpty)
+        XCTAssertTrue(watch.missing.isEmpty)
+        XCTAssertTrue(watch.look(back, used: used, now: t0 + 9 * day).isEmpty)
+    }
+
+    func testAListGoneBeforeItsAccountWasKeptIsLeftAlone() {
+        var watch = ListWatch()
+        let t0 = Date()
+        _ = watch.look([("Inbox", "icloud")], used: ["Inbox", "Old"], now: t0)
+        XCTAssertTrue(watch.look([("Inbox", "icloud")], used: ["Inbox", "Old"], now: t0 + 9 * ListWatch.goneAfter).isEmpty)
+    }
+
     func testOldStateWithoutHeldStillDecodes() throws {
         let json = #"{"cursor":"7","entries":{}}"#
         let state = try JSONDecoder().decode(SyncState.self, from: Data(json.utf8))
