@@ -109,9 +109,15 @@ enum Attachment: Decodable, Hashable {
     case undos([UndoLine])
     /// Parcels on their way, from the mail (#55).
     case deliveries([Delivery])
-    case unknown // a type this app version doesn't know: skipped
+    case unknown // a type this app version doesn't know, or one it couldn't read: skipped
 
-    init(from decoder: Decoder) throws {
+    /// One card that can't be read (a field missing or of another kind) is left out, not the whole reply or history
+    /// with it.
+    init(from decoder: Decoder) {
+        self = (try? Attachment(reading: decoder)) ?? .unknown
+    }
+
+    private init(reading decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         switch try c.decode(String.self, forKey: .type) {
         case "reminders": self = .reminders(try c.decode([Reminder].self, forKey: .reminders))
