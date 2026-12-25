@@ -832,3 +832,22 @@ def test_a_run_with_outside_data_writes_no_instructions_for_later(env):
     results = agent.client.requests[1]["messages"][-1]["content"]
     assert all(x["is_error"] and "started from outside" in x["content"] for x in results)
     assert agent.db.memories() == [] and len(agent.routines.all()) == 1
+
+
+def test_a_hook_with_a_slow_body_counts_the_runs_since(env, monkeypatch):
+    """The routine is read again after the body: requests held open can't all see a day with no runs yet."""
+    client, agent, *_ = env([done("Ok.")])
+    r, made = hooked(client)
+    from aide.routines import RoutineStore
+    real, seen = RoutineStore.hooked, []
+
+    def hooked_once_then_run(self, routine_id, secret):
+        got = real(self, routine_id, secret)
+        if not seen:  # while this body comes in, another request's run starts and ends
+            agent.db.conn.execute("UPDATE routines SET hook_used = ?", (utcnow().isoformat(),))
+        seen.append(got)
+        return got
+
+    monkeypatch.setattr(RoutineStore, "hooked", hooked_once_then_run)
+    assert client.post(made["path"], headers=bearer(made["secret"])).status_code == 429
+    assert agent.client.requests == []

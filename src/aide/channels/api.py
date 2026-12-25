@@ -1476,6 +1476,9 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         if r is None:
             raise HTTPException(401, "missing or wrong hook secret")
         data = hook_data(await hook_body(request), request.headers.get("content-type", ""))
+        r = routines.hooked(routine_id, secret)  # again: a slow body can outlast other runs, or the secret itself
+        if r is None:
+            raise HTTPException(401, "missing or wrong hook secret")
         if r["id"] in hook_running:
             raise HTTPException(429, "a run is already going")
         if r["watch"] and routines.watch_notes_today() >= WATCH_CAP:
