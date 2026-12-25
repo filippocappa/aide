@@ -4,6 +4,7 @@ import SwiftUI
 /// first). The reply shows as it's written, and is read aloud when AirPods are in.
 struct TalkPage: View {
     @EnvironmentObject private var store: WatchStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = ""
 
     var body: some View {
@@ -36,6 +37,10 @@ struct TalkPage: View {
         }
         .navigationTitle("Aide")
         .task { await store.loadChat() }
+        // The Watch raised again on this page: something may have been confirmed on the phone meanwhile.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await store.loadChat() } }
+        }
     }
 
     private func send() {
