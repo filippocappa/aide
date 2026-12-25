@@ -72,7 +72,8 @@ class LockWatcher:
         locks = {lock["id"]: lock for lock in self.locks.all(now)}
         for row in [dict(r) for r in self.conn.execute("SELECT * FROM lock_activities WHERE state = 'on'")]:
             lock = locks.get(row["lock"])
-            until = self.locks.locked_until(lock, now) if lock else None
+            # A break out of its allowance is still the same lock: ended for one, the countdown never came back.
+            until = self.locks.locked_until(lock, now, breaks=False) if lock else None
             starts = datetime.fromisoformat(row["starts"])
             window = self.locks.window(lock, now) if lock else None
             if until is None or window is None or window[0] != starts or not self.locks.on_phone(lock):

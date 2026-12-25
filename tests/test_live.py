@@ -946,3 +946,21 @@ async def test_an_unread_calendar_leaves_the_event_countdown(env):
     watcher._events = None
     await watcher.tick(utc(nine - timedelta(minutes=5)))
     assert [a["event"] for a in aps(apns)] == ["start"]
+
+
+async def test_a_break_keeps_the_locks_countdown(env):
+    from aide.lockwatch import LockWatcher
+    from aide.locks import LockStore
+    db, _, live, apns = env
+    locks = LockStore(db.conn, ROME)
+    watcher = LockWatcher(db.conn, ROME, locks, live)
+    live.set_start_token("lock", START, "sandbox")
+    nine = datetime(2026, 10, 27, 9, 0, tzinfo=ROME)
+    lock = locks.schedule("Study", "09:00", "13:00", [], now=utc(nine - timedelta(hours=1)))
+    locks.update(lock["id"], allowance=15, now=utc(nine - timedelta(hours=1)))
+    await watcher.tick(utc(nine + timedelta(minutes=1)))
+    live.register(aps(apns)[0]["attributes"]["key"], ACTIVITY, "sandbox")
+    locks.take_break(lock["id"], 5, now=utc(nine + timedelta(minutes=10)))
+    for minutes in (11, 16):  # on the break, then after it
+        await watcher.tick(utc(nine + timedelta(minutes=minutes)))
+        assert len(apns.requests) == 1
