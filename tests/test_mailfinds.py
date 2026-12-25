@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from aide.agent import Agent
 from aide.db import Database
 from aide.icloud import CalEvent
-from aide.mailfinds import MailFinds, delivery_tools
+from aide.mailfinds import MailFinds, _same_leg, delivery_tools
 from aide.plans import PlanStore
 from aide.reminders import ReminderStore
 from aide.tools import ToolRegistry
@@ -122,6 +122,79 @@ async def test_a_change_drops_the_old_proposal_and_a_cancellation_says_so(db):
     await f.event(json.loads(train(LATER + timedelta(hours=2), cancelled=True)), "m3", "Trenitalia")
     assert f.plans.get(moved["public_id"])["items"][0]["status"] == "dropped"
     assert "was cancelled, so I took it off the card" in f.agent.posts[-1]["text"]
+
+
+OUT = "Frecciarossa 9311 Torino Porta Nuova → Firenze S. M. Novella"
+BACK = "Train Firenze SMN → Torino P.S. (Italo 9958)"
+
+
+@pytest.mark.parametrize("a, b, same", [
+    (OUT, BACK, False),
+    (OUT, "Train Torino P.N. → Firenze SMN (FR 9525)", True),  # another train on the same leg
+    (OUT, "Frecciarossa Turin - Florence", True),
+    (OUT, "Treno da Firenze a Torino", False),
+    ("Train Torino → Milano Centrale", "Train Milano Centrale → Napoli Centrale", False),  # the next leg
+    ("Flight Milano-Roma", "Volo AZ1234 Roma-Milano", False),
+    ("Dinner at La Limonaia", "Table for 4, La Limonaia", True),
+    ("Train FR 9512", BACK, None),
+])
+def test_the_same_leg_by_its_places_in_order(a, b, same):
+    assert _same_leg(a, b) is same and _same_leg(b, a) is same
+
+
+async def test_the_return_under_the_same_code_isnt_a_change(db):
+    f = finds(db, Gmail([]))
+    back_at = LATER + timedelta(days=4)
+    out = await f.event(json.loads(train(LATER, title=OUT)), "m1", "Trenitalia")
+    back = await f.event(json.loads(train(back_at, title=BACK)), "m2", "Trenitalia")
+    assert f.plans.get(out["public_id"])["items"][0]["status"] == "proposed"
+    assert f.agent.posts[-1]["text"].startswith("Found in your mail: Train Firenze")
+    # The outbound moves to another train: a change of that leg only.
+    moved = await f.event(json.loads(train(LATER + timedelta(hours=2), title=OUT.replace("9311", "9525"))), "m3",
+                          "Trenitalia")
+    assert "has changed" in f.agent.posts[-1]["text"]
+    status = {p["public_id"]: f.plans.get(p["public_id"])["items"][0]["status"] for p in (out, back, moved)}
+    assert status == {out["public_id"]: "dropped", back["public_id"]: "proposed", moved["public_id"]: "proposed"}
+    # And cancelling it leaves the return.
+    await f.event(json.loads(train(LATER + timedelta(hours=2), title=OUT, cancelled=True)), "m4", "Trenitalia")
+    assert f.plans.get(moved["public_id"])["items"][0]["status"] == "dropped"
+    assert f.plans.get(back["public_id"])["items"][0]["status"] == "proposed"
+
+
+async def test_a_cancelled_leg_never_found_doesnt_cancel_the_other(db):
+    f = finds(db, Gmail([]))
+    out = await f.event(json.loads(train(LATER, title=OUT)), "m1", "Trenitalia")
+    await f.event(json.loads(train(LATER + timedelta(days=4), title=BACK, cancelled=True)), "m2", "Trenitalia")
+    assert f.plans.get(out["public_id"])["items"][0]["status"] == "proposed" and len(f.agent.posts) == 1
+    await f.event(json.loads(train(LATER, title="Booking", cancelled=True)), "m3", "Trenitalia")  # names no leg
+    assert f.plans.get(out["public_id"])["items"][0]["status"] == "dropped"
+
+
+async def test_a_cancellation_is_said_once_and_booking_again_is_a_new_find(db):
+    f = finds(db, Gmail([]))
+    await f.event(json.loads(train(LATER)), "m1", "Trenitalia")
+    for m in ("m2", "m3"):  # cancelled, then the refund
+        await f.event(json.loads(train(LATER, cancelled=True)), m, "Trenitalia")
+    assert len(f.agent.posts) == 2 and "was cancelled" in f.agent.posts[-1]["text"]
+    assert await f.event(json.loads(train(LATER)), "m4", "Trenitalia") is None  # a late mail about the cancelled one
+    again = await f.event(json.loads(train(LATER + timedelta(hours=3))), "m5", "Trenitalia")
+    assert again is not None and f.agent.posts[-1]["text"].startswith("Found in your mail:")
+    # Without a code, the same table on the same evening.
+    table = {"title": "Dinner at La Limonaia", "ref": None}
+    await f.event(json.loads(train(LATER, **table)), "m6", "TheFork")
+    await f.event(json.loads(train(LATER, **table, cancelled=True)), "m7", "TheFork")
+    assert await f.event(json.loads(train(LATER, **table)), "m8", "TheFork") is not None
+
+
+async def test_an_older_table_gets_the_cancelled_column(db):
+    db.conn.execute("CREATE TABLE mail_trips (id INTEGER PRIMARY KEY, message_id TEXT NOT NULL, ref TEXT, "
+                    "title TEXT NOT NULL, start TEXT NOT NULL, plan TEXT, created_at TEXT NOT NULL)")
+    db.conn.execute("INSERT INTO mail_trips (message_id, ref, title, start, created_at) VALUES "
+                    "('m0', 'PNR ABC123', ?, ?, 'x')", (OUT, LATER.strftime("%Y-%m-%dT%H:%M")))
+    f = finds(db, Gmail([]))
+    finds(db, Gmail([]))  # again: nothing to add
+    await f.event(json.loads(train(LATER, title=OUT, cancelled=True)), "m1", "Trenitalia")
+    assert "was cancelled" in f.agent.posts[-1]["text"]
 
 
 def parcel(**more):

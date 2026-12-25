@@ -5,8 +5,8 @@ preview picks what might be a ticket, a booking or a parcel; only those go to th
 
 - A ticket or booking with a set time (a train, a flight, a table, a doctor) becomes a proposed event in Aide's home
   chat, on the events card with Add (plans.py): never in the calendar until the tap. One already in the calendar
-  is left alone; a change (same booking code, another time) proposes the new time and drops the old proposal; a
-  cancellation says so in a line. A push only when it's within two days.
+  is left alone; a change (same booking code and leg, another time) proposes the new time and drops the old proposal;
+  a cancellation says so in a line, once. The return under the same code is a booking of its own. A push only when it's within two days.
 - A parcel goes in `deliveries`, kept up to date by the next mails about the same order or tracking number: the
   Today page lists them, the wake-up briefing says what arrives today. One waiting at a pick-up point, or a problem
   with it, gets a line in the home chat (no push).
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS mail_trips (    -- tickets and bookings found, to see
     title      TEXT NOT NULL,
     start      TEXT NOT NULL,              -- local date-time
     plan       TEXT,                       -- the proposed plan (ep_…), none when it was in the calendar already
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    cancelled  INTEGER NOT NULL DEFAULT 0  -- said so already
 );
 CREATE TABLE IF NOT EXISTS deliveries (
     id           INTEGER PRIMARY KEY,
@@ -124,6 +125,8 @@ class MailFinds:
         self.push = None
         self._tries: dict[str, int] = {}
         conn.executescript(SCHEMA)
+        if "cancelled" not in {c["name"] for c in conn.execute("PRAGMA table_info(mail_trips)")}:
+            conn.execute("ALTER TABLE mail_trips ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0")
 
     @property
     def enabled(self) -> bool:
@@ -222,13 +225,18 @@ class MailFinds:
         if not title or start is None:
             return None
         ref = _text(found.get("ref"), 40)
-        before = self._trip(ref, title, start)
-        if found.get("cancelled"):
-            if before is not None:
+        cancelled = bool(found.get("cancelled"))
+        before = self._trip(ref, title, start, cancelled)
+        if cancelled:
+            if before is not None and not before["cancelled"]:  # a refund's mail says it again
                 await self._cancelled(before, title, sender)
+                self.conn.execute("UPDATE mail_trips SET cancelled = 1 WHERE id = ?", (before["id"],))
             return None
         if start < datetime.now(self.tz).replace(tzinfo=None):
             return None
+        if before is not None and before["cancelled"] and not (
+                ref and before["start"] == start.isoformat(timespec="minutes")):
+            before = None  # booked again after a cancellation: a new find (the same code and time is a late mail)
         if before is not None and before["start"] == start.isoformat(timespec="minutes"):
             return None  # the same booking again (a reminder, the receipt)
         end = _local(found.get("end"))
@@ -268,15 +276,24 @@ class MailFinds:
                 log.warning("mail finds: the push failed", exc_info=True)
         return plan
 
-    def _trip(self, ref: str | None, title: str, start: datetime) -> dict | None:
-        """An earlier find of the same booking: by its code, else the same title on the same day."""
-        if ref:
-            row = self.conn.execute("SELECT * FROM mail_trips WHERE ref = ? ORDER BY id DESC LIMIT 1",
-                                    (ref,)).fetchone()
-        else:
+    def _trip(self, ref: str | None, title: str, start: datetime, cancelled: bool = False) -> dict | None:
+        """An earlier find of the same booking: by its code and the same leg (else the same time), since a round trip
+        has one code; without a code, the same title on the same day. A cancellation that names no route is of the
+        code's last find."""
+        at = start.isoformat(timespec="minutes")
+        if not ref:
             row = self.conn.execute("SELECT * FROM mail_trips WHERE title = ? AND substr(start, 1, 10) = ? "
-                                    "ORDER BY id DESC LIMIT 1", (title, start.date().isoformat())).fetchone()
-        return dict(row) if row else None
+                                    "ORDER BY id DESC LIMIT 1", (title, at[:10])).fetchone()
+            return dict(row) if row else None
+        rows = [dict(r) for r in self.conn.execute("SELECT * FROM mail_trips WHERE ref = ? ORDER BY id DESC", (ref,))]
+        for row in rows:
+            same = _same_leg(row["title"], title)
+            if same or (same is None and row["start"][:10] == at[:10]):  # no names to tell by: the same day
+                return row
+        for row in rows:
+            if row["start"] == at:
+                return row
+        return rows[0] if rows and cancelled and _route(title) is None else None
 
     def _keep_trip(self, message_id: str, ref: str | None, title: str, start: datetime, plan: str | None) -> None:
         self.conn.execute("INSERT INTO mail_trips (message_id, ref, title, start, plan, created_at) "
@@ -498,6 +515,44 @@ _STOP = {"the", "at", "to", "a", "di", "da", "del", "con", "and", "e", "il", "la
 
 def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"\w{3,}", (text or "").lower()) if w not in _STOP}
+
+
+# What a trip's title says beside its places: the kind, the trains' and companies' names, what stations are called.
+_GENERIC = _STOP | set(
+    "trip viaggio ticket tickets biglietto biglietti booking prenotazione andata ritorno outbound return from dal dalla "
+    "frecciarossa frecciargento frecciabianca freccia italo trenitalia intercity notte regionale veloce eurocity "
+    "euronight nightjet tgv bus pullman coach flixbus itabus ryanair easyjet wizz air ita airways lufthansa vueling "
+    "porta nuova susa centrale central termini tiburtina garibaldi smn novella san santa stazione station aeroporto "
+    "airport terminal table tavolo pranzo lunch".split())
+_CITIES = {"turin": "torino", "milan": "milano", "florence": "firenze", "rome": "roma", "venice": "venezia",
+           "naples": "napoli", "genoa": "genova"}
+_TO = re.compile(r"\s*(?:→|➔|->|>|–|—)\s*|\s+-\s+|(?<=[^\W\d])-(?=[^\W\d])|\s+(?:to|a)\s+", re.I)
+
+
+def _places(text: str) -> list[str]:
+    """The names in a title, in order: "Frecciarossa 9311 Torino Porta Nuova" is ["torino"]."""
+    words = [_CITIES.get(w, w) for w in re.findall(r"[^\W\d_]{3,}", re.sub(r"\b\w*\d\w*\b", " ", text.lower()))]
+    return [w for w in dict.fromkeys(words) if w not in _GENERIC]
+
+
+def _route(title: str) -> tuple[set[str], set[str]] | None:
+    """Where a trip's title goes from and to, None when it doesn't say both."""
+    sides = _TO.split(re.sub(r"\([^)]*\)", " ", title))
+    start, end = set(_places(sides[0])), set(_places(sides[-1]))
+    return (start, end) if len(sides) > 1 and start and end else None
+
+
+def _same_leg(a: str, b: str) -> bool | None:
+    """Whether two titles under one booking code are the same leg (or the same table, visit…), whatever the train's
+    number: the same places the same way round. None when one names none."""
+    x, y = _route(a), _route(b)
+    if x and y:
+        return bool(x[0] & y[0] and x[1] & y[1])
+    one, two = _places(a), _places(b)
+    if not one or not two:
+        return None
+    common = [w for w in one if w in two]
+    return bool(common) and common == [w for w in two if w in common]
 
 
 def delivery_tools(finds: MailFinds) -> list:
