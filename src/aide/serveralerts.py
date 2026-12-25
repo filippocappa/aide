@@ -188,11 +188,14 @@ class ServerAlerts:
         seen, self.seen = self.seen, held if keys is None else self.seen
         for a in found:
             row = state.get(a.key)
+            # A limit's window is its reset: once in it, even if the number dipped for a look and came back.
             if (row is not None and row["window"] == a.window and RANK.get(a.level, 1) <= RANK.get(row["level"], 1)
-                    and (row["active"] or now - datetime.fromisoformat(row["pushed_at"]) < AGAIN_AFTER)):
+                    and (row["active"] or a.window != "-" or now - datetime.fromisoformat(row["pushed_at"]) < AGAIN_AFTER)):
                 self.conn.execute("UPDATE server_alerts SET active = 1 WHERE key = ?", (a.key,))
                 continue
-            if a.key == "week_80" and any(p.key == "week_95" for p in pushed):
+            over = state.get("week_95")
+            if a.key == "week_80" and (any(p.key == "week_95" for p in pushed)
+                                       or (over is not None and over["window"] == a.window)):
                 self._keep(a, now)  # said by the 95% one
                 continue
             if a.key.startswith(SUSTAINED) and a.key not in seen:

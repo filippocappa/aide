@@ -130,3 +130,14 @@ async def test_the_push_payload():
     payload = PushService._alert_payload("server", "Server", "Disk / is 92% full", "time-sensitive",
                                          alert="system", severity="critical", url="http://cappa:8765")
     assert payload["aide"] == {"kind": "server", "alert": "system", "severity": "critical", "url": "http://cappa:8765"}
+
+
+async def test_a_weekly_limit_that_dips_and_comes_back_isnt_pushed_again(db):
+    w = watcher(db)
+    w.answers = (limits(week=96), {"alerts": []})
+    assert [a.alert for a in await w.tick(NOON)] == ["week_95"]
+    w.answers = (limits(week=79), {"alerts": []})
+    assert await w.tick(NOON + timedelta(minutes=5)) == []
+    for hours, pct in ((7, 82), (8, 79), (16, 96)):  # the same week: 80% was said by the 95%, and that once
+        w.answers = (limits(week=pct), {"alerts": []})
+        assert await w.tick(NOON + timedelta(hours=hours)) == []
