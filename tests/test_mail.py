@@ -222,3 +222,48 @@ def test_save_replaces_the_line_and_keeps_the_rest(tmp_path: Path):
     assert env.read_text() == "A=1\nGMAIL_REFRESH_TOKEN=new\nB=2\n"
     _save(env, "OTHER", "x")
     assert env.read_text().endswith("B=2\nOTHER=x\n") and env.stat().st_mode & 0o777 == 0o600
+
+
+async def test_a_429_is_asked_again_and_few_go_at_once(monkeypatch):
+    import asyncio
+
+    from aide import gmail as module
+    monkeypatch.setattr(module, "BACKOFF", (0, 0, 0))
+    going, most, refused = 0, 0, set()
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        nonlocal going, most
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "at", "expires_in": 3600})
+        if request.url.path.endswith("/messages"):
+            return httpx.Response(200, json={"messages": [{"id": f"m{i}"} for i in range(40)]})
+        going += 1
+        most = max(most, going)
+        await asyncio.sleep(0.001)
+        going -= 1
+        id = request.url.path.rsplit("/", 1)[1]
+        if id not in refused:
+            refused.add(id)
+            return httpx.Response(429)
+        return httpx.Response(200, json={"id": id})
+
+    g = Gmail("id", "secret", "refresh", httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    assert [m["id"] for m in await g.search("x", 40)] == [f"m{i}" for i in range(40)]
+    assert most <= module.AT_ONCE
+
+
+async def test_a_429_that_goes_on_is_an_error(monkeypatch):
+    from aide import gmail as module
+    monkeypatch.setattr(module, "BACKOFF", (0, 0))
+    asked = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "at", "expires_in": 3600})
+        asked.append(request)
+        return httpx.Response(429)
+
+    g = Gmail("id", "secret", "refresh", httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    with pytest.raises(httpx.HTTPStatusError):
+        await g.message("m1")
+    assert len(asked) == 3

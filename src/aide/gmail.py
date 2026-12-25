@@ -25,6 +25,10 @@ class GmailAuthError(RuntimeError):
     pass
 
 
+AT_ONCE = 6  # requests going at the same time: a search's 40 messages all at once were refused (429)
+BACKOFF = (1, 2, 4)  # seconds before asking again after a 429
+
+
 class Gmail:
     def __init__(self, client_id: str, client_secret: str, refresh_token: str, http: httpx.AsyncClient | None = None):
         self._creds = {"client_id": client_id, "client_secret": client_secret, "refresh_token": refresh_token}
@@ -32,6 +36,7 @@ class Gmail:
         self._token = ""
         self._expires = 0.0
         self._me = ""
+        self._at_once = asyncio.Semaphore(AT_ONCE)
 
     async def _access_token(self) -> str:
         if time.monotonic() < self._expires - 60:
@@ -47,8 +52,14 @@ class Gmail:
         return self._token
 
     async def _request(self, method: str, path: str, **kwargs) -> dict:
-        headers = {"Authorization": f"Bearer {await self._access_token()}"}
-        r = await self._http.request(method, API + path, headers=headers, **kwargs)
+        async with self._at_once:
+            for wait in (*BACKOFF, None):
+                headers = {"Authorization": f"Bearer {await self._access_token()}"}
+                r = await self._http.request(method, API + path, headers=headers, **kwargs)
+                # Refused for asking too fast, so nothing was done: safe to ask again, a send too.
+                if r.status_code != 429 or wait is None:
+                    break
+                await asyncio.sleep(wait)
         if r.status_code == 404:
             raise KeyError("no such message or thread")
         r.raise_for_status()
