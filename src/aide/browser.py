@@ -11,9 +11,11 @@ typing go straight to the page (never to the model, never logged or stored).
 
 import asyncio
 import base64
+import ipaddress
 import logging
 import re
 import shutil
+import socket
 import sys
 import time
 from datetime import datetime, timezone
@@ -71,6 +73,9 @@ _ON_TOP_JS = """e => {
 }"""
 
 
+PRIVATE = "That address is on a private network, so the browser doesn't open it."
+
+
 class BrowserError(Exception):
     """Something the model should read and act on (no such ref, a page that didn't load)."""
 
@@ -99,6 +104,19 @@ def full_url(url: str) -> str:
         url = "https://" + url
     site_of(url)  # raises for something that isn't a web address
     return url
+
+
+async def inside(url: str) -> bool:
+    """Whether the address is this machine, its network or the tailnet, by where its name leads (127.0.0.1.nip.io,
+    cappa.….ts.net): the pages there trust whoever reaches them, and page text could send the model to one."""
+    u = urlparse(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return False
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return False  # no such name: the page won't load either
+    return any(not ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
 
 
 # Reading a whole page for fetch_page (Browser.read_whole): the text as it shows, its folded parts opened, and the
@@ -1117,6 +1135,8 @@ class Browser:
 
     async def open(self, owner: str, url: str) -> str:
         url = full_url(url)
+        if await inside(url):
+            raise BrowserError(PRIVATE)
         site = site_of(url)
         self._did(owner, "open", urlparse(url).netloc.removeprefix("www.") + urlparse(url).path[:40].rstrip("/"))
         page = self._pages.get((owner, site))
@@ -1232,6 +1252,12 @@ class Browser:
         except Exception:
             pass
         await asyncio.sleep(SETTLE)
+        if await inside(page.url):  # a redirect or a link led there: nothing of it is read
+            try:
+                await page.goto("about:blank")
+            except Exception:
+                pass
+            raise BrowserError(PRIVATE)
 
     async def _heading(self, page) -> str:
         try:

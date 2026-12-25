@@ -383,3 +383,22 @@ async def test_real_chromium_checks_a_made_up_dropdowns_option(tmp_path):
         assert await browser._page("chat:c1").title() != "sent"
     finally:
         await browser.stop()
+
+
+async def test_addresses_that_lead_inside_are_told_apart(monkeypatch):
+    import asyncio
+
+    from aide.browser import inside
+    leads = {"evil.nip.io": "127.0.0.1", "cappa.tail.ts.net": "100.100.1.2", "nas.example.com": "192.168.1.5",
+             "six.example.com": "::1", "shop.example.com": "93.184.216.34"}
+
+    async def lookup(host, port, **kwargs):
+        if host not in leads:
+            raise OSError("no such name")
+        return [(None, None, None, "", (leads[host], port))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", lookup)
+    for host in list(leads)[:4]:
+        assert await inside(f"http://{host}:8765/api")
+    for url in ("https://shop.example.com/x", "https://nowhere.example.com", "about:blank"):
+        assert not await inside(url)
