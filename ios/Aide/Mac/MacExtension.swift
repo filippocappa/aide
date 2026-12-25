@@ -152,7 +152,7 @@ enum MacExtension {
     static func watchWakes() { _ = wakeWatch; _ = safariWatch }
 
     /// The first hour after this Mac first had the extension: time to turn it on before browsers without it close.
-    static var settingUp: Bool { Date().timeIntervalSince(firstHad) < 3600 }
+    static var settingUp: Bool { (0..<3600).contains(Date().timeIntervalSince(firstHad)) }
 
     /// When this Mac first had the extension, kept once in the defaults the app and the Guard share: by its folder's
     /// date alone, deleting the folder gave the hour again each time. An install from before that takes the oldest of
