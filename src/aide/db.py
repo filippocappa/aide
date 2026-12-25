@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .agents import ORCHESTRATOR
 
+AUDIT_KEPT = timedelta(days=90)  # what the tools did and gave back, whole pages included
+
 TEAM_TABLE = """CREATE TABLE IF NOT EXISTS team_messages (
     id              INTEGER PRIMARY KEY,
     conversation_id INTEGER REFERENCES conversations(id),
@@ -559,6 +561,7 @@ class Database:
     # -- audit -------------------------------------------------------------
 
     def audit(self, tool: str, args: dict, result: str, error: bool = False) -> None:
+        self.conn.execute("DELETE FROM audit_log WHERE ts < ?", ((utcnow() - AUDIT_KEPT).isoformat(),))
         self.conn.execute(
             "INSERT INTO audit_log (ts, tool, args, result, error) VALUES (?, ?, ?, ?, ?)",
             (utcnow().isoformat(), tool, json.dumps(args), result, int(error)),
