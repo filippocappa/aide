@@ -60,8 +60,21 @@
     return [...(hold.block || []), ...(hold.allow || [])].some((s) => /^youtube\.com\/@/i.test(s));
   }
 
-  /** The channel each video page showed ("youtube.com/@name"), from the content script (youtube.js). */
+  /** The channel each video page showed ("youtube.com/@name"), from the content script (youtube.js). Kept for the
+   * browser's session too: the browser stops this script when it likes, and a video whose channel was forgotten waited
+   * for it for good, playing. */
   const channels = new Map();
+
+  function learn(url, channel) {
+    const key = pageKey(url);
+    // None found now, but known before: Safari draws a held page over, and its channel's link goes with it.
+    if (!channel && channels.get(key)) return;
+    channels.delete(key);
+    channels.set(key, channel);
+    if (channels.size > 500) channels.delete(channels.keys().next().value);
+    // One with no channel found isn't kept: next time it's looked for again.
+    if (channel) api.storage.session?.set({ channels: [...channels].filter(([, c]) => c) }).catch(() => {});
+  }
 
   function pageKey(url) {
     try { const u = new URL(url); return u.origin + u.pathname + (u.pathname === "/watch" ? "?v=" + u.searchParams.get("v") : ""); }
@@ -102,12 +115,69 @@
     return (rules.holds || []).some((h) => (h.until == null || h.until > now) && namesChannels(h));
   }
 
+  const WAIT_STEP = 4000;   // between looks at a video whose channel isn't known
+  const WAIT_AT_MOST = 30000;
+  /** The video each tab is waiting to know the channel of. */
+  const waiting = new Map();
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  /** youtube.js in this tab, asked to say the channel again: false when it isn't there (or the tab is frozen). */
+  async function askChannel(tabId) {
+    try {
+      const answer = await Promise.race([api.tabs.sendMessage(tabId, { type: "whose" }), pause(2000)]);
+      return !!(answer && answer.here);
+    } catch { return false; }
+  }
+
+  /** Sees to it that a video waiting for its channel is decided: youtube.js is asked again; a page without it (open
+   * since before the extension) is loaded again, once; and after `WAIT_AT_MOST` it's decided without the channel. */
+  async function waitFor(tabId, url) {
+    const key = pageKey(url);
+    if (waiting.get(tabId) === key) return;
+    waiting.set(tabId, key);
+    const since = Date.now();
+    try {
+      for (;;) {
+        await pause(WAIT_STEP);
+        if (waiting.get(tabId) !== key || !waitsForChannel(url)) return;
+        const tab = await api.tabs.get(tabId);
+        if (!tab || !tab.url || pageKey(tab.url) !== key || tab.discarded || tab.frozen) return;
+        const here = await askChannel(tabId);
+        if (waiting.get(tabId) !== key || !waitsForChannel(url)) return;
+        if (Date.now() - since < WAIT_AT_MOST) {
+          if (here || tab.status === "loading") continue;
+          if ((reloaded.get(tabId) || 0) < Date.now() - 60000) {
+            reloaded.set(tabId, Date.now());
+            waiting.delete(tabId); // the page coming back waits anew
+            await api.tabs.reload(tabId);
+            return;
+          }
+        }
+        learn(url, null);
+        stop(tabId, url, false);
+        return;
+      }
+    } catch {
+      // The tab closed.
+    } finally {
+      if (waiting.get(tabId) === key) waiting.delete(tabId);
+    }
+  }
+
   // MARK: Rules from Aide
+
+  let profile = null; // this browser profile's own ID: each profile runs its own copy of the extension
 
   async function load() {
     try {
-      const got = await api.storage.local.get("rules");
+      const got = await api.storage.local.get(["rules", "profile"]);
       if (got && got.rules) rules = got.rules;
+      profile = (got && got.profile) || crypto.randomUUID();
+      if (!got || !got.profile) await api.storage.local.set({ profile });
+    } catch {}
+    try {
+      const got = await api.storage.session.get("channels");
+      for (const [key, channel] of (got && got.channels) || []) if (!channels.has(key)) channels.set(key, channel);
     } catch {}
   }
 
@@ -124,8 +194,15 @@
 
   let refreshed = 0; // when a page last asked for a beat
 
+  /** Which profile it is goes with it in the Chromium browsers, where each runs its own copy beside the others. */
+  async function about() {
+    const allowed = await incognito();
+    if (!SAFARI && loaded) await loaded;
+    return { version: VERSION, incognito: allowed, ...(SAFARI || !profile ? {} : { profile }) };
+  }
+
   async function message(type, extra = {}) {
-    const body = { type, version: VERSION, incognito: await incognito(), ...(front === null ? {} : { front }), ...extra };
+    const body = { type, ...await about(), ...(front === null ? {} : { front }), ...extra };
     if (SAFARI) {
       try {
         const reply = await api.runtime.sendNativeMessage(HOST, body);
@@ -150,8 +227,8 @@
       port = null;
       setTimeout(() => message("hello"), 5000);
     });
-    incognito().then((allowed) => {
-      try { port && port.postMessage({ type: "hello", version: VERSION, incognito: allowed }); } catch {}
+    about().then((me) => {
+      try { port && port.postMessage({ type: "hello", ...me }); } catch {}
     });
   }
 
@@ -175,7 +252,10 @@
    * the tab itself (guard.js): taking the tab to blocked.html left it blank, stuck loading. A tab whose page came
    * before the extension has no guard.js: it's loaded again (once a minute at most), and the new one has. */
   function stop(tabId, url, report = true) {
-    if (waitsForChannel(url)) return false;
+    if (waitsForChannel(url)) {
+      waitFor(tabId, url);
+      return false;
+    }
     const found = blockedBy(url);
     if (!found) return false;
     if (SAFARI) {
@@ -313,9 +393,7 @@
     // youtube.js: the channel of the video a tab shows (null: none found, decide without it).
     if (m && m.type === "channel" && sender.tab && sender.tab.id != null) {
       (loaded || Promise.resolve()).then(() => {
-        const key = pageKey(m.url);
-        channels.set(key, m.channel || null);
-        if (channels.size > 500) channels.delete(channels.keys().next().value);
+        learn(m.url, m.channel || null);
         stop(sender.tab.id, m.url);
       });
       return false;
@@ -330,13 +408,19 @@
 
   // Woken at least every half minute (Safari: every minute): Aide hears it's here, Safari gets the rules again.
   api.alarms.create("beat", { periodInMinutes: 0.5 });
-  api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === "beat") message(port ? "beat" : "hello"); });
+  api.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== "beat") return;
+    message(port ? "beat" : "hello");
+    if (!SAFARI) sweep(); // Safari's rules come back with the beat, and that sweeps
+  });
   api.runtime.onStartup.addListener(() => message("hello"));
   api.runtime.onInstalled.addListener(() => message("hello"));
 
-  loaded = load().then(() => {
+  loaded = load();
+  loaded.then(() => {
     updateNetRules();
     message("hello");
     sayFront();
+    sweep(); // started again in the middle of a hold: what's open is looked at at once
   });
 })();

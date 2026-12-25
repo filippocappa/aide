@@ -1,7 +1,7 @@
 // On YouTube: tells background.js which channel the video in this tab is from ("youtube.com/@name"), so a list can
 // hold or let through one channel's videos (`site:youtube.com/@name`, `allow:youtube.com/@name`). YouTube changes
 // page without loading one, so it looks after each of its navigations and every second; a page with no channel found
-// in 6 s is reported without one (decided by its address alone).
+// in 6 s is reported without one (decided by its address alone). Said again when background.js asks ("whose").
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   let sent = "";
@@ -53,6 +53,14 @@
     sent = key;
     try { api.runtime.sendMessage({ type: "channel", url, channel: found }).catch?.(() => {}); } catch {}
   }
+
+  // background.js lost it (the browser had stopped it), or never heard: said again.
+  api.runtime.onMessage.addListener((m, sender, reply) => {
+    if (!m || m.type !== "whose") return;
+    sent = "";
+    look();
+    reply({ here: true });
+  });
 
   since.first = true;
   document.addEventListener("yt-navigate-finish", () => { since = { url: location.href, at: Date.now() }; setTimeout(look, 250); });
