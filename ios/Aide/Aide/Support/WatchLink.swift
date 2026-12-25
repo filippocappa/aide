@@ -13,6 +13,8 @@ final class WatchLink: NSObject {
 
     private weak var settings: AppSettings?
     private var watching: AnyCancellable?
+    /// Answers too big for one message, until the Watch has asked for all their parts (or two minutes).
+    private var answers: [UUID: (parts: [Data], at: Date)] = [:]
 
     /// At launch (also a background one: a request from the Watch wakes the app).
     func start(settings: AppSettings) {
@@ -35,15 +37,36 @@ final class WatchLink: NSObject {
         try? session.updateApplicationContext(context)
     }
 
-    /// The Watch's request, made here. Answers with what the server said, or with `error` when it didn't answer.
+    /// What the Watch asks: a request to make, answered with its first part, or another part of the last answer.
     private func relay(_ data: Data) async -> Data {
+        guard let ask = try? WatchRelay.decode(WatchRelay.Ask.self, from: data) else { return Data() }
+        if let next = ask.next { return part(next.index, of: next.id) }
+        guard let request = ask.request, let packed = try? WatchRelay.pack(await answer(request)) else { return Data() }
+        answers = answers.filter { $0.value.at > Date().addingTimeInterval(-120) }
+        let id = UUID()
+        answers[id] = (WatchRelay.split(packed), Date())
+        return part(0, of: id)
+    }
+
+    /// Kept after it's sent, since the message carrying it may not arrive and be asked for again.
+    private func part(_ index: Int, of id: UUID) -> Data {
+        var part = WatchRelay.Part(id: id, index: index, count: 0, data: Data())
+        if let parts = answers[id]?.parts, parts.indices.contains(index) {
+            part.count = parts.count
+            part.data = parts[index]
+            if parts.count == 1 { answers[id] = nil }
+        }
+        return (try? WatchRelay.encode(part)) ?? Data()
+    }
+
+    /// The Watch's request, made here. Answers with what the server said, or with `error` when it didn't answer.
+    private func answer(_ asked: WatchRelay.Request) async -> WatchRelay.Response {
         var answer = WatchRelay.Response(status: 0, headers: [:], body: Data(), error: nil)
         do {
-            let asked = try WatchRelay.decode(WatchRelay.Request.self, from: data)
             guard let base = settings?.apiConfig?.baseURL, asked.url.host == base.host, asked.url.scheme == base.scheme,
                   asked.url.port == base.port else {
                 answer.error = "Not this phone's server."
-                return (try? WatchRelay.encode(answer)) ?? Data()
+                return answer
             }
             var request = URLRequest(url: asked.url, timeoutInterval: asked.timeout)
             request.httpMethod = asked.method
@@ -61,11 +84,13 @@ final class WatchLink: NSObject {
                     answer.headers[field] = value
                 }
             }
-            answer.body = body
+            let streamed = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?
+                .hasPrefix("text/event-stream") == true
+            answer.body = streamed ? WatchRelay.withoutPages(body) : body
         } catch {
             answer.error = error.localizedDescription
         }
-        return (try? WatchRelay.encode(answer)) ?? Data()
+        return answer
     }
 }
 

@@ -60,12 +60,16 @@ extension PhoneLink: WCSessionDelegate {
 
 /// Requests the Watch can't make itself, made by the phone: a `URLSession` with this protocol sends each request to
 /// the phone (`WatchLink` there) and hands back what the server answered. A phone out of reach, or one that couldn't
-/// reach the server either, is a connection error, so `APIClient` says "Can't reach the server".
+/// reach the server either, is a connection error, so `APIClient` says "Can't reach the server". A big answer comes in
+/// parts, each asked for in turn (again, if it doesn't arrive): the phone makes the request once.
 final class PhoneRelay: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     private var stopped = false
+    /// The answer so far, and how many parts of it have come.
+    private var received = Data()
+    private var parts = 0
 
     /// A session whose every request goes through the phone.
     static func session() -> URLSession {
@@ -81,22 +85,40 @@ final class PhoneRelay: URLProtocol {
         let asked = WatchRelay.Request(url: url, method: request.httpMethod ?? "GET",
                                        headers: request.allHTTPHeaderFields ?? [:], body: Self.body(of: request),
                                        timeout: request.timeoutInterval)
-        guard let data = try? WatchRelay.encode(asked) else { return fail(.cannotParseResponse) }
-        session.sendMessageData(data, replyHandler: { [weak self] reply in
-            self?.answer(reply)
-        }, errorHandler: { [weak self] error in
-            let timedOut = (error as? WCError)?.code == .messageReplyTimedOut
-            self?.fail(timedOut ? .timedOut : .cannotConnectToHost)
-        })
+        send(WatchRelay.Ask(request: asked), tries: 1)
     }
 
     override func stopLoading() { stopped = true }
 
-    private func answer(_ reply: Data) {
+    /// `tries` more than 1 only for a part of an answer: a request may have run even when its reply got lost.
+    private func send(_ ask: WatchRelay.Ask, tries: Int) {
         guard !stopped else { return }
-        guard let answer = try? WatchRelay.decode(WatchRelay.Response.self, from: reply) else {
-            return fail(.cannotParseResponse)
+        guard let data = try? WatchRelay.encode(ask) else { return fail(.cannotParseResponse) }
+        WCSession.default.sendMessageData(data, replyHandler: { [weak self] reply in
+            self?.take(reply)
+        }, errorHandler: { [weak self] error in
+            guard let self else { return }
+            if tries > 1 { return self.send(ask, tries: tries - 1) }
+            let timedOut = (error as? WCError)?.code == .messageReplyTimedOut
+            self.fail(timedOut ? .timedOut : .cannotConnectToHost)
+        })
+    }
+
+    private func take(_ reply: Data) {
+        guard !stopped else { return }
+        guard let part = try? WatchRelay.decode(WatchRelay.Part.self, from: reply), part.count > 0,
+              part.index == parts else { return fail(.cannotParseResponse) }
+        received.append(part.data)
+        parts += 1
+        if parts < part.count {
+            let next = WatchRelay.Next(id: part.id, index: parts)
+            return send(WatchRelay.Ask(next: next), tries: 3)
         }
+        answer()
+    }
+
+    private func answer() {
+        guard let answer = try? WatchRelay.unpack(received) else { return fail(.cannotParseResponse) }
         guard answer.error == nil, let url = request.url,
               let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
                                              headerFields: answer.headers) else {

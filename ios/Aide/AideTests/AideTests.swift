@@ -855,6 +855,37 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(session.topics, ["The IS-LM model"])
     }
 
+    /// A card with a field missing is skipped, not the whole list.
+    func testABadAttachmentIsUnknown() throws {
+        let json = #"""
+        [{"type":"open","open":[{"title":"no id or url"}]}, {"type":"from the future"}, {"no":"type"},
+         {"type":"open","open":[{"id":"a","title":"Today","url":"aide://today"}]}]
+        """#
+        let attachments = try JSONDecoder.api.decode([Attachment].self, from: Data(json.utf8))
+        XCTAssertEqual(attachments.count, 4)
+        XCTAssertEqual(attachments.prefix(3), [.unknown, .unknown, .unknown])
+        guard case .open(let links) = attachments[3] else { return XCTFail("expected open") }
+        XCTAssertEqual(links.first?.title, "Today")
+        XCTAssertEqual(Attachment.known(attachments).count, 1)
+    }
+
+    /// What the phone hands the Watch comes back whole, however big, without the browser's pictures.
+    func testWatchRelayPartsJoinBackTogether() throws {
+        var bytes = Data(count: 200_000)
+        for i in bytes.indices { bytes[i] = UInt8.random(in: 0...255) } // doesn't compress
+        let answer = WatchRelay.Response(status: 200, headers: ["Content-Type": "application/json"], body: bytes)
+        let parts = WatchRelay.split(try WatchRelay.pack(answer))
+        XCTAssertGreaterThan(parts.count, 1)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= WatchRelay.partSize })
+        let back = try WatchRelay.unpack(parts.reduce(Data(), +))
+        XCTAssertEqual(back.status, 200)
+        XCTAssertEqual(back.body, bytes)
+
+        let stream = "event: step\ndata: {}\n\nevent: page\ndata: {\"jpeg\": \"abc\"}\n\nevent: reply\ndata: {\"a\": 1}\n\n"
+        XCTAssertEqual(String(decoding: WatchRelay.withoutPages(Data(stream.utf8)), as: UTF8.self),
+                       "event: step\ndata: {}\n\nevent: reply\ndata: {\"a\": 1}\n\n")
+    }
+
     func testOpenAttachmentDecodes() throws {
         let json = #"""
         [{"type":"open","open":[{"id":"aide://settings/screentime","title":"Screen Time","subtitle":"Pick the apps",
