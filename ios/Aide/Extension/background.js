@@ -16,12 +16,13 @@
 
   // MARK: Matching (MacSites)
 
-  /** A page as host and path: "youtube.com" and "/shorts/abc" (lowercase, no www., no query), or null. */
+  /** A page as host and path: "youtube.com" and "/shorts/abc" (lowercase, no www., no query, no dot at the host's
+   * end: "youtube.com." is the same site), or null. */
   function pageOf(url) {
     let u;
     try { u = new URL(url); } catch { return null; }
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    let host = u.hostname.toLowerCase();
+    let host = u.hostname.toLowerCase().replace(/\.+$/, "");
     for (const prefix of ["www.", "m.", "mobile."]) if (host.startsWith(prefix)) host = host.slice(prefix.length);
     if (!host.includes(".")) return null;
     let path = u.pathname || "/";
@@ -237,7 +238,7 @@
           priority: 1,
           action: { type: "redirect", redirect: { regexSubstitution: BLOCKED + "#\\0" } },
           condition: {
-            regexFilter: "^https?://([^/?#]*\\.)?" + escape(p.host) + tail,
+            regexFilter: "^https?://([^/?#]*\\.)?" + escape(p.host) + "\\.?" + tail,
             isUrlFilterCaseSensitive: false,
             resourceTypes: ["main_frame"],
           },

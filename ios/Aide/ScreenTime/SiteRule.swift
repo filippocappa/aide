@@ -73,10 +73,12 @@ enum MacSites {
         (site(of: entry) ?? allowed(of: entry))?.lowercased().hasPrefix("youtube.com/@") == true
     }
 
-    /// The host of a web address, without "www.", "m." or "mobile.".
+    /// The host of a web address, without "www.", "m." or "mobile.", nor a dot at its end ("youtube.com." is the same
+    /// site to a browser).
     static func host(of url: URL) -> String? {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               var host = url.host()?.lowercased() else { return nil }
+        while host.hasSuffix(".") { host.removeLast() }
         for prefix in ["www.", "m.", "mobile."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
         return host.contains(".") ? host : nil
     }

@@ -43,6 +43,8 @@ const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode 
   assert((await check("https://x.com/explore/tabs")).blocked, "x explore held");
   assert(!(await check("https://x.com/exploremore")).blocked, "x exploremore open");
   assert(!(await check("https://news.com/")).blocked, "ended hold ignored");
+  assert((await check("https://www.youtube.com./shorts/abc")).blocked, "a dot at the host's end is the same site");
+  assert(!(await check("https://youtube.com./watch?v=1")).blocked, "and so for what's allowed");
   const r = await check("https://reddit.com/");
   assert(r.title === "Night" && r.site === "reddit.com/" && r.strict, "reply carries the hold");
   listeners.before[0]({ frameId: 0, tabId: 7, url: "https://youtube.com/shorts/1" });
@@ -57,6 +59,7 @@ const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode 
   assert(dnr.length === 2, "two network rules");
   assert(hit("https://www.reddit.com/") && hit("https://reddit.com/?a=1") && !hit("https://reddit.com/r/x"), "reddit home rule");
   assert(hit("https://x.com/explore") && hit("https://x.com/explore/a") && !hit("https://x.com/explorer"), "x explore rule");
+  assert(hit("https://www.reddit.com./") && hit("https://x.com.:443/explore") && !hit("https://x.com.evil.org/explore"), "a dot at the host's end in the rules");
   assert(!hit("https://youtube.com/shorts"), "no youtube rule (it has allows)");
 
   // Channels: a hold naming one waits for youtube.js to say whose video it is.
