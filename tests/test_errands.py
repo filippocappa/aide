@@ -1706,3 +1706,19 @@ def test_about_user_gives_an_errand_the_notes_and_the_transcript():
     assert "- Statistics (year 1, 9 CFU): 28, 2026-02-03" in text and "- Macroeconomics (year 2, 9 CFU)" in text
     assert "No transcript" in about_user_text(db.conn, None)
     db.close()
+
+
+async def test_a_restart_forgets_the_unito_login_unless_a_sign_up_waits(tmp_path):
+    runner, browser = unito_runner(tmp_path, [], FakeUnito())
+    task = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert browser.forgot == ["unito.it"]
+    runner, browser = unito_runner(tmp_path, [], FakeUnito())
+    monkey = runner.store.by_status
+    runner.store.by_status = lambda status: [{"id": 1, "esse3": {"action": "book"}}] if status == "queued" else monkey(status)
+    runner._work = lambda: asyncio.sleep(1)  # the queued one isn't run here
+    task = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert browser.forgot == []

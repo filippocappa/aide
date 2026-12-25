@@ -850,6 +850,14 @@ class ErrandRunner:
 
     async def run(self) -> None:
         """The worker, for the app's jobs: errands a restart interrupted are said so first."""
+        # Which errand held the UniTo login was only in memory: none does now, so its cookies go (an errand that goes
+        # on logs in again). Kept for an Esse3 sign-up still queued: it was handed them at the tap, and drops them
+        # when it ends.
+        if not any(e.get("esse3") for e in self.store.by_status("queued")):
+            try:
+                await self.browser.forget(UNITO)
+            except Exception:
+                log.exception("couldn't forget the UniTo profile at the start")
         for e in self.store.interrupt_running():
             log.info("errand %s was interrupted by a restart", e["id"])
             if _armed(e) and utcnow() < _utc(e["timed_drop"]["closes_at"]):  # the sale's still on: back to it
