@@ -92,7 +92,8 @@ async function worker(tabs, { safari = false } = {}) {
                  7: { url: video("f"), status: "complete" } };
   w = await worker(tabs);
   await wait(400);
-  assert(w.reloads.filter((id) => id === 6).length === 1 && !w.updates.some((u) => u[0] === 6), "loaded again, its channel is heard and it plays");
+  assert(w.reloads.filter((id) => id === 6).length === 1 && !w.updates.some((u) => u[0] === 6)
+    && session.channels.some(([k]) => k.endsWith("=e")), "loaded again, its channel is heard and it plays");
   assert(w.reloads.filter((id) => id === 7).length === 1 && w.updates.some((u) => u[0] === 7), "still nobody there: decided without the channel, stopped");
 
   // youtube.js there but never saying.

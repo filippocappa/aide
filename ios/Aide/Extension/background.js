@@ -133,17 +133,18 @@
    * since before the extension) is loaded again, once; and after `WAIT_AT_MOST` it's decided without the channel. */
   async function waitFor(tabId, url) {
     const key = pageKey(url);
-    if (waiting.get(tabId) === key) return;
-    waiting.set(tabId, key);
+    if (waiting.get(tabId)?.key === key) return;
+    const mine = { key };
+    waiting.set(tabId, mine);
     const since = Date.now();
     try {
       for (;;) {
         await pause(WAIT_STEP);
-        if (waiting.get(tabId) !== key || !waitsForChannel(url)) return;
+        if (waiting.get(tabId) !== mine || !waitsForChannel(url)) return;
         const tab = await api.tabs.get(tabId);
         if (!tab || !tab.url || pageKey(tab.url) !== key || tab.discarded || tab.frozen) return;
         const here = await askChannel(tabId);
-        if (waiting.get(tabId) !== key || !waitsForChannel(url)) return;
+        if (waiting.get(tabId) !== mine || !waitsForChannel(url)) return;
         if (Date.now() - since < WAIT_AT_MOST) {
           if (here || tab.status === "loading") continue;
           if ((reloaded.get(tabId) || 0) < Date.now() - 60000) {
@@ -160,7 +161,7 @@
     } catch {
       // The tab closed.
     } finally {
-      if (waiting.get(tabId) === key) waiting.delete(tabId);
+      if (waiting.get(tabId) === mine) waiting.delete(tabId);
     }
   }
 
