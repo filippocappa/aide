@@ -10,7 +10,8 @@ import IOKit.pwr_mgt
 /// - otherwise still for up to 5 minutes (reading): the app in front, but only once you touch something again; after 5
 ///   minutes without, nobody was there and that stretch isn't counted.
 /// Asleep, locked or away: nothing. A video playing beside the app in front also counts for the daily limits that
-/// cover it (a YouTube limit catches a video on the side while you work) without adding to the total.
+/// cover it (a YouTube limit catches a video on the side while you work) without adding to the total. So does one
+/// left playing past those 30 minutes, for the limits and a lock's free time only: maybe nobody's watching, but it's on.
 /// In Safari and the Chromium browsers the site in the front tab gets the same time too (youtube.com, only the site),
 /// for the Websites list and for limits on sites; a browser Aide may not ask (or Firefox) is the app alone.
 /// A pickup is coming back after 5 minutes or more away, put on the first app used. Kept on this Mac only, a file a day
@@ -185,14 +186,16 @@ final class MacUsage: ObservableObject {
         }
         let front = NSWorkspace.shared.frontmostApplication
         let idle = Self.idleSeconds()
-        let playing = idle < Self.watchingLimit ? Self.playing() : [:]
-        guard idle < Self.watchingLimit else {
-            return count(now: now, elapsed: elapsed, front: front, idle: idle, playing: playing, tabs: [:])
+        let playing = Self.playing()
+        // Long untouched, only a video still playing matters (`playedOn`), and the tab it's in.
+        let left = idle >= Self.watchingLimit
+        if left, playing.isEmpty {
+            return count(now: now, elapsed: elapsed, front: front, idle: idle, playing: [:], tabs: [:])
         }
         // The browsers answer off the main thread; the tick is counted when they have.
         readingTabs = true
         Task {
-            let tabs = await Self.tabs(front: front, playing: Set(playing.keys))
+            let tabs = await Self.tabs(front: left ? nil : front, playing: Set(playing.keys))
             readingTabs = false
             count(now: now, elapsed: elapsed, front: front, idle: idle, playing: playing, tabs: tabs)
         }
@@ -203,11 +206,17 @@ final class MacUsage: ObservableObject {
         defer { saveIfDue(now) }
         let frontID = front?.bundleIdentifier.flatMap { Self.ignored.contains($0) ? nil : $0 }
         onTabs?(Array(tabs.values))
+        // What plays on the side, for the limits: the apps and their sites.
+        let alongside = Set(playing.keys).union(playing.keys.compactMap { tabs[$0].map { MacSites.entry($0.site) } })
+        guard idle < Self.watchingLimit else {
+            onLook?(Look(at: now, present: false, front: frontID, frontName: front?.localizedName, site: nil,
+                         playing: [:], playingSites: []))
+            away(now, since: now.addingTimeInterval(-idle))
+            return playedOn(alongside, now: now, elapsed: elapsed)
+        }
         onLook?(Look(at: now, present: idle < Self.presentLimit || !playing.isEmpty, front: frontID,
                      frontName: front?.localizedName, site: frontID.flatMap { tabs[$0]?.site }, playing: playing,
                      playingSites: playing.keys.compactMap { tabs[$0]?.site }))
-        // What plays on the side, for the limits: the apps and their sites.
-        let alongside = Set(playing.keys).union(playing.keys.compactMap { tabs[$0].map { MacSites.entry($0.site) } })
         if let front, let frontID, idle < Self.activeLimit {
             commitPending()
             credit(frontID, name: front.localizedName, site: tabs[frontID]?.site, alongside: alongside, now: now,
@@ -231,6 +240,23 @@ final class MacUsage: ObservableObject {
     private func away(_ now: Date, since: Date) {
         pending = []
         if awaySince == nil { awaySince = since }
+    }
+
+    /// A video still playing long after the last touch: its time counts for the limits covering it and a lock's free
+    /// time (else it ran on for hours for free), not for the day's total.
+    private func playedOn(_ entries: Set<String>, now: Date, elapsed: TimeInterval) {
+        guard !entries.isEmpty else { return }
+        let covered = covering(entries, alongside: [])
+        if !covered.isEmpty {
+            let key = Self.key(now)
+            var day = days[key] ?? load(key)
+            var limits = day.limits ?? [:]
+            for limit in covered { limits[String(limit), default: 0] += elapsed }
+            day.limits = limits
+            days[key] = day
+            dirty = true
+        }
+        onUse?(entries, elapsed)
     }
 
     /// The browsers' front tabs: the app in front's, and those of the apps playing a video.
