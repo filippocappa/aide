@@ -705,10 +705,18 @@ the countdown, the timetable); the standing look's ledger re-tells after a faile
 voice; webhook runs can't write memory or routines. App (built, not installed): New chat deleted a routine's chat
 (and the routine); offline messages left the queue before the server had them; the Mac keeps its locks on disk
 (offline restarts held nothing), resends limit hits, and takes lock and limit days in Rome time.
-Left (tier 3): `youtube.com.` (trailing dot) passes site rules; video after 30 min idle isn't counted; deleting the
-extension folder gives a setup hour again; channel rules after the extension's worker restarts; per-profile
-extension check; the Watch loses Confirm on returning to Talk and big relayed replies; Reminders lists deleted on
-the phone; the sidebar emptied by one failed load; one bad attachment fails a history; `audit_log` never pruned and
-the home chat loaded whole each turn; mail finds (round-trip "changed", cancellations repeated); `week_80/95` pushes
-twice; a break ends the lock's Live Activity; the hook rate limit read before the body; UniTo cookies left after a
-restart mid-errand; `browse_page` reaching private hosts by name.
+What was left (tier 3) came on 2026-12-25, below.
+
+**Done, both sides (2026-12-25):** the bug hunt's leftovers, by three agents and the session at once. Server: Gmail
+refused the mail scan (429: 40 messages asked for at once, 23 scans failed in three days), now 6 at a time and asked
+again after a wait; mail finds tell a round trip's other leg from a change, and say a cancellation once; the weekly 80%
+push came again after the 95% (seen on 18 Dec); a lock's countdown survives a break; the webhook limits are checked
+after the body; the UniTo cookies go at each start; the browser opens nothing whose name leads to a private address;
+`audit_log` keeps 90 days. Mac: a dot at a site's end; a video past 30 idle minutes counts for limits and free time
+(not the total); the extension's setup hour comes once; channel rules survive the extension's worker restarting
+(extension 1.4.0); each Chromium profile beats for itself, and the Browsers tab says "On in 1 of 2 profiles". Phone: a
+list deleted in Apple Reminders goes up as deleted after a day with its account still there; a failed load keeps the
+sidebar; one bad card no longer fails a history. Watch: Confirm comes back with the chat, from the approvals; answers
+over 64 KB come through the phone compressed, in parts.
+Not done: a profile without the extension (or a guest window) isn't closed, since nothing says which window is whose;
+the home chat is still loaded whole each turn (2 ms, not worth it).

@@ -349,7 +349,7 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   on the Mac app icons come from the bundle ID). `MacUsage` records it in Aide Guard (the app reads the files; it
   opens at login too, `Mac/MacLoginItem.swift`, Settings → This Mac): every 5 s one app gets the time, so it's never doubled: the app in
   front if touched in the last minute; else an app playing a video (it holds the display awake; `runningboardd` holds it
-  for Safari's WebKit) up to 30 min, in front or on the other screen; else, still up to 5 min (reading), the app in
+  for Safari's WebKit) up to 30 min, in front or on the other screen (after that only for limits and free time); else, still up to 5 min (reading), the app in
   front once you touch something again (dropped after 5 min). A video on the side also counts for the limits covering it
   (`limits` in the day's file), not for the total. A pickup after 5 min away, a JSON file a day in Application
   Support/Aide/usage (120 days), never sent to the server.
@@ -380,7 +380,8 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
   shows each browser and how to turn it on. yt-dlp (or youtube-dl, `python -m yt_dlp`) run from a Terminal for a held site
   (a bare video id counts as YouTube) is stopped too, with ffmpeg under it (`Mac/MacDownloads.swift`, every 2 s while
   websites are held), and Pebble says so. The extension's test:
-  `node ios/Aide/ExtensionTests/background.test.js`.
+  `node ios/Aide/ExtensionTests/background.test.js` (and `channels.test.js`). Extension 1.4 (2026-12-25): each Chromium
+  profile beats for itself (a file a profile); one without the extension only shows on the Browsers tab, not closed.
   Allow lists, channels, ways out, breaks (2026-11-30): a list with `only` keeps open only what's on it (the
   "mode:only" marker in `MacSites`; the Dock, Spotlight and the like always open, `MacLockApps.alwaysOpen`; on the
   phone everything but its pick is shielded; limits don't take them). "site:youtube.com/@name" and
@@ -432,7 +433,8 @@ read aloud in AirPods, Confirm and Cancel for what it queued; sent as `voice: tr
   `AppSettings` and Keychain.
 - Only the phone has Tailscale, so the phone (`Support/WatchLink.swift`, WatchConnectivity) hands the Watch the server
   and token (kept in its own keychain) and makes requests for it (`Shared/WatchRelay.swift`): through the phone when
-  it's near, else straight, the other way on a connection error. No contract of its own.
+  it's near, else straight, the other way on a connection error. A big answer comes compressed, in 48 KB parts, so the
+  phone and the Watch need builds of the same day or later (2026-12-25). No contract of its own.
 - `APIClient` must stay free of QuartzCore (watchOS has no `CACurrentMediaTime`: its clock is
   `ProcessInfo.systemUptime`).
 - The first device build needs `-allowProvisioningUpdates` once, to make the two Watch App IDs with the App Group.
