@@ -198,6 +198,8 @@ struct ContentView: View {
     @EnvironmentObject private var digest: DigestViewModel
     @ObservedObject private var recorder = LectureRecorder.shared
     @State private var tab = AppTab.chat
+    /// iOS 26: the bar's tab under Settings, which has none of its own.
+    @State private var barTab = AppTab.chat
     /// Things waiting for your OK, on the Today tab's badge.
     @State private var waiting = 0
     /// Not observed: every change in the chat (a word of a streamed reply, a step) worked out this view again, and
@@ -296,22 +298,34 @@ struct ContentView: View {
     /// iOS 26 (#92, 2026-12-21): the system's tab bar, as Lapis has it. Its Liquid Glass comes with the lens that
     /// follows a finger sliding along the bar, which our capsule only imitated. A TabView keeps each tab once made,
     /// the bar's room is the pages' safe area (the chat's box is a `safeAreaBar`, so `tabRoom` stays 0), and a pushed
-    /// chat hides it with `.tabCapsuleHidden()` (`.toolbar(.hidden, for: .tabBar)`). Settings is a hidden tab: a page
-    /// from the sidebar's gear, not in the bar.
+    /// chat hides it with `.tabCapsuleHidden()` (`.toolbar(.hidden, for: .tabBar)`). Settings, a page from the
+    /// sidebar's gear, is drawn over the tab you were on: as a `Tab` with `.hidden()` it isn't among UIKit's tabs, and
+    /// selecting it threw ("Attempt to select tab … that is not in the current tabs"): the app crashed, 2026-12-25.
     @available(iOS 26, *)
     private var systemTabs: some View {
         TabView(selection: tabSelection) {
             ForEach(AppTab.phone, id: \.self) { t in
-                Tab(t.title, systemImage: t.icon, value: t) { systemPage(t) }
+                Tab(t.title, systemImage: t.icon, value: t) { barPage(t) }
                     .badge(t == .today ? waiting : 0)
             }
-            Tab(AppTab.settings.title, systemImage: AppTab.settings.icon, value: AppTab.settings) {
-                systemPage(.settings)
-            }
-            .hidden()
         }
-        .onChange(of: tab, initial: true) { _, now in PerfLog.shared.screen = now.rawValue }
+        .onChange(of: tab, initial: true) { _, now in
+            if now != .settings { barTab = now }
+            PerfLog.shared.screen = now.rawValue
+        }
         .environment(\.tabCapsule, capsule)
+    }
+
+    /// A tab's page, with Settings over it while that's open.
+    private func barPage(_ t: AppTab) -> some View {
+        let covered = tab == .settings && t == barTab
+        return ZStack {
+            systemPage(t)
+                .opacity(covered ? 0 : 1)
+                .allowsHitTesting(!covered)
+                .accessibilityHidden(covered)
+            if covered { systemPage(.settings) }
+        }
     }
 
     private func systemPage(_ t: AppTab) -> some View {
@@ -321,9 +335,10 @@ struct ContentView: View {
             .environment(\.offscreen, tab != t || drawer)
     }
 
-    /// The bar's picks; Chat tapped again while a side chat shows goes back to the home chat.
+    /// The bar's picks (never Settings, which isn't one of its tabs); Chat tapped again while a side chat shows goes
+    /// back to the home chat.
     private var tabSelection: Binding<AppTab> {
-        Binding(get: { tab }, set: { picked in
+        Binding(get: { tab == .settings ? barTab : tab }, set: { picked in
             if picked == tab, picked == .chat, !chat.isHome { Task { await chat.openHome() } }
             tab = picked
         })
