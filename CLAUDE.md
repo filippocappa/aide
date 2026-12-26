@@ -435,6 +435,8 @@ and Cancel for what it queued; a typed turn, so Sonnet on the plan; nothing read
   and token (kept in its own keychain) and makes requests for it (`Shared/WatchRelay.swift`): through the phone when
   it's near, else straight, the other way on a connection error. A big answer comes compressed, in 48 KB parts, so the
   phone and the Watch need builds of the same day or later (2026-12-25). No contract of its own.
+- A new watch: Xcode's Device Hub (+ → Pair Nearby Device…) while the watch shows Settings → Privacy & Security →
+  Developer Mode; then build the `AideWatch` scheme for the watch once (that registers it), then `Aide`.
 - `APIClient` must stay free of QuartzCore (watchOS has no `CACurrentMediaTime`: its clock is
   `ProcessInfo.systemUptime`).
 - The first device build needs `-allowProvisioningUpdates` once, to make the two Watch App IDs with the App Group.
@@ -494,7 +496,8 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   document pages (`DocumentPage`: an italic line on what the page is, then headings and bullets, no cards), the
   style for pages that are mostly read. The message box is the system's glass, untinted, as Muse's.
   The phone's tabs are the system's TabView on iOS 26 (#92, 2026-12-21, as in Lapis: Liquid Glass, with labels, and
-  the lens that follows a finger sliding along the bar; Settings a hidden tab, Today's badge `waiting`), and our own
+  the lens that follows a finger sliding along the bar; Settings drawn over the tab you were on, never a `Tab` with
+  `.hidden()`: selecting one crashes, 2026-12-26; Today's badge `waiting`), and our own
   glass capsule of icons before it (`TabCapsule` in `Views/AppTabs.swift`, 2026-12-09; the Mac's while its sidebar is
   hidden). Either way `tabActive` tells Today and Study to reload when shown again, a pushed chat hides the bar
   (`.tabCapsuleHidden()`: the system's through `.toolbar(.hidden, for: .tabBar)`), and the capsule's room is
@@ -542,7 +545,7 @@ came about, with dates and what was tried, is in [docs/HISTORY.md](docs/HISTORY.
   a call.
 - **On the phone:** push, Live Activities (trams, the next event, agents at work, locks, focus, bedtime), widgets,
   Control Center controls, App Intents and Shortcuts, the share extension (YouTube videos). The Watch app (#58,
-  2026-12-22): built, not yet tried on the watch.
+  2026-12-22): on the user's Ultra 4 since 2026-12-26, Today loads; ticks, habits and Talk not yet tried.
 
 Worth remembering:
 - Family Controls works in development builds; TestFlight needs Apple's approval (a request form).

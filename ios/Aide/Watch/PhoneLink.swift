@@ -21,6 +21,23 @@ final class PhoneLink: NSObject, ObservableObject {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
+    /// When the phone last stayed out of reach through a whole wait.
+    private var farAt: Date?
+
+    /// Whether the phone is near, given up to two seconds: just after launch (or the wrist raised) the session isn't
+    /// up yet and the phone looks far, so the first read went straight to an address only the phone can reach and hung
+    /// there. Not waited for again within half a minute of finding it far.
+    func waitForPhone() async -> Bool {
+        if phoneNear { return true }
+        if let farAt, Date().timeIntervalSince(farAt) < 30 { return false }
+        for _ in 0..<20 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if phoneNear { return true }
+        }
+        farAt = Date()
+        return false
+    }
+
     /// No address yet: ask the phone for it.
     func askForConfig() {
         guard phoneNear else { return }

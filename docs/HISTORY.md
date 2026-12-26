@@ -720,3 +720,10 @@ sidebar; one bad card no longer fails a history. Watch: Confirm comes back with 
 over 64 KB come through the phone compressed, in parts.
 Not done: a profile without the extension (or a guest window) isn't closed, since nothing says which window is whose;
 the home chat is still loaded whole each turn (2 ms, not worth it).
+
+**Done, app (2026-12-26):** the Watch app is on the user's Apple Watch Ultra 4 (watchOS 27.3.1), paired in Device Hub;
+Today loads there. Its first read after launch could go straight to the server's tailnet address, since the phone's
+session wasn't up yet, and hang: it now gives the phone two seconds. Opening Settings on the iPhone crashed the app
+since the system's tab bar (#92, 21 Dec): a `Tab` with `.hidden()` isn't among UIKit's tabs and selecting it throws.
+Settings is drawn over the tab you were on, with the bar still there; checked on the phone by link (`devicectl device
+process launch --payload-url aide://settings`, which works in Release, unlike `-previewRoute`).

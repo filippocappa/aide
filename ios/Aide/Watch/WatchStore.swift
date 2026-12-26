@@ -45,7 +45,7 @@ final class WatchStore: ObservableObject {
     /// Through the phone first when it's near, else straight; a connection error tries the other way.
     /// `retry` false for a call that mustn't happen twice (a +1) when the first may have reached the server.
     private func call<T>(retry: Bool = true, _ body: (APIClient) async throws -> T) async throws -> T {
-        let ways = PhoneLink.shared.phoneNear ? [relayed, direct] : [direct, relayed]
+        let ways = await PhoneLink.shared.waitForPhone() ? [relayed, direct] : [direct, relayed]
         do {
             return try await body(ways[0])
         } catch APIError.transport(let message) {
