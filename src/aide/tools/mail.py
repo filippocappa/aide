@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING
 
 from ..gmail import Gmail, attachments, body_text, headers
-from . import Tool
+from . import Described, Tool
 
 if TYPE_CHECKING:
     from ..drafts import Drafts
@@ -119,9 +119,14 @@ def mail_tools(gmail: Gmail, tz: ZoneInfo) -> list[Tool]:
 
     # -- outgoing: built the same way for the summary and for the real send ------------
 
-    def summary(verb: str, msg: EmailMessage, body: str) -> str:
+    def summary(verb: str, msg: EmailMessage, body: str, reply: bool = False) -> Described:
+        """The line for the model, the log and older apps, and the whole email for the app's card: what goes out is
+        read in full before Send (2026-12-28)."""
         cc = f", cc {msg['Cc']}" if msg["Cc"] else ""
-        return f"{verb} to {msg['To']}{cc}, subject \"{msg['Subject']}\":\n{_clip(body.strip(), PREVIEW_LIMIT)}"
+        return Described(
+            f"{verb} to {msg['To']}{cc}, subject \"{msg['Subject']}\":\n{_clip(body.strip(), PREVIEW_LIMIT)}",
+            {"kind": "mail", "reply": reply, "to": _addresses(msg["To"]), "cc": _addresses(msg["Cc"] or ""),
+             "subject": str(msg["Subject"]), "body": body.strip()})
 
     def new_mail(to: str, subject: str, body: str, cc: str | None) -> EmailMessage:
         return outgoing(_addresses(to), subject, body, _addresses(cc or ""))
@@ -143,7 +148,7 @@ def mail_tools(gmail: Gmail, tz: ZoneInfo) -> list[Tool]:
 
     async def describe_reply(message_id: str, body: str, reply_all: bool = False) -> str:
         msg, _ = await reply_to(message_id, body, reply_all)
-        return summary("Reply" + (" all" if reply_all else ""), msg, body)
+        return summary("Reply" + (" all" if reply_all else ""), msg, body, reply=True)
 
     count = {"max_results": {"type": "integer", "description": f"1–{MAX_RESULTS}, default 10"}}
     return [
@@ -156,14 +161,16 @@ def mail_tools(gmail: Gmail, tz: ZoneInfo) -> list[Tool]:
              _obj({"message_id": {"type": "string"}}, ["message_id"]), read_mail),
         Tool("read_thread", "Read a whole conversation, by thread id, oldest message first.",
              _obj({"thread_id": {"type": "string"}}, ["thread_id"]), read_thread),
-        Tool("send_mail", "Send a new email as the user. Needs the user's confirmation: it is queued, and runs only "
-             "when the user taps Confirm in the app. Plain text body; write it the way the user would.",
+        Tool("send_mail", "Send a new email as the user. Needs the user's confirmation: it is queued, and goes out "
+             "only when the user taps Send on its card in the app, which shows it in full. Plain text body; write it the "
+             "way the user would.",
              _obj({"to": {"type": "string", "description": "Comma-separated addresses"},
                    "subject": {"type": "string"}, "body": {"type": "string"},
                    "cc": {"type": "string", "description": "Comma-separated addresses"}}, ["to", "subject", "body"]),
              send_mail, confirm=True, describe=describe_send),
-        Tool("reply_mail", "Reply to a message, in its thread. Needs the user's confirmation: it is queued, and runs "
-             "only when the user taps Confirm in the app. Goes to the sender (or Reply-To); reply_all adds the other recipients.",
+        Tool("reply_mail", "Reply to a message, in its thread. Needs the user's confirmation: it is queued, and goes "
+             "out only when the user taps Send on its card in the app, which shows it in full. Goes to the sender (or "
+             "Reply-To); reply_all adds the other recipients.",
              _obj({"message_id": {"type": "string"}, "body": {"type": "string"},
                    "reply_all": {"type": "boolean"}}, ["message_id", "body"]),
              reply_mail, confirm=True, describe=describe_reply, target_arg="message_id"),

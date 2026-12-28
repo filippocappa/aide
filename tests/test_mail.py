@@ -157,6 +157,25 @@ async def test_replying_to_my_own_message_goes_to_its_recipients(google):
     assert summary.startswith('Reply to anna@example.com, subject "Re: Dinner Friday?"')
 
 
+async def test_the_card_gets_the_whole_email_and_the_summary_a_part(google):
+    body = "Please tell me:\n\n" + "\n".join(f"{i}. A question about the data you keep." for i in range(1, 40))
+    line = await tools_for(google)["send_mail"].describe(to="a@b.com, c@d.org", subject="Access", body=body,
+                                                         cc="e@f.com")
+    assert "more characters]" in line
+    assert line.detail == {"kind": "mail", "reply": False, "to": ["a@b.com", "c@d.org"], "cc": ["e@f.com"],
+                           "subject": "Access", "body": body}
+    reply = await tools_for(google)["reply_mail"].describe(message_id="m1", body="ok", reply_all=True)
+    assert reply.detail["reply"] and reply.detail["cc"] == ["bob@example.com"]
+    assert reply.detail["subject"] == "Re: Dinner Friday?"
+
+
+def test_an_email_is_mail_in_the_api_and_an_order_stays_detail():
+    from aide.tools import drawn
+    assert drawn(None) == {}
+    assert drawn({"kind": "mail", "body": "x"}) == {"mail": {"body": "x"}}
+    assert drawn({"kind": "drop", "site": "s"}) == {"detail": {"kind": "drop", "site": "s"}}
+
+
 @pytest.mark.parametrize("to", ["not an address", "", "a@b.com, nope"])
 async def test_bad_recipients_fail_before_queueing(google, to):
     with pytest.raises(ValueError):
@@ -195,6 +214,8 @@ async def test_sending_waits_for_confirmation(google):
     await agent.reply("main", "tell anna see you at 8")
     assert google.sent == []
     assert agent.pending("main") == ['Send email to anna@example.com, subject "Friday":\nSee you at 8.']
+    assert agent.pending_with_ids("main")[0]["mail"] == {
+        "reply": False, "to": ["anna@example.com"], "cc": [], "subject": "Friday", "body": "See you at 8."}
     result = await agent.confirm("main")
     assert result == "✓ Sent to anna@example.com: Friday" and len(google.sent) == 1
     assert google.sent_mail()["To"] == "anna@example.com"

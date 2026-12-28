@@ -98,6 +98,15 @@ A reply can take 5–30 s (the model plus tools). Use a request timeout of at le
 
 `pending` lists the actions waiting for confirmation, written by code, not the model. When it isn't empty, show the summaries with **Confirm** and **Cancel** buttons.
 
+An email waiting to be sent also has `mail` (since 2026-12-28; on `/v1/approvals` actions too), to draw instead of its
+`summary`, which is cut at 600 characters:
+```json
+{"id": 43, "summary": "Send email to …", "mail": {"reply": false, "to": ["anna@example.com"], "cc": [],
+ "subject": "Friday", "body": "See you at 8."}}
+```
+`body` is the whole plain text as it will go out, `reply` true for an answer in a thread. Confirmed like the rest; the
+app's button says Send when it's the only thing waiting.
+
 `attachments` (always present, default `[]`) is structured data to draw as cards under the reply, written by code
 from the tools the assistant used in that turn, not parsed from its text:
 
@@ -1732,6 +1741,11 @@ while its window is open (`busy` "cancelling"); for a session not signed up for,
 still signing up. Each one is in Professor's activity. `409` kinds: `closed`, `login`, `page` (no browser on the
 server). The exam's course date says it in `you` ("Signed up on Esse3", "Aide signs you up when sign-up opens
 (15 Dec)").
+
+Asked for in a chat, it's one message there: "Signing you up for …" with the errand's card (`errands`), whose text
+becomes the result where it stands (since 2026-12-28; the same `id` in the history). Only when the chat has gone on
+meanwhile is the result a message of its own. `POST /v1/confirm` answers with that first message's words, and the
+history has them once.
 
 Signup: `{"state": "open" | "soon" | "closed" | "booked", "opens": "2026-12-15" or null, "closes": "…" or null,
 "auto": false (signed up for when it opens), "busy": null or "signing up" | "cancelling" (while the errand works),

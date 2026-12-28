@@ -631,12 +631,14 @@ async def test_professor_signs_up_from_chat():
     with pytest.raises(ValueError, match="isn't signed up"):
         await tools.get("cancel_exam_signup").describe(date_id=exam["id"])
     out = await tools.call("sign_up_for_exam", {"date_id": exam["id"]})  # what Confirm runs
-    assert out.startswith("Started") and out.attachment["open"][0]["url"] == f"aide://study/{maths}"
+    assert out.posted and out.attachment["open"][0]["url"] == f"aide://study/{maths}"
     assert len(reader.errands.started) == 1 and "Aide is signing up on Esse3 now" in await tools.call(
         "exam_signups", {})
     await asyncio.sleep(0)  # the errand's card goes in the chat it was asked from, its steps live there
     assert posts == [("c-prof", "Signing you up for Maths for economics II's 4 Dec exam on Esse3 now. It takes a "
                                 "minute or two.", ["errands"])]
+    assert out == posts[0][1]  # Confirm answers with the same words, so the chat has them once
+    assert "already" in await tools.call("sign_up_for_exam", {"date_id": exam["id"]})
     reader.session.pages[BOOKED] = ONE_BOOKED
     await ended(reader, 1, "finish", ok=True, result="ok")
     assert posts[-1] == ("c-prof", "Done: signed up for Maths for economics II's 4 Dec exam. Esse3 lists it.",
@@ -646,6 +648,64 @@ async def test_professor_signs_up_from_chat():
         "Cancel the Esse3 sign-up for Maths for economics II (SEM0251)'s exam on Fri 04 Dec")
     with pytest.raises(ValueError, match="already signed up"):
         await sign.describe(date_id=exam["id"])
+
+
+async def test_a_sign_up_is_one_message_in_the_chat():
+    """After Confirm: "Signing you up…" over the errand's card, then the result in that same message; one of its own
+    only when the chat has gone on (2026-12-28: five messages for one sign-up)."""
+    from types import SimpleNamespace
+
+    from aide.agent import Agent
+    from aide.tools import ToolRegistry
+    from aide.tools.esse3 import esse3_tools
+    db, *_, reader, maths, exam = await booking()
+    tools = ToolRegistry(esse3_tools(reader, lambda: agent._conversation))
+    agent = Agent(SimpleNamespace(), db, tools, model="m", delegate=False)
+    reader.post, reader.repost = agent.post, agent.repost
+    chat = agent.home_chat()
+
+    async def confirm():
+        db.add_pending("main", "sign_up_for_exam", {"date_id": exam["id"]}, "Sign up", None, chat, "professor")
+        out = await agent.confirm("main")
+        for _ in range(5):
+            await asyncio.sleep(0)
+        return out
+
+    def shown():
+        return [(m["text"], [a["type"] for a in m["attachments"]])
+                for m in agent.visible_history("main", conversation=chat)]
+    going = ("Signing you up for Maths for economics II's 4 Dec exam on Esse3 now. It takes a minute or two.",
+             ["errands"])
+    assert await confirm() == going[0]
+    assert shown() == [going]
+    first = agent.visible_history("main", conversation=chat)[0]["id"]
+    await ended(reader, 1, "need_user", why="other", reason="A questionnaire comes first.")
+    (text, cards), = shown()
+    assert text.startswith("Couldn't sign you up") and "take over" in text and cards == ["errands"]
+    reader.session.pages[BOOKED] = ONE_BOOKED  # taken over, and done
+    await ended(reader, 1, "finish", ok=True, result="ok")
+    assert shown() == [("Done: signed up for Maths for economics II's 4 Dec exam. Esse3 lists it.", ["errands"])]
+    assert agent.visible_history("main", conversation=chat)[0]["id"] == first
+    assert not await agent.repost(chat, 999, "x")
+
+
+async def test_a_result_is_its_own_message_once_the_chat_has_gone_on():
+    from types import SimpleNamespace
+
+    from aide.agent import Agent
+    from aide.tools import ToolRegistry
+    db, *_, reader, maths, exam = await booking()
+    agent = Agent(SimpleNamespace(), db, ToolRegistry([]), model="m", delegate=False)
+    reader.post, reader.repost = agent.post, agent.repost
+    chat = agent.home_chat()
+    await reader.sign_up(exam["id"], chat)
+    for _i in range(5):
+        await asyncio.sleep(0)
+    await agent.post(chat, "[A note]", "Something else", record=False)
+    reader.session.pages[BOOKED] = ONE_BOOKED
+    await ended(reader, 1, "finish", ok=True, result="ok")
+    texts = [m["text"] for m in agent.visible_history("main", conversation=chat)]
+    assert [t.split()[0] for t in texts] == ["Signing", "Something", "Done:"]
 
 
 async def test_a_sitting_skipped_for_a_later_one_isnt_nagged_about():

@@ -69,6 +69,7 @@ from ..transcribe import FORMATS as AUDIO_FORMATS, MAX_BYTES as MAX_AUDIO, Trans
 from ..leave import LeaveWatcher
 from ..livecall import LiveCall, LiveCalls, instructions as live_instructions
 from ..locks import LockStore
+from ..tools import drawn
 from ..tools.nutrition import OpenFoodFacts, read_label, save_product
 from ..transit import AlertStore, Boards, Location
 from ..videos import VideoWorker, find_link
@@ -1192,7 +1193,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
                     "conversation_id": a["conversation"] or CONVERSATION, "created_at": local(a["created_at"]),
                     "expires_at": local(a["expires_at"] or
                                         (datetime.fromisoformat(a["created_at"]) + PENDING_TTL).isoformat()),
-                    **({"detail": a["detail"]} if a["detail"] else {})}
+                    **drawn(a["detail"])}
                    for a in db.pending_actions(CONVERSATION, PENDING_TTL)]
         today = objectives.today()
         plans = []

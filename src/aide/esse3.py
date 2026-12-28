@@ -385,6 +385,8 @@ class Esse3Reader:
         self.ask = ask  # async (system, text) -> str: the fast model, for a page the parser can't read
         self.errands = None  # ErrandRunner: signing up and cancelling (set once the browser is there)
         self.post = None  # Agent.post: a sign-up asked for in a chat is followed and answered there
+        self.repost = None  # Agent.repost: its result, in place of that first message
+        self._started: dict[int, int] = {}  # errand id -> the chat message its card is under
         self.study = study
         self.notebook = notebook  # NotebookStore: the sessions become official course dates
         self.push = push
@@ -812,19 +814,36 @@ class Esse3Reader:
         self._set(f"error:{e['key']}", None)
         log.info("esse3: errand %s to %s", errand["id"], action)
         if chat:  # the errand's card in the chat, its steps live (Watch, Take over); posted once the turn lets go
-            verb = "Signing you up for" if action == "book" else "Cancelling your sign-up for"
-            text = f"{verb} {target['name']}'s {_short(e['day'])} exam on Esse3 now. It takes a minute or two."
+            text = self.starting(e, action)
             card = {"type": "errands", "errands": [self.errands.store.as_json(errand)]}
             asyncio.get_running_loop().create_task(self._to_chat(chat, errand["id"], "started", text, [card]))
         return errand
+
+    def starting(self, e: dict, action: str) -> str:
+        """What the chat says while the errand is on Esse3: the message its card is under."""
+        verb = "Signing you up for" if action == "book" else "Cancelling your sign-up for"
+        return f"{verb} {self._name(e)}'s {_short(e['day'])} exam on Esse3 now. It takes a minute or two."
 
     async def _to_chat(self, chat: str, errand_id: int, note: str, text: str, attachments: list[dict]) -> None:
         if self.post is None:
             return
         try:
-            await self.post(chat, f"[Esse3 errand #{errand_id}: {note}]", text, attachments, record=False)
+            posted = await self.post(chat, f"[Esse3 errand #{errand_id}: {note}]", text, attachments, record=False)
+            if note == "started" and posted is not None:
+                self._started[errand_id] = posted
         except Exception:
             log.exception("esse3: couldn't post in the chat")
+
+    async def _retell(self, chat: str, errand_id: int, text: str) -> bool:
+        """The result in place of "Signing you up…", over the same card (2026-12-28: a sign-up was five messages).
+        False when the chat has gone on since, or Aide restarted: then it's a message of its own."""
+        if self.repost is None or errand_id not in self._started:
+            return False
+        try:
+            return await self.repost(chat, self._started[errand_id], text)
+        except Exception:
+            log.exception("esse3: couldn't change the chat's message")
+            return False
 
     async def errand_ended(self, errand: dict, kind: str, args: dict) -> None:
         """An Esse3 errand stopped (`kind`: finish, need_user, failed, cancelled). The bookings page decides, read
@@ -887,13 +906,16 @@ class Esse3Reader:
         if row["chat"]:
             text = (f"Done: {what[0].lower() + what[1:]}. Esse3 lists it." if done and book else
                     f"Done: {what[0].lower() + what[1:]}." if done else f"{title}. {message}")
-            cards = []
-            if kind == "need_user":
-                cards.append({"type": "errands", "errands": [self.errands.store.as_json(errand)]})
-            if (course or {}).get("course_id"):
-                cards.append(open_card(t.get("name") or t["course"].title(), f"Exam {day}",
-                                       f"aide://study/{course['course_id']}"))
-            await self._to_chat(row["chat"], errand["id"], "done" if done else "didn't work", text, cards)
+            if not await self._retell(row["chat"], errand["id"], text):
+                cards = []
+                if kind == "need_user":
+                    cards.append({"type": "errands", "errands": [self.errands.store.as_json(errand)]})
+                if (course or {}).get("course_id"):
+                    cards.append(open_card(t.get("name") or t["course"].title(), f"Exam {day}",
+                                           f"aide://study/{course['course_id']}"))
+                await self._to_chat(row["chat"], errand["id"], "done" if done else "didn't work", text, cards)
+            if kind != "need_user":  # over: after a take over the same message says how it went
+                self._started.pop(errand["id"], None)
         if self.push is not None:
             try:
                 await self.push.send_esse3(title, body, (course or {}).get("course_id"))

@@ -29,7 +29,7 @@ from .photos import PhotoStore
 from .router import Router
 from .undo import UndoStore
 from .routines import RoutineStore, hook_note
-from .tools import Tool, ToolRegistry
+from .tools import Tool, ToolRegistry, drawn
 from .tools.memory import memory_tools
 from .tools.persona import style_tools
 from .persona import Persona
@@ -314,7 +314,7 @@ class Agent:
         self.db.new_conversation(channel)
 
     def pending_with_ids(self, channel: str) -> list[dict]:
-        return [{"id": p["id"], "summary": p["summary"], **({"detail": p["detail"]} if p["detail"] else {})}
+        return [{"id": p["id"], "summary": p["summary"], **drawn(p["detail"])}
                 for p in self.db.pending_actions(channel, PENDING_TTL)]
 
     def _resolve(self, channel: str, conversation: str | None) -> int:
@@ -387,11 +387,11 @@ class Agent:
         return self.db.home_conversation(ORCHESTRATOR)["public_id"]
 
     async def post(self, conversation: str, note: str, text: str, attachments: list[dict] | None = None,
-                   record: bool = True, by: str | None = None) -> None:
+                   record: bool = True, by: str | None = None) -> int | None:
         """A message that no user turn asked for (a lecture's notes are ready), from the chat's agent or, with `by`,
         from a specialist writing in Aide's chat (it's shown as theirs: `by` in the history). `note` goes before it
         as the user turn the API needs: the model reads it, the app doesn't show it. Without record it stays out
-        of the activity feed (what it says is there already)."""
+        of the activity feed (what it says is there already). Returns the message's id, for `repost`."""
         async with self._turn(conversation, CONVERSATION):
             conversation_id = self._resolve(CONVERSATION, conversation)
             row = self.db.app_conversation(conversation)
@@ -407,6 +407,19 @@ class Agent:
                 activity.record(self.db.conn, by or owner, "message",
                                 (row["title"] if row and not row["home"] else None) or "Wrote to you", text,
                                 conversation)
+            return self.last_reply_id(CONVERSATION, conversation)
+
+    async def repost(self, conversation: str, message_id: int, text: str) -> bool:
+        """A posted message's words changed where it stands, its cards kept: "Signing you up…" becomes "Done…"
+        instead of one more message. False, with nothing changed, once the chat has gone on after it."""
+        async with self._turn(conversation, CONVERSATION):
+            conversation_id = self._resolve(CONVERSATION, conversation)
+            later = self.db.conn.execute("SELECT content FROM messages WHERE conversation_id = ? AND id > ?",
+                                         (conversation_id, message_id)).fetchall()
+            # The Confirm's own note may land after the message it started.
+            if any(not (isinstance(c := json.loads(r["content"]), str) and _CONFIRMED.match(c)) for r in later):
+                return False
+            return self.db.rewrite_message(conversation_id, message_id, [{"type": "text", "text": text}])
 
     def delete_conversation(self, channel: str, conversation: str) -> None:
         if conversation == channel:
@@ -477,7 +490,7 @@ class Agent:
             actions = self._answerable(channel, ids)
             if not actions:
                 return "Nothing is waiting for confirmation."
-            lines, ran = [], []
+            lines, notes, ran = [], [], []  # as the user reads them, and as the chat's note keeps them
             for action in actions:
                 # Claimed one by one: cancel_queued may have taken a later one while an earlier one ran.
                 if not self.db.claim_pending(action["id"]):
@@ -492,7 +505,9 @@ class Agent:
                 finally:
                     self._conversation = was
                 self.db.set_pending_status(action["id"], "failed" if err else "done")
-                lines.append(("✗ " if err else "✓ ") + out)
+                mark, posted = "✗ " if err else "✓ ", getattr(out, "posted", False)
+                lines.append(str(out) if posted else mark + out)
+                notes.append(mark + (_POSTED if posted else "") + out)
                 activity.record(self.db.conn, action["agent"] or ORCHESTRATOR, "failed" if err else "confirmed",
                                 action["summary"] + (" (said yes by voice)" if by_voice else ""), out,
                                 action["conversation"] or channel)
@@ -502,7 +517,7 @@ class Agent:
             result = _hide_ids("\n".join(lines))
             # Each chat that queued something learns how its own actions went.
             for conversation in dict.fromkeys(a["conversation"] for a in actions):
-                own = "\n".join(line for a, line in zip(actions, lines) if a["conversation"] == conversation)
+                own = "\n".join(line for a, line in zip(actions, notes) if a["conversation"] == conversation)
                 how = "said yes by voice" if by_voice else "tapped Confirm"
                 self._note(channel, conversation, f"[The user {how}. Results:\n{own}]")
             return result
@@ -1526,7 +1541,8 @@ class Agent:
             return f"Error: {e}", True
         # Named by the argument: "forget memory 3" mustn't be replaced by "delete meal 3".
         target = f"{tool.target_arg}:{args[tool.target_arg]}" if tool.target_arg else None
-        action_id, replaced = self.db.add_pending(channel, name, args, summary, target, self._conversation, agent)
+        action_id, replaced = self.db.add_pending(channel, name, args, summary, target, self._conversation, agent,
+                                                   detail=getattr(summary, "detail", None))
         self.db.audit(name, args, f"queued #{action_id}: {summary}")
         activity.record(self.db.conn, agent, "queued", summary, conversation=self._conversation or channel)
         self._did.append(f"Queued, waiting for your OK: {summary}")
@@ -1682,10 +1698,16 @@ def _hide_ids(text: str) -> str:
     return _EVENT_ID.sub("", text)
 
 
+# In a Confirm's note, before a result the action posts in the chat itself (`ToolOutput.posted`): not shown twice.
+_POSTED = "(posted in this chat) "
+
+
 def _answered(note: str) -> str | None:
-    """The chat line for a Confirm or Cancel note, as /v1/confirm and /v1/cancel answered it; None for other text."""
+    """The chat line for a Confirm or Cancel note, as /v1/confirm and /v1/cancel answered it; None for other text,
+    and for results that are in the chat already."""
     if m := _CONFIRMED.match(note):
-        return _hide_ids(m.group(1))
+        return _hide_ids("\n".join(line for line in m.group(1).split("\n")
+                                   if not line.startswith("✓ " + _POSTED))) or None
     if note.startswith(_CANCELLED):
         return "Cancelled. Nothing was changed."
     return None

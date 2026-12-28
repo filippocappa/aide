@@ -77,20 +77,21 @@ def esse3_tools(esse3: Esse3Reader, chat: Callable[[], str | None] = lambda: Non
         return f"Sign up for {name(e)}'s exam on {_day(e['day'])} on Esse3 (open until {_day(s['closes'])})"
 
     async def sign_up_for_exam(date_id: str) -> ToolOutput:
-        e, _ = session(date_id)
+        e, before = session(date_id)
         try:
-            s = await esse3.sign_up(date_id, chat())
+            s = await esse3.sign_up(date_id, where := chat())
         except SignUpFailed as x:
-            return ToolOutput(f"Couldn't start: {x}")
+            raise ValueError(f"Couldn't start: {x}") from None
         card = open_card(esse3._name(e), f"Exam {_day(e['day'])}", f"aide://study/{e['course_id']}") \
             if e.get("course_id") else None
         if s["state"] == "booked":
-            text = "Already signed up."
-        elif s["busy"]:
-            text = ("Started: Aide is signing up on Esse3 now, its card in this chat. It takes a minute or two; the "
-                    "result is posted here and pushed. Don't say it's done yet.")
+            text = "You're already signed up."
+        elif before["busy"]:
+            text = "I'm already working on it on Esse3."
+        elif s["busy"]:  # the user reads this: the chat's own message, with the errand's card
+            return ToolOutput(esse3.starting(e, "book"), card, posted=bool(where and esse3.post))
         elif s["auto"]:
-            text = f"Set: Aide signs the user up when the sign-up opens ({_day(s['opens'])}), with a push."
+            text = f"I'll sign you up as soon as the sign-up opens ({_day(s['opens'])}), and tell you."
         else:
             text = state(s)
         return ToolOutput(text, card)
@@ -109,14 +110,15 @@ def esse3_tools(esse3: Esse3Reader, chat: Callable[[], str | None] = lambda: Non
     async def cancel_exam_signup(date_id: str) -> str:
         e, before = session(date_id)
         try:
-            s = await esse3.cancel(date_id, chat())
+            s = await esse3.cancel(date_id, where := chat())
         except SignUpFailed as x:
-            return f"Couldn't start: {x}"
+            raise ValueError(f"Couldn't start: {x}") from None
         if before["state"] != "booked":
-            return "Done: Aide won't sign the user up for it."
+            return "I won't sign you up for it."
+        if before["busy"]:
+            return "I'm already working on it on Esse3."
         if s["busy"]:
-            return ("Started: Aide is cancelling on Esse3 now, its card in this chat. The result is posted here and "
-                    "pushed; don't say it's done yet.")
+            return ToolOutput(esse3.starting(e, "cancel"), posted=bool(where and esse3.post))
         return state(s)
 
     did = _obj({"date_id": {"type": "string", "description": "the session's id, in brackets in exam_signups"}},

@@ -445,6 +445,18 @@ class Database:
                 "UPDATE conversations SET last_active_at = ?, archived_at = NULL WHERE id = ?", (now, conversation_id)
             )
 
+    def rewrite_message(self, conversation_id: int, message_id: int, content: list[dict]) -> bool:
+        """A message's content replaced, its cards kept. False when it isn't in that conversation."""
+        now = utcnow().isoformat()
+        with self.conn:
+            self.conn.execute("BEGIN")
+            changed = self.conn.execute("UPDATE messages SET content = ?, ts = ? WHERE id = ? AND conversation_id = ?",
+                                        (json.dumps(content), now, message_id, conversation_id)).rowcount
+            if changed:
+                self.conn.execute("UPDATE conversations SET last_active_at = ?, archived_at = NULL WHERE id = ?",
+                                  (now, conversation_id))
+        return bool(changed)
+
     # -- pending actions -----------------------------------------------------
 
     def add_pending(self, channel: str, tool: str, args: dict, summary: str, target: str | None = None,
