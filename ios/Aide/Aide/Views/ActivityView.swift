@@ -749,7 +749,8 @@ private struct QueuedActionRow: View {
             HStack(alignment: .top, spacing: 10) {
                 AgentMark(agent: agent, size: 22).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(action.detail?.summary ?? action.summary)
+                    Text(action.mail.map { $0.reply ? "Reply to send" : "Email to send" }
+                         ?? action.detail?.summary ?? action.summary)
                     if let expires = action.expiresAt.flatMap(Wire.parse) {
                         Text("\(agent.name) · expires \(expires.formatted(date: .omitted, time: .shortened))")
                             .font(.caption).foregroundStyle(.secondary)
@@ -758,9 +759,15 @@ private struct QueuedActionRow: View {
             }
             if let order = action.purchase, order.hasSummary { PurchaseSummary(detail: order) }
             if let drop = action.drop { DropSummary(detail: drop) }
+            if let mail = action.mail {
+                OutgoingMailView(mail: mail, room: 160)
+                    .padding(12)
+                    .background(Theme.chip, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
             HStack(spacing: 10) {
                 Button(action: confirm) {
-                    Text(action.reviewed ? "Review and confirm" : "Confirm").frame(maxWidth: .infinity)
+                    Text(action.reviewed ? "Review and confirm" : action.mail != nil ? "Send" : "Confirm")
+                        .frame(maxWidth: .infinity)
                 }
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(Theme.onAccent)

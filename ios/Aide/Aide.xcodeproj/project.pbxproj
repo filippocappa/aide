@@ -334,6 +334,7 @@
 		C50A5BF7CF96BC46D9ACB631 /* LectureRecorderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14EA91472361A6FFD6974E45 /* LectureRecorderViews.swift */; };
 		C5E1CE83776C28870CF4E796 /* PerfLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B743EA75BA42E63F6FC95D3 /* PerfLog.swift */; };
 		C626CBDB73A08FD7A6E234DD /* youtube.js in Resources */ = {isa = PBXBuildFile; fileRef = C215D3697AB7E19D69DD255A /* youtube.js */; };
+		C6EFD456FDB7E0554FA19B98 /* OutgoingMailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35EE13AB1E252330847EEE2 /* OutgoingMailView.swift */; };
 		C95CFFA7BF809325C6437161 /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87678035748931339F27CC91 /* Photos.swift */; };
 		C9E49AE1E7182DCFB48FDE7A /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B080CFFD5248A57D95546299 /* TodayWidget.swift */; };
 		CA3E0B6EC851F4C4FB249ED3 /* PhoneCalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3737B4386B85A84A6638DE65 /* PhoneCalendarService.swift */; };
@@ -373,6 +374,7 @@
 		DC95E37B7B70A167B3A28705 /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
 		DCCB151C61A44732969A6427 /* FoodViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFDB90CA977D76111828E4F /* FoodViews.swift */; };
 		DCEC0F33C64ACC4F4D889BCE /* ChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58AE8C76701A110B13945027 /* ChatViewModel.swift */; };
+		DD3FF8CBB2DF0B9E2459D48B /* OutgoingMailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35EE13AB1E252330847EEE2 /* OutgoingMailView.swift */; };
 		DD8C7BFE0F07FFAABDD8DC63 /* DigestSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ED0D6A1A2E1D99A90095F3 /* DigestSheet.swift */; };
 		DF39F32CCF58921FDEAED51C /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADFBADD392732DE9CADE7601 /* Dictation.swift */; };
 		DF67394A3A18D94603A30688 /* SpeechDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B823567631C9266E89C0C5 /* SpeechDetector.swift */; };
@@ -802,6 +804,7 @@
 		E18F516CEE4E57ACE6B7713F /* MacFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFonts.swift; sourceTree = "<group>"; };
 		E271A9C084A21D473B7EAFD9 /* icon-16.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-16.png"; sourceTree = "<group>"; };
 		E2E8F68031E7F00973DA2034 /* StudyPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyPlanView.swift; sourceTree = "<group>"; };
+		E35EE13AB1E252330847EEE2 /* OutgoingMailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingMailView.swift; sourceTree = "<group>"; };
 		E3C7F21CA56244D910E60987 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		E52653CC414F86E6DB77A032 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		E5D42096136F2F92641EAC10 /* MealIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealIntents.swift; sourceTree = "<group>"; };
@@ -903,6 +906,7 @@
 				75A4AEC9022A036D36BF776D /* NotesView.swift */,
 				C667A9215ADB1783C8AC6E2C /* NutritionViews.swift */,
 				054584741E8F0145B3456003 /* ObjectivesView.swift */,
+				E35EE13AB1E252330847EEE2 /* OutgoingMailView.swift */,
 				8AD11C685FB347E4E8C04C77 /* PasswordsView.swift */,
 				F05FAF2142DE177B973AA2D1 /* PebbleHeader.swift */,
 				D149E6CB59AD5A3AF545B2DC /* PlacesView.swift */,
@@ -2030,6 +2034,7 @@
 				8D1F181D217CCDDACF048D9A /* NutritionViews.swift in Sources */,
 				D0F090F167DBCEE35F588816 /* ObjectivesView.swift in Sources */,
 				12D37BF72D39F3FFC90E0813 /* OfflineRounds.swift in Sources */,
+				DD3FF8CBB2DF0B9E2459D48B /* OutgoingMailView.swift in Sources */,
 				B790ABE0DFAC5D8EF2E3556F /* PasswordsView.swift in Sources */,
 				62E813F3B30D7FD60F3F583B /* PebbleHeader.swift in Sources */,
 				335D1FACE41BEC21B96DA8AA /* PebbleProps.swift in Sources */,
@@ -2181,6 +2186,7 @@
 				6A8A6B60D44134404B6B202A /* NutritionViews.swift in Sources */,
 				27063010372E886231ED3DD3 /* ObjectivesView.swift in Sources */,
 				2ADA45A52D624C088C7B15E5 /* OfflineRounds.swift in Sources */,
+				C6EFD456FDB7E0554FA19B98 /* OutgoingMailView.swift in Sources */,
 				F5595BD5FD50A31D65278BE9 /* PasswordsView.swift in Sources */,
 				A95786B59C78CB29C209E8D7 /* PaymentIntent.swift in Sources */,
 				56CD811A033F933162AB9C56 /* PebbleHeader.swift in Sources */,

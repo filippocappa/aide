@@ -1850,26 +1850,30 @@ struct PendingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(chat.pending.count == 1 ? "Waiting for your OK" : "\(chat.pending.count) changes waiting for your OK")
+            HStack(spacing: 6) {
+                if mail != nil { Image(systemName: "envelope") }
+                Text(title)
+            }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
             // A long queue (38 calendar moves, 2026-12-14) scrolls in a few lines' room, or it pushed Confirm, Cancel
             // and the message box out of the window.
-            if chat.pending.count > 5 {
+            if let mail {
+                OutgoingMailView(mail: mail, room: Self.mailRoom)
+            } else if chat.pending.count > 5 || hasMail {
                 ScrollView {
                     summaries.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 150)
+                .frame(maxHeight: hasMail ? Self.mailRoom + 60 : 150)
                 .scrollIndicators(.visible)
             } else {
                 summaries
             }
             HStack(spacing: 10) {
-                Button { Task { await chat.confirm() } } label: { Text("Confirm").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(Theme.onAccent)
-                Button(role: .cancel) { Task { await chat.cancel() } } label: { Text("Cancel").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                Button(mail == nil ? "Confirm" : "Send") { Task { await chat.confirm() } }
+                    .buttonStyle(AnswerButtonStyle(main: true))
+                Button("Cancel", role: .cancel) { Task { await chat.cancel() } }
+                    .buttonStyle(AnswerButtonStyle())
             }
             .disabled(chat.isActing || chat.isOffline)
             if chat.isOffline {
@@ -1884,10 +1888,54 @@ struct PendingCard: View {
         .padding(.top, 6)
     }
 
+    /// The email, when that's all that waits: drawn as one, with Send.
+    private var mail: OutgoingMail? { chat.pending.count == 1 ? chat.pending[0].mail : nil }
+    private var hasMail: Bool { chat.pending.contains { $0.mail != nil } }
+
+    private var title: String {
+        if let mail { return mail.reply ? "Reply, not sent yet" : "New email, not sent yet" }
+        return chat.pending.count == 1 ? "Waiting for your OK" : "\(chat.pending.count) changes waiting for your OK"
+    }
+
+    /// The email's text before it scrolls: on the phone the keyboard may be up under it.
+    #if os(macOS)
+    private static let mailRoom: CGFloat = 340
+    #else
+    private static let mailRoom: CGFloat = 190
+    #endif
+
     private var summaries: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(chat.pending) { Text($0.summary).font(.callout) }
+            ForEach(chat.pending) { action in
+                if let mail = action.mail {
+                    OutgoingMailView(mail: mail)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.quaternary))
+                } else {
+                    Text(action.summary).font(.callout)
+                }
+            }
         }
+    }
+}
+
+/// The card's two buttons, half its width each. Drawn here, not the system's prominent one: with the Mac's window behind
+/// another, that turned grey under dark words, and Confirm couldn't be read.
+private struct AnswerButtonStyle: ButtonStyle {
+    var main = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(main ? Theme.onAccent : .primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(main ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary.opacity(0.1)),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
     }
 }
 

@@ -107,7 +107,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   typing, at most two committing clicks, each only on the tapped session (`esse3_mismatch`), never retried or resumed;
   then the bookings decide and the UniTo profile is forgotten (kept 30 min only while it waits for the user).
   From chat: Professor's `exam_signups`, `sign_up_for_exam` and `cancel_exam_signup` (`tools/esse3.py`), the two
-  queued, so Confirm is the tap.
+  queued, so Confirm is the tap; in the chat it's one message, "Signing you up…" over the errand's card, whose words
+  become the result (2026-12-28: `Agent.repost`, `ToolOutput.posted`).
 - `engine.py`: OpenRouter or the Claude plan through Claude Code, for the notes and (its own switch) background work:
   routines and watches (Claude Agent SDK, Aide's tools in-process), digests, drafts, titles, objectives.
   Every typed chat turn runs on the plan too, with Sonnet, whenever the notes do (2026-12-20; only Professor's before):
@@ -244,6 +245,8 @@ journalctl --user -u aide -f        # logs
 
 Rules that matter here:
 - **Destructive or outward-facing actions are queued in code** and run only after the user's `POST /v1/confirm` (Confirm in the app). Never let the model execute them directly.
+- What a queued action answers after Confirm is read by the user: no notes to the model in it. An email waits with its
+  whole text (`Described`, `mail` in the API), since the summary is cut.
 - Each user message is stamped with local time and the live queue. The model shouldn't rely on remembered times or queue state.
 - Secrets live in `.env` only (git-ignored), saved logins in `passwords` (encrypted, the key outside the repo and backups). Never commit or print them.
 - Times: store UTC, talk to the user in `AIDE_TIMEZONE` (Europe/Rome).
@@ -551,7 +554,8 @@ Worth remembering:
 - Family Controls works in development builds; TestFlight needs Apple's approval (a request form).
 - The first install on a phone needs the App Group and the `.widgets` bundle ID on the team (automatic signing adds them).
 - yt-dlp must be kept current (README, "YouTube videos").
-- Debug launch arguments: `-previewMonth 2026-10`, `-previewRoute <aide:// link>`, `-shieldTest 2` (Mac), `-homeMenu YES` (the ☰ menu).
+- Debug launch arguments: `-previewMonth 2026-10`, `-previewRoute <aide:// link>`, `-shieldTest 2` (Mac), `-homeMenu YES` (the ☰ menu),
+  `-previewMail YES` (an email waiting for Send, on the chat).
 - The phone gets Release builds (`-configuration Release`, still development-signed, so push is unchanged): Debug's
   unoptimised Swift was part of "the app lags" (2026-12-14). The performance log (`Support/PerfLog.swift`, Settings →
   Performance, on by default only in Debug): a JSON line a second (frames, stutters, main-thread and process CPU,

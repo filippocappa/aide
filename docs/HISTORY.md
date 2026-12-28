@@ -727,3 +727,12 @@ session wasn't up yet, and hang: it now gives the phone two seconds. Opening Set
 since the system's tab bar (#92, 21 Dec): a `Tab` with `.hidden()` isn't among UIKit's tabs and selecting it throws.
 Settings is drawn over the tab you were on, with the bar still there; checked on the phone by link (`devicectl device
 process launch --payload-url aide://settings`, which works in Release, unlike `-previewRoute`).
+
+**Done, both sides (2026-12-28):** an email waiting for Confirm was one block of small text, cut at 600 characters
+("[… 355 more characters]"): you confirmed what you couldn't read. The server now sends the whole email (`mail` on
+`pending` and `/v1/approvals`; not in `detail`, since older apps leave an action with a `detail` off the chat's card
+when a chat is opened again), and the app draws it as one (`OutgoingMailView`: subject, To, all the text, "More" while
+there's some below) with Send and Cancel, in the chat and in Approvals. The two buttons are drawn by the app: the
+system's went unreadable with the Mac's window inactive. Signing up for an exam in chat took five messages after the
+yes, one of them a note to the model ("Don't say it's done yet"): now "Signing you up…" over the errand's card, and
+its words become the result (`Agent.repost`), or a message of its own once the chat has gone on.

@@ -1284,12 +1284,19 @@ final class ChatViewModel: ObservableObject {
     /// (the app restarted, 2026-12-14) lost its Confirm card while its 38 changes waited in Activity. Not an
     /// errand's order or a timed drop: those are confirmed on their own cards.
     private func loadPending(_ id: String) async {
+        #if DEBUG
+        // Screenshots: `-previewMail YES` shows an email waiting for Send. The server doesn't know its id.
+        if UserDefaults.standard.bool(forKey: "previewMail") {
+            pending = [PendingAction(id: -1, summary: "Send email", mail: .sample)]
+            return
+        }
+        #endif
         guard let queue = try? await api.approvals(), id == conversationID, !isActing else { return }
         let now = Date()
         let mine = queue.actions.filter { $0.conversationId == id && $0.detail == nil }
             .filter { a in a.expiresAt.flatMap(Wire.parse).map { $0 > now } ?? true }
         for a in mine { if let at = a.expiresAt.flatMap(Wire.parse) { lapses[a.id] = at } }
-        let shown = mine.map { PendingAction(id: $0.id, summary: $0.summary) }
+        let shown = mine.map { PendingAction(id: $0.id, summary: $0.summary, mail: $0.mail) }
         if shown != pending { pending = shown } else { watchLapse() }
     }
 

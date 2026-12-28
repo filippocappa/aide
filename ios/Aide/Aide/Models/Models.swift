@@ -5,6 +5,18 @@ import Foundation
 struct PendingAction: Codable, Identifiable, Hashable {
     let id: Int
     let summary: String
+    /// An email to send, whole, to draw instead of the summary (which is cut); nil for the rest.
+    var mail: OutgoingMail?
+}
+
+/// An email waiting for your Send (docs/API.md, "Chat": `mail`).
+struct OutgoingMail: Codable, Hashable {
+    /// An answer in a thread, not a new email.
+    let reply: Bool
+    let to: [String]
+    let cc: [String]
+    let subject: String
+    let body: String
 }
 
 struct ChatReply: Decodable {
@@ -2200,6 +2212,8 @@ struct QueuedAction: Decodable, Identifiable, Hashable {
     var expiresAt: String?
     /// What to draw instead of the plain summary: an errand's order. nil for the rest.
     var detail: PurchaseDetail?
+    /// An email to send, whole, to draw instead of the summary; nil for the rest.
+    var mail: OutgoingMail?
 
     /// An order to place: its items, total and address, with the Confirm.
     var purchase: PurchaseDetail? { detail?.kind == "purchase" ? detail : nil }

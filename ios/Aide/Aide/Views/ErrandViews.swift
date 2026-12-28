@@ -562,10 +562,13 @@ struct ErrandCard: View {
         if let id = fresh.conversationId, id == chat.conversationID {
             await chat.loadHistory()
         } else if fresh.conversationId == nil, chat.conversationID != nil {
-            // An errand without a chat of its own (Esse3) posts its result in the chat it was asked from, just after
-            // it stops: this card is in that chat.
-            try? await Task.sleep(for: .seconds(3))
-            await chat.loadHistory()
+            // An errand without a chat of its own (Esse3) says its result in the chat it was asked from, over this
+            // card, once the server has read the bookings: a few seconds after it stops.
+            for wait in [3, 6] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                await chat.loadHistory()
+            }
         }
     }
 
