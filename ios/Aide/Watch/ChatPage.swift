@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Aide's home chat: its last few messages, and Talk, which listens at once (`ListeningView`) and sends what was said
-/// on Send. The keyboard is the small button beside it. From then on the page says where the message is (`TurnRow`):
-/// being written down, on its way, Aide's three dots with what it's doing, the reply as it's written.
+/// Aide's home chat: its last few messages, and Talk in the middle at the bottom, which listens at once
+/// (`ListeningView`); the same spot sends what was said. The keyboard is the small button beside it. From then on the
+/// page says where the message is (`TurnRow`): being written down, on its way, Aide's three dots with what it's doing,
+/// the reply as it's written.
 struct ChatPage: View {
     @EnvironmentObject private var store: WatchStore
     @EnvironmentObject private var dictation: Dictation
@@ -51,38 +52,47 @@ struct ChatPage: View {
             .onChange(of: store.talkError) { _, _ in scroller.scrollTo("end", anchor: .bottom) }
         }
         .navigationTitle("Chat")
-        .toolbar {
-            ToolbarItemGroup(placement: .bottomBar) {
-                TextFieldLink(prompt: Text("Message Aide")) {
-                    Image(systemName: "keyboard")
-                } onSubmit: { text in
-                    Task { await store.send(text) }
-                }
-                .tint(.gray)
-                .disabled(turn != nil)
-                .accessibilityLabel("Type to Aide")
-                Button { Task { await store.listen() } } label: {
-                    Label("Talk", systemImage: "mic.fill")
-                        .labelStyle(.titleAndIcon)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentColor)
-                .controlSize(.large)
-                .doubleTapped()
-                .disabled(turn != nil)
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if turn == nil { talkBar } // Aide at it: the room goes to the reply
         }
+        .ignoresSafeArea(edges: .bottom) // Talk sits at the screen's edge, not above an empty strip
+        .animation(.snappy, value: turn == nil)
         .fullScreenCover(isPresented: Binding(get: { dictation.state == .recording },
                                               set: { if !$0 { dictation.cancel() } })) {
             ListeningView(meter: dictation.meter)
+                .presentationBackground(.black)
         }
         .task { await store.loadChat() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { dictation.cancel() } // never listening behind another app
+            if phase == .background { Task { await store.keepSpoken() } } // never listening behind another app
         }
+    }
+
+    private var talkBar: some View {
+        ZStack {
+            TalkButton(size: 58, busy: false) { Task { await store.listen() } }
+            HStack {
+                TextFieldLink(prompt: Text("Message Aide")) {
+                    Image(systemName: "keyboard")
+                        .font(.footnote)
+                        .frame(width: 38, height: 38)
+                        .background(Color.white.opacity(0.16), in: Circle())
+                } onSubmit: { text in
+                    Task { await store.send(text) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Type to Aide")
+                Spacer()
+            }
+            .padding(.leading, 26) // clear of the screen's round corner
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .background {
+            LinearGradient(colors: [.clear, .black.opacity(0.85), .black], startPoint: .top, endPoint: .bottom)
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     /// Reaching two minutes ends a recording by itself: it's written down with no Send.
@@ -101,26 +111,34 @@ struct ChatPage: View {
     }
 }
 
-/// Aide listening: how loud you are, for how long, and Send. The X (or a swipe down) throws it away.
+/// Aide listening: one big button in the middle that sends, with rings around it that grow with your voice. The X (or
+/// a swipe down) throws it away.
 private struct ListeningView: View {
     @EnvironmentObject private var store: WatchStore
     @EnvironmentObject private var dictation: Dictation
     let meter: Dictation.Meter
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text("Listening")
-                .font(.headline)
-            Waveform(bars: meter.bars)
-                .frame(maxHeight: .infinity)
+        VStack(spacing: 0) {
             Button { Task { await store.sendSpoken() } } label: {
-                Label("Send", systemImage: "arrow.up")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.black)
+                ZStack {
+                    VoiceRings(meter: meter)
+                    Circle()
+                        .fill(Color.accentColor)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 38, weight: .bold))
+                        .foregroundStyle(.black)
+                }
+                .frame(width: 92, height: 92)
+                .contentShape(Circle())
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.accentColor)
+            .buttonStyle(PressedIn())
             .doubleTapped()
+            .accessibilityLabel("Send")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("Listening · tap to send")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -136,23 +154,22 @@ private struct ListeningView: View {
     }
 }
 
-/// The last couple of seconds of the microphone, newest on the right.
-private struct Waveform: View {
-    let bars: [CGFloat]
-    private static let shown = 24
+/// Two rings that follow the voice. The microphone is read 20 times a second; springs carry the rings from one
+/// reading to the next at the screen's own rate, so they never step, and the outer one trails a little.
+private struct VoiceRings: View {
+    let meter: Dictation.Meter
 
     var body: some View {
-        let last = bars.suffix(Self.shown)
-        let row = Array(repeating: 0, count: Self.shown - last.count) + last
-        GeometryReader { space in
-            HStack(spacing: 3) {
-                ForEach(row.indices, id: \.self) { i in
-                    Capsule()
-                        .fill(Color.accentColor)
-                        .frame(height: max(3, row[i] * space.size.height))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let voice = min(1, max(0, (meter.level - 0.2) / 0.55)) // a quiet room is about 0.1, a voice 0.4 to 0.8
+        ZStack {
+            Circle()
+                .fill(Color.accentColor.opacity(0.16))
+                .scaleEffect(1.12 + voice * 0.62)
+                .animation(.spring(duration: 0.55, bounce: 0.1), value: voice)
+            Circle()
+                .fill(Color.accentColor.opacity(0.30))
+                .scaleEffect(1.04 + voice * 0.38)
+                .animation(.spring(duration: 0.32, bounce: 0.15), value: voice)
         }
         .accessibilityHidden(true)
     }
@@ -246,7 +263,7 @@ struct Bubble: View {
     }
 }
 
-/// Under a message that never reached Aide.
+/// Under a message that hasn't gone to Aide: the server couldn't be reached, or two minutes ended the recording.
 private struct UnsentRow: View {
     @EnvironmentObject private var store: WatchStore
     let line: WatchStore.Line
@@ -257,7 +274,7 @@ private struct UnsentRow: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
             Spacer()
-            Button("Try again") { Task { await store.sendAgain(line) } }
+            Button("Send") { Task { await store.sendAgain(line) } }
                 .font(.footnote)
                 .controlSize(.small)
                 .buttonBorderShape(.capsule)
@@ -298,7 +315,7 @@ private struct PendingCard: View {
     }
 }
 
-private extension View {
+extension View {
     /// The Watch's double tap (thumb and finger) presses this button.
     @ViewBuilder func doubleTapped() -> some View {
         if #available(watchOS 11, *) {

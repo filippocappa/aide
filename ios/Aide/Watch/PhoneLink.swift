@@ -119,7 +119,10 @@ final class PhoneRelay: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return fail(.badURL) }
         let session = WCSession.default
-        guard session.activationState == .activated, session.isReachable else { return fail(.cannotConnectToHost) }
+        guard session.activationState == .activated, session.isReachable else {
+            WatchLog.note("the phone is out of reach")
+            return fail(.cannotConnectToHost)
+        }
         if request.value(forHTTPHeaderField: "Accept")?.contains("text/event-stream") == true {
             let id = UUID()
             live = id
@@ -163,6 +166,7 @@ final class PhoneRelay: URLProtocol {
         WCSession.default.sendMessageData(data, replyHandler: then, errorHandler: { [weak self] error in
             guard let self else { return }
             if tries > 1 { return self.send(ask, tries: tries - 1, then: then) }
+            WatchLog.note("the phone didn't take it: \(error.localizedDescription)")
             let timedOut = (error as? WCError)?.code == .messageReplyTimedOut
             self.fail(timedOut ? .timedOut : .cannotConnectToHost)
         })
@@ -199,7 +203,10 @@ final class PhoneRelay: URLProtocol {
 
     private func answer() {
         guard let answer = try? WatchRelay.unpack(received) else { return fail(.cannotParseResponse) }
-        guard answer.error == nil else { return fail(.cannotConnectToHost) }
+        if let error = answer.error {
+            WatchLog.note("the phone couldn't reach the server: \(error)")
+            return fail(.cannotConnectToHost)
+        }
         if passed == nil {
             guard open(status: answer.status, headers: answer.headers) else { return fail(.cannotConnectToHost) }
         }

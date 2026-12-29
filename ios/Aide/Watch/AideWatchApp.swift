@@ -42,6 +42,7 @@ struct AideWatchApp: App {
             .environmentObject(store.dictation)
             .tint(.accentColor)
             .task(id: settings.isConfigured) { await read() }
+            .task { if UserDefaults.standard.bool(forKey: "relayTest") { await store.testRelay() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await read() } } else { store.sendCounts() }
             }

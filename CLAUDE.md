@@ -429,10 +429,13 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 
 watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; complications in `AideWatchWidgets`
 (`.watchkitapp.widgets`): the next event, habits done, Talk to Aide (opens already listening). It opens on a home
-(2026-12-29, `HomePage`): the chat with its microphone, then a tile each for Calendar (two weeks, a day at a time),
-Reminders, Habits and Limits (− and +, shown at once; taps in a row go as one `add`), each a page one tap in.
-- Chat (`ChatPage`): Talk records at once (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send
-  (or a double tap); the keyboard is the small button. `WatchStore.Turn` is where a message is: written down, sending,
+(2026-12-29, `HomePage`): Talk, big and in the middle (`TalkButton`), the chat's last line under it, then a tile each
+for Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, shown at once; taps in a row go as
+one `add`), each a page one tap in, all on one screen without scrolling.
+- Chat (`ChatPage`): Talk records at once (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send,
+  the big button in the middle (or a double tap), with rings that follow the voice (springs between the microphone's
+  20 readings a second: a bar per reading stuttered). At two minutes, or in the background, it stops and what was said
+  waits with its own Send. The keyboard is the small button. `WatchStore.Turn` is where a message is: written down, sending,
   Aide's three dots with the step it's at, the reply as it's written, else "Not sent" with Try again (the same
   `client_id`). A typed turn, so Sonnet on the plan; nothing read aloud. Confirm and Cancel for what it queued.
 - `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
@@ -444,6 +447,13 @@ Reminders, Habits and Limits (− and +, shown at once; taps in a row go as one 
   request (a recording) goes up in pieces, and a streamed reply is passed on as it comes (`WatchRelay.Live`), so the
   phone and the Watch need builds of the same day or later (2026-12-29). When iOS ends the phone's ~30 s in the
   background, the Watch is told at once and follows the chat's `working` instead. No contract of its own.
+- Trying the way through the phone (no simulator has it): `devicectl device process launch --console
+  --terminate-existing --device <watch> com.filippocappa.aide.watchkitapp -- -relayTest YES` (`Watch/RelayTest.swift`:
+  reads, a count of +0, two recordings' worth, a message in a chat of its own, deleted after). Looks in the simulator:
+  `-fakeVoice YES` moves the rings.
+- What the Watch did and which way each call went, with the reason when it failed, is in its own log (`WatchLog`, no
+  words of the user's): `devicectl device copy from --device <watch> --domain-type appDataContainer --domain-identifier
+  com.filippocappa.aide.watchkitapp --source Documents/watch.log --destination <file>`, with the Watch awake.
 - A new watch: Xcode's Device Hub (+ → Pair Nearby Device…) while the watch shows Settings → Privacy & Security →
   Developer Mode; then build the `AideWatch` scheme for the watch once (that registers it), then `Aide`.
 - `APIClient` must stay free of QuartzCore (watchOS has no `CACurrentMediaTime`: its clock is

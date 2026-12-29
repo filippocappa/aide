@@ -174,7 +174,14 @@ final class Dictation: ObservableObject {
             return
         }
         recorder.updateMeters()
+        #if DEBUG && targetEnvironment(simulator)
+        // `-fakeVoice YES`: a voice for looking at the meters where there's none.
+        let t = recorder.currentTime
+        let power = UserDefaults.standard.bool(forKey: "fakeVoice")
+            ? Float(-30 + 14 * sin(t * 7) * sin(t * 1.9) + 5 * sin(t * 23)) : recorder.averagePower(forChannel: 0)
+        #else
         let power = recorder.averagePower(forChannel: 0)
+        #endif
         meter.level = CGFloat(min(1, max(0, (power + 50) / 50)))
         if Int(recorder.currentTime) != Int(meter.elapsed) { meter.elapsed = recorder.currentTime } // the clock
         loudest = max(loudest, Self.bar(power))

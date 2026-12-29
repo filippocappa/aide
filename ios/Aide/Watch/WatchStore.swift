@@ -8,8 +8,8 @@ import WidgetKit
 @MainActor
 final class WatchStore: ObservableObject {
     let settings: AppSettings
-    private let direct: APIClient
-    private let relayed: APIClient
+    let direct: APIClient
+    let relayed: APIClient
 
     @Published private(set) var today: TodayResponse?
     @Published private(set) var habits: [Habit] = []
@@ -65,23 +65,42 @@ final class WatchStore: ObservableObject {
         relayed = APIClient(session: PhoneRelay.session(), config: { [weak settings] in settings?.apiConfig })
         dictation.transcribe = { [weak self] recording in
             guard let self else { return "" }
-            return try await self.call {
+            return try await self.call(from: "transcribe \(recording.count / 1000) KB") {
                 try await $0.transcribe(recording, type: Dictation.type,
                                         language: Locale.preferredLanguages.first ?? "en-US")
             }
         }
-        dictation.onLimit = { [weak self] text in Task { await self?.send(text) } }
+        // Two minutes ended it, not Send: it's shown with its own Send, and goes only on that.
+        dictation.onLimit = { [weak self] in self?.keep($0) }
     }
 
     /// Through the phone first when it's near, else straight; a connection error tries the other way.
     /// `retry` false for a call that mustn't happen twice (a +1) when the first may have reached the server.
-    private func call<T>(retry: Bool = true, _ body: (APIClient) async throws -> T) async throws -> T {
-        let ways = await PhoneLink.shared.waitForPhone() ? [relayed, direct] : [direct, relayed]
+    private func call<T>(retry: Bool = true, from name: String = #function,
+                         _ body: (APIClient) async throws -> T) async throws -> T {
+        let near = await PhoneLink.shared.waitForPhone()
         do {
-            return try await body(ways[0])
+            return try await logged(name, phone: near, body)
         } catch APIError.transport(let message) {
             guard retry else { throw APIError.transport(message) }
-            return try await body(ways[1])
+            return try await logged(name, phone: !near, body)
+        }
+    }
+
+    /// One way of the two, with how it went in the log.
+    private func logged<T>(_ name: String, phone: Bool, _ body: (APIClient) async throws -> T) async throws -> T {
+        let begun = ContinuousClock.now
+        func note(_ how: String) {
+            let took = (ContinuousClock.now - begun).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 2)))
+            WatchLog.note("\(name) \(phone ? "through the phone" : "straight"): \(how), \(took)")
+        }
+        do {
+            let answer = try await body(phone ? relayed : direct)
+            note("ok")
+            return answer
+        } catch {
+            note("failed, \(error)")
+            throw error
         }
     }
 
@@ -320,7 +339,9 @@ final class WatchStore: ObservableObject {
         guard turn == nil, dictation.state == .idle else { return }
         talkError = nil
         Self.feel(.start)
-        if !(await dictation.start()) {
+        let listening = await dictation.start()
+        WatchLog.note(listening ? "listening" : "the microphone didn't start: \(dictation.error ?? "")")
+        if !listening {
             talkError = dictation.error
             Self.feel(.failure)
         }
@@ -329,9 +350,22 @@ final class WatchStore: ObservableObject {
     /// Done talking: what was said is written down, shown, and sent.
     func sendSpoken() async {
         guard turn == nil, dictation.state == .recording else { return }
+        WatchLog.note("Send, after \(Int(dictation.meter.elapsed)) s")
         Self.feel(.stop)
         turn = .writingDown
         await say(await dictation.stop())
+    }
+
+    /// The app went to the background mid-sentence: it stops listening, and what was said waits with its own Send.
+    func keepSpoken() async {
+        guard dictation.state == .recording else { return }
+        WatchLog.note("to the background while listening")
+        if let text = await dictation.stop() { keep(text) }
+    }
+
+    private func keep(_ text: String) {
+        messages.append(Line(mine: true, text: text, unsent: UUID()))
+        Self.feel(.stop)
     }
 
     /// The last recording again, after the server couldn't be reached to write it down.

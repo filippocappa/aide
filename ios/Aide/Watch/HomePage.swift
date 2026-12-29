@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Where the Watch app opens: the chat with Aide and its microphone, then a tile per section with what matters of it
-/// now, so a glance is often enough.
+/// Where the Watch app opens: Talk, big and in the middle, the chat's last line under it, then a tile per section
+/// with what matters of it now, all on one screen.
 struct HomePage: View {
     @EnvironmentObject private var store: WatchStore
     let open: (WatchPage) -> Void
@@ -11,7 +11,8 @@ struct HomePage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 5) {
-                ChatCard(open: { open(.chat) }, talk: talk)
+                TalkButton(size: 76, busy: store.turn != nil, talk: talk)
+                ChatLine { open(.chat) }
                 LazyVGrid(columns: [GridItem(spacing: 5), GridItem()], spacing: 5) {
                     TimelineView(.everyMinute) { context in calendar(now: context.date) }
                     reminders
@@ -26,7 +27,7 @@ struct HomePage: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar) // no title row: the four tiles fit without scrolling
+        .toolbar(.hidden, for: .navigationBar) // no title row: it all fits without scrolling
     }
 
     private func calendar(now: Date) -> some View {
@@ -37,19 +38,19 @@ struct HomePage: View {
         case nil: store.today == nil ? "–" : "Free"
         }
         return Tile(name: "Calendar", icon: "calendar", value: value,
-                    detail: next?.title ?? (store.today == nil ? " " : "Nothing else today")) { open(.calendar) }
+                    detail: next?.title ?? (store.today == nil ? "" : "from now on")) { open(.calendar) }
     }
 
     private var reminders: some View {
         let left = store.reminders.filter { !store.ticked.contains($0.id) }
         return Tile(name: "Reminders", icon: "checklist", value: store.today == nil ? "–" : "\(left.count)",
-                    detail: left.first?.title ?? (store.today == nil ? " " : "None today"), late: left.contains(where: \.overdue)) { open(.reminders) }
+                    detail: left.first?.title ?? (store.today == nil ? "" : "today"), late: left.contains(where: \.overdue)) { open(.reminders) }
     }
 
     private var habits: some View {
         let all = store.habits.filter { !$0.isLimit }
         return Tile(name: "Habits", icon: "repeat", value: all.isEmpty ? "–" : "\(all.filter(\.doneToday).count)/\(all.count)",
-                    detail: all.isEmpty ? " " : "Done today") { open(.habits) }
+                    detail: all.isEmpty ? "" : "done") { open(.habits) }
     }
 
     @ViewBuilder private var limits: some View {
@@ -62,66 +63,77 @@ struct HomePage: View {
     }
 }
 
-/// The chat's last line, or what Aide is doing right now; the microphone goes straight to listening.
-private struct ChatCard: View {
+/// The app's one big button: a tap (or a double tap of thumb and finger) and Aide listens. While Aide is at
+/// something it holds the three dots instead.
+struct TalkButton: View {
+    let size: CGFloat
+    let busy: Bool
+    let talk: () -> Void
+
+    var body: some View {
+        Button(action: talk) {
+            ZStack {
+                Circle()
+                    .fill(busy ? Color.white.opacity(0.14) : Color.accentColor)
+                if busy {
+                    TypingDots()
+                        .scaleEffect(size / 56)
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: size * 0.42, weight: .semibold))
+                        .foregroundStyle(.black)
+                }
+            }
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressedIn())
+        .doubleTapped()
+        .disabled(busy)
+        .accessibilityLabel(busy ? "Aide is working" : "Talk to Aide")
+    }
+}
+
+/// A big round button gives under the finger.
+struct PressedIn: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+/// The chat's last line, or what Aide is doing right now: a tap opens the chat.
+private struct ChatLine: View {
     @EnvironmentObject private var store: WatchStore
     let open: () -> Void
-    let talk: () -> Void
     @ScaledMetric(relativeTo: .caption2) private var lineSize: CGFloat = 12.5
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Image("Pebble")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 16, height: 16)
-                            .foregroundStyle(Color.accentColor)
-                        Text("Aide")
-                            .font(.headline)
-                    }
-                    if let turn = store.turn {
-                        HStack(spacing: 6) {
-                            TypingDots()
-                            Text(turn.label)
-                                .font(.system(size: lineSize))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    } else {
-                        Text(last)
-                            .font(.system(size: lineSize))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        Button(action: open) {
+            HStack(spacing: 5) {
+                Image(systemName: "bubble.left.fill")
+                    .imageScale(.small)
+                    .foregroundStyle(Color.accentColor)
+                Text(store.turn?.label ?? last)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
             }
-            .buttonStyle(.plain)
-            Button(action: talk) {
-                Image(systemName: "mic.fill")
-                    .font(.title3)
-                    .foregroundStyle(.black)
-                    .frame(width: 44, height: 44)
-                    .background(Color.accentColor, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(store.turn != nil)
-            .opacity(store.turn == nil ? 1 : 0.4)
-            .accessibilityLabel("Talk to Aide")
+            .font(.system(size: lineSize))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.12), in: Capsule())
+            .contentShape(Capsule())
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the chat")
     }
 
-    /// The last message on one or two lines, without its markdown.
+    /// The last message on one line, without its markdown.
     private var last: String {
-        guard let line = store.messages.last else { return "Ask Aide anything" }
+        guard let line = store.messages.last else { return "Chat" }
         let text = String(Bubble.markdown(line.text).characters).replacingOccurrences(of: "\n", with: " ")
         return line.mine ? "You: \(text)" : text
     }
@@ -149,16 +161,17 @@ private struct Tile: View {
                 }
                 .font(.system(size: nameSize, weight: .medium)) // "Reminders" fits, in the same size as the others
                 .lineLimit(1)
-                Text(value)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(late ? .orange : .primary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(detail)
-                    .font(.system(size: nameSize))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(value)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(late ? .orange : .primary)
+                        .monospacedDigit()
+                        .fixedSize()
+                    Text(detail)
+                        .font(.system(size: nameSize))
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)
