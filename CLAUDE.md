@@ -46,7 +46,8 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   food turns), `gmail.py` (`gmail_auth.py`: the one-time setup), `drafts.py` (Secretary's reply drafts before the
   evening digest), `mailfinds.py` (#55: every 20 min, mail that a cheap filter takes for a ticket, a booking or a
   parcel goes to the fast model once; tickets, bookings and race places proposed in the home chat with Add
-  (trips in the Transport calendar, races in Run, the rest in the default one; 2026-12-29), parcels in
+  (trips in the Transport calendar, races in Run, the rest in the default one; one left unanswered asked about again
+  in the evening digest, `unanswered`; 2026-12-29), parcels in
   `deliveries`: Today's "On the way", the wake briefing), `serveralerts.py` (#70: every 5 min the usage dashboard's
   limits and machine alerts on cappa, `~/Developer/token`, become `server` pushes that open it; once each, quiet at
   night but for the weekly limit at 95% and a disk nearly full), `scores.py` (Strain, Recovery, Sleep), `weight.py` (readings, the trend, the verdict), `reviews.py`

@@ -7,6 +7,8 @@ preview picks what might be a ticket, a booking or a parcel; only those go to th
   the mail gives no time), becomes a proposed event in Aide's home chat, on the events card with Add (plans.py): never in the calendar until the tap. One already in the calendar
   is left alone; a change (same booking code and leg, another time) proposes the new time and drops the old proposal;
   a cancellation says so in a line, once. The return under the same code is a booking of its own. A push only when it's within two days.
+  One left without an answer is asked about again in the evening digest (`unanswered`): the evening it's found, a
+  week before, and the last two evenings, until it's added, removed or in the calendar some other way.
 - A parcel goes in `deliveries`, kept up to date by the next mails about the same order or tracking number: the
   Today page lists them, the wake-up briefing says what arrives today. One waiting at a pick-up point, or a problem
   with it, gets a line in the home chat (no push).
@@ -43,7 +45,8 @@ CREATE TABLE IF NOT EXISTS mail_trips (    -- tickets and bookings found, to see
     start      TEXT NOT NULL,              -- local date-time
     plan       TEXT,                       -- the proposed plan (ep_…), none when it was in the calendar already
     created_at TEXT NOT NULL,
-    cancelled  INTEGER NOT NULL DEFAULT 0  -- said so already
+    cancelled  INTEGER NOT NULL DEFAULT 0, -- said so already
+    reminded   TEXT                        -- local date of the last evening digest that asked about it
 );
 CREATE TABLE IF NOT EXISTS deliveries (
     id           INTEGER PRIMARY KEY,
@@ -71,6 +74,8 @@ CANDIDATES = 40  # messages listed per scan
 ASKS = 6  # messages sent to the model per scan, at most
 BODY = 6000  # characters of a message the model reads
 SOON = timedelta(days=2)  # an event this close is pushed
+LAST_EVENINGS, WEEK_BEFORE = 2, 7  # days before it that an unanswered find is asked about again
+ASKED = 2  # finds the evening's question names
 STATUSES = ("ordered", "shipped", "out_for_delivery", "ready_for_pickup", "delivered", "cancelled", "problem")
 DONE = ("delivered", "cancelled")
 SHOWN_DONE = timedelta(days=3)  # a delivered parcel stays in the list this long
@@ -135,6 +140,8 @@ class MailFinds:
         conn.executescript(SCHEMA)
         if "cancelled" not in {c["name"] for c in conn.execute("PRAGMA table_info(mail_trips)")}:
             conn.execute("ALTER TABLE mail_trips ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0")
+        if "reminded" not in {c["name"] for c in conn.execute("PRAGMA table_info(mail_trips)")}:
+            conn.execute("ALTER TABLE mail_trips ADD COLUMN reminded TEXT")
 
     @property
     def enabled(self) -> bool:
@@ -290,6 +297,43 @@ class MailFinds:
             except Exception:
                 log.warning("mail finds: the push failed", exc_info=True)
         return plan
+
+    async def unanswered(self, now: datetime) -> list[dict]:
+        """The finds this evening's digest asks about, the soonest first, as their plans' items: proposed and still
+        neither added nor removed, not past, not in the calendar some other way. Each on the evening it's found, a
+        week before and the last two evenings, so it's never forgotten nor nagged about."""
+        if self.plans is None:
+            return []
+        now = now.astimezone(self.tz)
+        today, out = now.date(), []
+        for row in self.conn.execute("SELECT * FROM mail_trips WHERE plan IS NOT NULL AND cancelled = 0 AND start > ? "
+                                     "ORDER BY start, id", (f"{now:%Y-%m-%dT%H:%M}",)).fetchall():
+            plan = self.plans.get(row["plan"])
+            item = next((i for i in plan["items"] if i["status"] == "proposed"), None) if plan else None
+            if item is None:
+                continue
+            start = datetime.fromisoformat(row["start"])
+            left = (start.date() - today).days
+            if row["reminded"] and row["reminded"] != today.isoformat() and left > LAST_EVENINGS and not (
+                    left <= WEEK_BEFORE < (start.date() - date.fromisoformat(row["reminded"])).days):
+                continue
+            if await self._in_calendar(row["title"], start, row["ref"], len(item["start"]) == 10):
+                continue
+            self.conn.execute("UPDATE mail_trips SET reminded = ? WHERE id = ?", (today.isoformat(), row["id"]))
+            out.append({**item, "plan": plan["public_id"]})
+        return out
+
+    def question(self, items: list[dict]) -> str:
+        """What the evening digest opens with about them: at most two by name, so a notification shows it."""
+        said = [f"{i['title']}, {_when(i['start'], self.tz)}" for i in items[:ASKED]]
+        more = len(items) - len(said)
+        return (f"Found in your mail, not in your calendar yet: {'; '.join(said)}"
+                + (f"; and {more} more" if more else "") + f". Add {'it' if len(items) == 1 else 'them'}?")
+
+    def waiting(self, plans: list[str]) -> list[dict]:
+        """The cards' items of those plans that still wait for Add."""
+        found = [p for i in plans if self.plans is not None and (p := self.plans.get(i))]
+        return [c for p in found for c in self.plans.card_items(p) if c["status"] == "proposed"]
 
     def _trip(self, ref: str | None, title: str, start: datetime, cancelled: bool = False) -> dict | None:
         """An earlier find of the same booking: by its code and the same leg (else the same time), since a round trip
@@ -524,6 +568,14 @@ def _local(value) -> datetime | None:
         return datetime.fromisoformat(value[:16]).replace(tzinfo=None)
     except ValueError:
         return None
+
+
+def _when(value: str, tz: ZoneInfo) -> str:
+    """An item's start as the user reads it: "Sat 2 Jan, 20:00", or "Sun 9 May" for a whole day."""
+    if len(value) == 10:
+        return f"{date.fromisoformat(value):%a %-d %b}"
+    at = datetime.fromisoformat(value)
+    return f"{at.astimezone(tz) if at.tzinfo else at:%a %-d %b, %H:%M}"
 
 
 def _day(value) -> str | None:

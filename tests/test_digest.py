@@ -428,8 +428,8 @@ async def test_a_scheduled_digest_is_written_in_the_home_chat_without_its_tags(e
                            "weekly": {**off, "weekday": 1}, "monthly": {**off, "day": 1}})
     posted, pushed = [], []
 
-    async def home_post(kind, text):
-        posted.append((kind, text))
+    async def home_post(kind, text, cards):
+        posted.append((kind, text, cards))
 
     class Push:
         async def send_digest(self, kind, greeting, month=None):
@@ -440,7 +440,7 @@ async def test_a_scheduled_digest_is_written_in_the_home_chat_without_its_tags(e
     for _ in range(50):
         await asyncio.sleep(0)
     task.cancel()
-    assert posted == [("evening", "Tomorrow is light.")] and pushed == ["Tomorrow is light."]
+    assert posted == [("evening", "Tomorrow is light.", [])] and pushed == ["Tomorrow is light."]
 
 
 def test_opening_from_the_digest_doesnt_repeat_a_greeting_already_in_the_home_chat(env):

@@ -975,6 +975,8 @@ picks what might be a ticket, a booking or a parcel, and only those go to the fa
   Run, when there are such, the rest in the default one. The same
   booking at a new time proposes the new one ("…has changed: now …") and drops the old proposal; a cancellation
   drops it, or says so in a line when it was already added. A push comes only when it's within 2 days.
+  One that's neither added nor removed isn't forgotten (since 2026-12-29): the evening digest asks about it again
+  (see Digest), the evening it's found, a week before and the last two evenings, with no push of its own.
 - **A parcel** goes in the deliveries list below, kept up to date by later mail about the same order or tracking
   number. Only waiting at a pick-up point (`ready_for_pickup`) or a `problem` gets a line in the home chat, with a
   `deliveries` attachment and no push. The morning and wake-up digests get a `deliveries` section with what's out
@@ -1071,6 +1073,10 @@ The app skips section types it doesn't know. `404` if none has been generated ye
   `greeting` opens with "What did you eat today? A few words are enough and I'll log it.", so the notification shows it;
   no push of its own. The answer in the home chat is logged as the day's meals. Once food is logged, `GET /v1/digest`
   leaves the question out.
+- **The evening asks about bookings found in mail** (since 2026-12-29) that still wait for Add: its `greeting` has
+  "Found in your mail, not in your calendar yet: Dinner at Da Mino, Sat 2 Jan, 20:00. Add it?" first (after the food
+  question), and the digest's message in the home chat carries their `events` card, each item `proposed` under its own
+  `plan`. `GET /v1/digest` leaves out the ones added or removed since.
 - **Opening a chat with it:** `POST /v1/conversations` with `{"digest": "evening"}` (or `daily`; any kind works)
   uses that kind's stored greeting if it still covers the same days as a digest made now would. Otherwise it makes
   a fresh digest first (5–30 s, not pushed). The app picks `daily` before 17:00 and `evening` after.

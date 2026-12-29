@@ -248,7 +248,8 @@ class DigestService:
         self.home = home
         self.objectives: "ObjectiveStore | None" = None  # set by the app, with the planner
         self.planner: "ObjectivePlanner | None" = None
-        self.deliveries = None  # MailFinds, with mail: parcels arriving today in the morning (#55)
+        self.deliveries = None  # MailFinds, with mail: parcels arriving today in the morning (#55), and in the evening
+        # the bookings found in mail that still wait for Add
         self.drafts: "Drafts | None" = None  # set by the app when mail is connected: the evening drafts replies
         self.whereabouts: "Whereabouts | None" = None  # where the phone is; set by the app when Maps is on
         self.weather: "Weather | None" = None  # weather.Weather: the day's weather in the one-day digests
@@ -259,7 +260,8 @@ class DigestService:
         self.evening_hook: "Callable[[dict], Awaitable[bool]] | None" = None
         # Writes a sent digest's greeting at the end of Aide's home chat (`agent.post`), so opening the app after the
         # notification shows what it said (2026-12-21: the chat only had it after the card's Reply). Set by the app.
-        self.home_post: "Callable[[str, str], Awaitable[None]] | None" = None
+        # With the cards of what the evening asks to add to the calendar, so Add is right under the question.
+        self.home_post: "Callable[[str, str, list[dict]], Awaitable[None]] | None" = None
         self._spots: dict[str, tuple[float, float] | None] = {}  # an address (home, a place) -> where it is
         self.conn.executescript(SCHEMA)
 
@@ -323,13 +325,22 @@ class DigestService:
         if ask_food:
             notes = [*notes, "No food is logged today. The greeting already opens with a question about it, put there for "
                      "you: don't mention food, meals or a food habit yourself."]
+        finds = await self._finds(now) if kind == "evening" else []
+        asked = self.deliveries.question(finds) if finds else ""
+        if finds:
+            notes = [*notes, "The greeting already opens with a question about what was found in their mail and isn't in "
+                     "the calendar, put there for you, so don't mention it yourself: "
+                     f"{'; '.join(i['title'] for i in finds)}."]
         greeting, ahead = await self._write(kind, now, p, sections, later, notes, wake_at)
+        if asked:
+            greeting = f"{asked} {greeting}"
         if ask_food:
             greeting = f"{FOOD_QUESTION} {greeting}"
         texts = [{"type": "text", "title": CLOSING.get(kind, LOOKING_AHEAD)[0], "text": ahead}] if ahead else []
         body = {"kind": kind, "generated_at": now.replace(microsecond=0).isoformat(),
                 "greeting": greeting, "sections": sections + texts}
-        self._store(kind, generated, body)
+        self._store(kind, generated, {**body, "asked": {"text": asked, "plans": [i["plan"] for i in finds]}}
+                    if finds else body)
         activity.record(self.conn, "aide", "digest", activity.DIGESTS.get(kind, f"{kind.capitalize()} digest"), greeting)
         return body
 
@@ -343,7 +354,24 @@ class DigestService:
         made = datetime.fromisoformat(stored["generated_at"]).astimezone(self.tz)
         if stored["greeting"].startswith(FOOD_QUESTION) and not self._no_food(made):  # answered since
             stored = {**stored, "greeting": stored["greeting"][len(FOOD_QUESTION):].strip()}
+        if asked := stored.pop("asked", None):  # what's been added or removed since is no longer asked
+            left = self._cards(asked["plans"])
+            now_asked = self.deliveries.question(left) if left else ""
+            stored["greeting"] = stored["greeting"].replace(asked["text"], now_asked, 1).strip()
         return {**stored, "sections": sections + [s for s in stored["sections"] if s["type"] == "text"]}
+
+    async def _finds(self, now: datetime) -> list[dict]:
+        """Bookings found in mail that the evening asks about (mailfinds.py). Never stops the digest."""
+        if self.deliveries is None:
+            return []
+        try:
+            return await self.deliveries.unanswered(now)
+        except Exception:
+            log.exception("digest: the mail's bookings couldn't be checked")
+            return []
+
+    def _cards(self, plans: list[str]) -> list[dict]:
+        return self.deliveries.waiting(plans) if self.deliveries is not None else []
 
     def _no_food(self, now: datetime) -> bool:
         """Whether nothing they ate is logged on `now`'s food day (needs the food log)."""
@@ -499,7 +527,8 @@ class DigestService:
         if self.home_post is None:
             return
         try:
-            await self.home_post(kind, greeting)
+            asked = (self.latest(kind) or {}).get("asked") or {}
+            await self.home_post(kind, greeting, self._cards(asked.get("plans") or []))
         except Exception:
             log.exception("%s digest: writing it in the home chat failed", kind)
 

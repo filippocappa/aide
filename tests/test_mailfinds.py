@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 
 from aide.agent import Agent
 from aide.db import Database
+from aide.digest import DigestService
+from aide.habits import HabitStore
 from aide.icloud import CalEvent
 from aide.mailfinds import MailFinds, _same_leg, delivery_tools
 from aide.plans import PlanStore
@@ -239,6 +241,69 @@ async def test_an_older_table_gets_the_cancelled_column(db):
     finds(db, Gmail([]))  # again: nothing to add
     await f.event(json.loads(train(LATER, title=OUT, cancelled=True)), "m1", "Trenitalia")
     assert "was cancelled" in f.agent.posts[-1]["text"]
+
+
+async def test_a_find_left_unanswered_is_asked_about_again_but_not_every_evening(db):
+    start = datetime(2027, 2, 13, 14, 0)
+    f = finds(db, Gmail([]))
+    plan = await f.event(json.loads(train(start, what="other", title="ESCP Open Day", ref=None)), "m1", "Eventbrite")
+
+    async def evening(month, day, hour=21):
+        return [i["title"] for i in await f.unanswered(datetime(2027, month, day, hour, tzinfo=ROME))]
+    assert await evening(1, 4) == ["ESCP Open Day"]  # the evening it's found
+    assert await evening(1, 4, 22) == ["ESCP Open Day"]  # the same digest made again
+    assert await evening(1, 5) == await evening(1, 20) == []
+    assert await evening(2, 7) == ["ESCP Open Day"]  # the week before, on the first evening there is
+    assert await evening(2, 8) == await evening(2, 10) == []
+    assert await evening(2, 11) == await evening(2, 12) == ["ESCP Open Day"]  # the last two evenings
+    assert await evening(2, 13) == []  # it's past
+
+    db.conn.execute("UPDATE mail_trips SET reminded = NULL")
+    f.plans.drop(plan["public_id"])  # Remove on the card: never again
+    assert await evening(2, 12) == []
+
+
+async def test_a_find_added_by_hand_isnt_asked_about(db):
+    f = finds(db, Gmail([]))
+    start = LATER.replace(tzinfo=None)
+    await f.event(json.loads(train(start)), "m1", "Trenitalia")
+    f.plans.cal.found.append(CalEvent("e1", "Home", "Train to Milano", start.replace(tzinfo=ROME),
+                                      start.replace(tzinfo=ROME) + timedelta(hours=1)))
+    assert await f.unanswered(NOW) == []
+
+
+async def test_the_evening_digest_asks_and_stops_once_its_added(db, monkeypatch):
+    f = finds(db, Gmail([]))
+    now = datetime.now(ROME)
+    days = [(now + timedelta(days=n)).replace(hour=20, minute=30, second=0, microsecond=0) for n in (5, 6, 8)]
+    plans = [await f.event(json.loads(train(d.replace(tzinfo=None), what="restaurant", title=t, ref=None)), t, "Mail")
+             for d, t in zip(days, ("Dinner at Limonaia", "Barber", "Dentist"))]
+    assert all(plans)
+    service = DigestService(db.conn, Model("Tomorrow is light.\n---\n- x"), "m", ROME, ReminderStore(db.conn),
+                            HabitStore(db.conn, ROME))
+    monkeypatch.setattr(service, "_no_food", lambda now: False)
+    service.deliveries = f
+    posted = []
+
+    async def home_post(kind, text, cards):
+        posted.append((text, [c["title"] for c in cards]))
+    service.home_post = home_post
+    body = await service.generate("evening")
+    when = [f"{d:%a %-d %b, %H:%M}" for d in days]
+    assert body["greeting"] == (f"Found in your mail, not in your calendar yet: Dinner at Limonaia, {when[0]}; Barber, "
+                                f"{when[1]}; and 1 more. Add them? Tomorrow is light.")
+    assert "asked" not in body
+    await service.announce("evening", body["greeting"])
+    assert posted == [(body["greeting"], ["Dinner at Limonaia", "Barber", "Dentist"])]  # Add right under it
+
+    f.plans.drop(plans[0]["public_id"])
+    f.plans.drop(plans[2]["public_id"])
+    view = await service.view("evening")
+    assert view["greeting"] == (f"Found in your mail, not in your calendar yet: Barber, {when[1]}. Add it? "
+                                "Tomorrow is light.")
+    assert "asked" not in view
+    f.plans.drop(plans[1]["public_id"])
+    assert (await service.view("evening"))["greeting"] == "Tomorrow is light."
 
 
 def parcel(**more):
