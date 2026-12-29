@@ -796,4 +796,6 @@ day; what ends by its first noon now belongs to the evening before, in tomorrow'
 messages come with `<><>`": the digest's prompt showed the model its form in angle brackets and only a tag at either end was
 taken off (on 25 December `</greeting> <looking ahead>` went out in the middle); the prompt has none now and any part's tag
 goes. Mail previews kept Gmail's codes (`&#39;`, in 91 of 103 digests) and invites' notes their HTML: both are text now.
-The bedtime plan still counts from home.
+The bedtime plan counted from home as well (up at 7:35 on Christmas for a train from Turin, with the phone in Ivrea, 54
+min away by car): it now leaves from where the phone is, looks again every half hour, and says so and how they'd go. The
+Bedtime lock isn't part of it.

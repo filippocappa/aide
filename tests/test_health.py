@@ -622,6 +622,60 @@ async def test_the_evening_gives_both_times_when_they_may_still_go_home(world):
     assert line.endswith("leave from there by 18:55 (tram, 20 min), or, if they sleep at home, by 18:55 (tram, 20 min).")
 
 
+class FarMaps(CityMaps):
+    """By train from the phone 90 min, from the home address 15; `down` is an origin Maps can't answer for."""
+    down = None
+
+    async def route(self, body):
+        self.bodies.append(body)
+        kind = "phone" if "location" in body["origin"] else "home"
+        if body["travelMode"] == "WALK" or kind == self.down:
+            return None
+        return {"duration": "5400s" if kind == "phone" else "900s", "legs": [{"steps": [{"transitDetails": {
+            "transitLine": {"vehicle": {"name": {"text": "Train"}}}}}]}]}
+
+
+async def test_the_bedtime_plan_leaves_from_where_the_phone_is(world):
+    """2026-12-24: up at 7:35, as from the Turin home, for a train from Turin with them in Ivrea."""
+    evening = MORNING.replace(hour=21)
+    start = (evening + timedelta(days=1)).replace(hour=8, minute=40)
+    maps = FarMaps()
+    d = world([], [], maps).digest
+    d.whereabouts = where = Where(d)
+    train = {"id": "t", "title": "Train", "start": start.isoformat(), "location": "Porta Nuova, Milano"}
+
+    async def leave(at, now=evening):
+        where.location.save(*at, 20, now - timedelta(minutes=5))
+        when, how, origin = await d.leave_at(train, now)
+        return f"{when:%H:%M}", how, origin
+    assert await leave(MILAN) == ("08:15", "train, 15 min", "home")
+    near = (45.40, 8.60)  # 47 km from home: they may go back, the earlier of the two counts
+    assert await leave(near) == ("07:00", "train, 90 min", "phone")
+    asked = len(maps.bodies)
+    assert await leave(near) == ("07:00", "train, 90 min", "phone") and len(maps.bodies) == asked  # not moved: kept
+    assert await leave(MILAN) == ("08:15", "train, 15 min", "home") and len(maps.bodies) == asked  # back home
+    assert (await d.leave_at(train, evening + timedelta(hours=30)))[2] == "home"  # an old fix isn't where they are
+    # Far from home, for something near where they are: only the way from there is looked up.
+    train = {**train, "id": "f", "location": "Firenze Santa Maria Novella"}
+    asked = len(maps.bodies)
+    assert await leave((43.60, 11.45)) == ("07:00", "train, 90 min", "phone")
+    assert [tuple(b["origin"]) for b in maps.bodies[asked:]] == [("location",)] * 2
+
+
+async def test_a_way_maps_couldnt_give_is_asked_again_for_the_bedtime_plan(world):
+    evening = MORNING.replace(hour=21)
+    start = (evening + timedelta(days=1)).replace(hour=8, minute=40)
+    maps = FarMaps()
+    d = world([], [], maps).digest
+    d.whereabouts = Where(d)
+    d.whereabouts.location.save(45.40, 8.60, 20, evening)
+    train = {"id": "t", "title": "Train", "start": start.isoformat(), "location": "Porta Nuova, Milano"}
+    maps.down = "phone"
+    assert (await d.leave_at(train, evening))[2] == "home"
+    maps.down = None
+    assert (await d.leave_at(train, evening))[2] == "phone"
+
+
 async def test_the_evening_at_home_or_with_an_old_fix_leaves_from_home(world):
     for phone, ago in ((MILAN, timedelta(minutes=5)), (FLORENCE, timedelta(hours=30))):
         line, _ = await evening_line(world, "Firenze Santa Maria Novella", phone, ago)

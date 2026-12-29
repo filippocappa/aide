@@ -68,8 +68,8 @@ def env(key):  # noqa: F811
 def make(env, events=(), leave=None):
     db, health, push, live, _ = env
 
-    async def leave_at(e):
-        return leave
+    async def leave_at(e, now):
+        return leave and (*leave, "home")[:3]
     return Bedtime(db.conn, ROME, health, push, live, LockStore(db.conn, ROME), Calendar(events), leave_at)
 
 
@@ -111,9 +111,48 @@ async def test_an_early_start_moves_the_wake_only_when_it_has_to(env):
     plan = await b.plan(WED)
     assert (local(plan["wake"]), plan["earlier_min"], local(plan["bedtime"])) == ("06:35", 40, "22:30")
     assert plan["event"] == {"title": "Exam", "start": eight.isoformat(),
-                             "leave": (eight - timedelta(minutes=40)).isoformat(), "how": "tram, 30 min"}
+                             "leave": (eight - timedelta(minutes=40)).isoformat(), "how": "tram, 30 min", "from": "home"}
     assert plan["why"] == ("In bed by 22:30 to get 7h30 asleep before 8:00 Exam: up at 6:35, 40 min earlier than "
                            "usual.")
+
+
+async def test_away_from_home_it_says_the_wake_is_for_leaving_from_there(env):
+    """2026-12-24, in Ivrea before a train from Turin: up at 7:35, as if they left from the Turin home."""
+    train = datetime(2026, 11, 4, 8, 40, tzinfo=ROME)
+    b = make(env, [event("Train", train)], (datetime(2026, 11, 4, 6, 40, tzinfo=ROME), "train, 90 min", "phone"))
+    b.update_settings(wake_weekdays="08:30")
+    plan = await b.plan(WED)
+    assert (local(plan["wake"]), plan["earlier_min"], plan["event"]["from"]) == ("05:55", 155, "phone")
+    assert plan["why"].endswith("before 8:40 Train: up at 5:55, 2h35 earlier than usual, to leave at 6:40 from where "
+                                "you are now (train, 90 min).")
+    # Three hours earlier at most: then it says what it can't plan.
+    b = make(env, [event("Train", train)], (datetime(2026, 11, 4, 4, 20, tzinfo=ROME), "train, 230 min", "phone"))
+    plan = await b.plan(WED)
+    assert local(plan["wake"]) == "05:30"
+    assert plan["why"].endswith("up at 5:30, 3h00 earlier than usual, but from where you are now you'd have to leave by "
+                                "4:20 (train, 230 min).")
+    # An ordinary morning stays as it was, wherever they are.
+    b = make(env, [event("Train", train)], (datetime(2026, 11, 4, 11, 0, tzinfo=ROME), "tram, 5 min", "phone"))
+    assert (await b.plan(WED))["why"].endswith("up at 8:30 as usual.")
+
+
+async def test_each_plan_asks_again_when_to_leave(env):
+    """They may have moved since the last one: back home by the evening."""
+    train, asked = datetime(2026, 11, 4, 8, 40, tzinfo=ROME), []
+    answers = [(datetime(2026, 11, 4, 6, 40, tzinfo=ROME), "train, 90 min", "phone"),
+               (datetime(2026, 11, 4, 8, 15, tzinfo=ROME), "tram, 15 min", "home")]
+    b = make(env, [event("Train", train)])
+
+    async def leave_at(e, now):
+        asked.append(now)
+        return answers[len(asked) - 1]
+    b.leave_at = leave_at
+    b.update_settings(wake_weekdays="08:30")
+    six = datetime(2026, 11, 3, 18, 0, tzinfo=ROME).astimezone(timezone.utc)
+    assert local((await b.tonight(six))["wake"]) == "05:55"
+    assert local((await b.tonight(six + timedelta(minutes=10)))["wake"]) == "05:55" and len(asked) == 1
+    assert local((await b.tonight(six + timedelta(minutes=31)))["wake"]) == "07:30"
+    assert asked == [six, six + timedelta(minutes=31)]
 
 
 async def test_a_set_wake_wins_and_an_all_day_or_afternoon_event_doesnt_count(env):

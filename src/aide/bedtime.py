@@ -3,8 +3,8 @@
 Waking at about the same time every day counts as much as the hours (the sleep score's consistency part), so the
 wake time is the anchor and the bedtime is what moves. The wake time is the user's own: the median of their last 4
 weeks' wakes, weekdays and weekends apart, or one they set. An early start tomorrow (the first timed event before
-noon: leaving for it, from the wake briefing's travel plan, less the time to get ready) moves it earlier only when
-it has to; a late one never moves it later.
+noon: leaving for it, from the wake briefing's travel plan and from where the phone is tonight when that's away from
+home, less the time to get ready) moves it earlier only when it has to; a late one never moves it later.
 
 The bedtime is the wake time less the night's sleep need (scores.sleep_need: learnt from the nights, plus the day's
 strain and recent shortfall), the usual time awake during the night and a quarter of an hour to fall asleep.
@@ -127,14 +127,14 @@ def usual_awake(days: dict[str, dict], day: date) -> int:
 class Bedtime:
     def __init__(self, conn: sqlite3.Connection, tz: ZoneInfo, health, push=None, live=None, locks=None,
                  events: Callable[[datetime, datetime], Awaitable[list[dict] | None]] | None = None,
-                 leave_at: Callable[[dict], Awaitable[tuple[datetime, str] | None]] | None = None):
+                 leave_at: Callable[[dict, datetime], Awaitable[tuple[datetime, str, str] | None]] | None = None):
         """`events(start, end)`: the calendar's events as event_json, or None when it can't be read.
-        `leave_at(event)`: when to leave for it and how ("tram, 25 min"), or None (digest.DigestService.leave_at)."""
+        `leave_at(event, now)`: when to leave for it, how ("tram, 25 min") and from where ("home" or "phone"), or
+        None (digest.DigestService.leave_at)."""
         self.conn, self.tz, self.health, self.push, self.live, self.locks = conn, tz, health, push, live, locks
         self.events, self.leave_at = events, leave_at
         self.nudges = None  # nudges.Nudges: the evening's nudges per night, for Coach (#84)
         self.conn.executescript(SCHEMA)
-        self._leaves: dict[tuple[str, str], tuple[datetime, str] | None] = {}  # (event id, start) -> leave_at
 
     # -- settings ------------------------------------------------------------------------------------------
 
@@ -184,17 +184,14 @@ class Bedtime:
         timed = [e for e in found or [] if not e["all_day"] and datetime.fromisoformat(e["start"]) >= start]
         return min(timed, key=lambda e: e["start"], default=None)
 
-    async def _leave(self, event: dict) -> tuple[datetime, str] | None:
+    async def _leave(self, event: dict, now: datetime) -> tuple[datetime, str, str] | None:
         if self.leave_at is None:
             return None
-        key = (event["id"], event["start"])
-        if key not in self._leaves:
-            try:
-                self._leaves[key] = await self.leave_at(event)
-            except Exception:
-                log.warning("bedtime: no leave-by time for %r", event["title"], exc_info=True)
-                return None  # not kept: tried again at the next plan
-        return self._leaves[key]
+        try:
+            return await self.leave_at(event, now)
+        except Exception:
+            log.warning("bedtime: no leave-by time for %r", event["title"], exc_info=True)
+            return None
 
     async def plan(self, day: date, now: datetime | None = None) -> dict:
         """The plan for the night ending on the morning of `day`."""
@@ -205,11 +202,12 @@ class Bedtime:
         event, earlier, by = None, 0, None
         if first := await self._first(day):
             start = datetime.fromisoformat(first["start"]).astimezone(self.tz)
-            leave = await self._leave(first)
-            leave_at, how = leave if leave else (start, None)
+            leave = await self._leave(first, now or utcnow())
+            leave_at, how, origin = leave if leave else (start, None, None)
             by = _round_down(leave_at.astimezone(self.tz) - timedelta(minutes=s["ready_min"]))
             event = {"title": first["title"], "start": start.isoformat(),
-                     "leave": leave_at.astimezone(self.tz).isoformat() if leave else None, "how": how}
+                     "leave": leave_at.astimezone(self.tz).isoformat() if leave else None, "how": how,
+                     "from": origin}
             if by < wake:
                 by = max(by, wake - MOST_EARLIER)
                 earlier = round((wake - by).total_seconds() / 60)
@@ -238,7 +236,8 @@ class Bedtime:
 
     def why(self, plan: dict) -> str:
         """'In bed by 23:40 to get 8h10 asleep before tomorrow's 9:00 Lecture: up at 7:20, 40 min earlier than
-        usual.'"""
+        usual.' When it's worked out from where the phone is and moves the wake, it says so and how they'd go: they
+        may be going home, or not by car."""
         bed, wake = _local(plan["bedtime"], self.tz), _local(plan["wake"], self.tz)
         text = f"In bed by {_clock(bed)} to get {hm(plan['need_min'])} asleep"
         e = plan["event"]
@@ -247,6 +246,12 @@ class Bedtime:
             text += f" before {_clock(start)} {e['title']}"
         if earlier := plan["earlier_min"]:
             text += f": up at {_clock(wake)}, {hm(earlier) if earlier >= 60 else f'{earlier} min'} earlier than usual"
+            if e and e.get("from") == "phone":  # not in the plans kept from before 2026-12-29
+                leave = _local(e["leave"], self.tz)
+                if leave > wake:
+                    text += f", to leave at {_clock(leave)} from where you are now ({e['how']})"
+                else:  # more than MOST_EARLIER
+                    text += f", but from where you are now you'd have to leave by {_clock(leave)} ({e['how']})"
         else:
             text += f", up at {_clock(wake)}" + (" as usual" if plan["wake_source"] != "default" else "")
         return text + "."

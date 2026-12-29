@@ -396,7 +396,7 @@ def main() -> None:
 
     # How long to the first place in the morning comes from the digest service (made below), as in the wake briefing.
     bedtime = Bedtime(db.conn, settings.timezone, health, push, live, locks,
-                      calendar_events if cal else None, lambda event: digest.leave_at(event))
+                      calendar_events if cal else None, lambda event, now: digest.leave_at(event, now))
     tools += bedtime_tools(bedtime)
     server_alerts = ServerAlerts(db.conn, settings.timezone, push, settings.usage_dashboard_url,
                                  settings.usage_dashboard_link, settings.server_alerts, bedtime)

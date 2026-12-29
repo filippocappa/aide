@@ -266,6 +266,10 @@ class DigestService:
         # With the cards of what the evening asks to add to the calendar, so Add is right under the question.
         self.home_post: "Callable[[str, str, list[dict]], Awaitable[None]] | None" = None
         self._spots: dict[str, tuple[float, float] | None] = {}  # an address (home, a place) -> where it is
+        # For leave_at, asked every half hour: an event -> how they get there (a model call), and that with where the
+        # phone is (about 1 km; None at home) -> its answer.
+        self._travel: dict[tuple, Travel] = {}
+        self._leaves: dict[tuple, tuple[datetime, str, str]] = {}
         self.conn.executescript(SCHEMA)
 
     # -- settings and storage ------------------------------------------------
@@ -663,22 +667,52 @@ class DigestService:
             return ""
         return f" To be there 10 min early, from {'where their phone is' if fix else 'home'}: {', '.join(parts)}."
 
-    async def leave_at(self, event: dict) -> tuple[datetime, str] | None:
-        """When to leave home for the event (the latest of the ways there, to be 10 min early) and how ("tram, 25
-        min"); None without Maps, a home or a place. For the bedtime plan (bedtime.py)."""
-        if (found := await self._leave(event)) is None:
-            return None
-        when, name, trip = found
-        return when, f"{name}, {round(trip.total_seconds() / 60)} min"
-
-    async def _leave(self, event: dict) -> tuple[datetime, str, timedelta] | None:
+    async def leave_at(self, event: dict, now: datetime | None = None) -> tuple[datetime, str, str] | None:
+        """When to leave for the event to be there 10 min early, how ("tram, 25 min") and from where ("home", or
+        "phone": where it is tonight, away from home); None without Maps, a home or a place. When they may still go
+        home tonight it's the earlier of the two: up too early is the safe mistake. For the bedtime plan
+        (bedtime.py), which asks again every half hour: Maps is asked again only once the phone has moved."""
         if self.maps is None:
             return None
-        plan = await self.travel_plan(event)
+        now = now or utcnow()
+        key = (event["id"], event["start"], event["location"])
+        if key not in self._travel:
+            self._travel[key] = await self.travel_plan(event)
+        plan = self._travel[key]
         place = event["location"] or plan.place
         if not (plan.home and place):
             return None
-        return await self._leave_from({"address": plan.home}, {**event, "location": place}, plan.mode)
+        fix, distance = await self._phone_away(plan.home, now)
+        spot = (key, fix and (round(fix["lat"], 2), round(fix["lon"], 2)))
+        if spot in self._leaves:
+            return self._leaves[spot]
+        ways = await self._ways({**event, "location": place}, plan, fix, distance)
+        origin = min((o for o in ways if ways[o]), key=lambda o: ways[o][0], default=None)
+        if origin is None:
+            return None
+        when, name, trip = ways[origin]
+        found = when, f"{name}, {round(trip.total_seconds() / 60)} min", origin
+        if all(ways.values()):  # else Maps couldn't say for one of them: asked again at the next plan
+            self._leaves[spot] = found
+        return found
+
+    async def _ways(self, event: dict, plan: Travel, fix: dict | None,
+                    distance: float) -> dict[str, tuple[datetime, str, timedelta] | None]:
+        """When to leave for an event (its location filled in), from each place they may set off from: "home", and
+        "phone" when it's away from home tonight (`fix` and `distance`, from _phone_away). Then home is there only if
+        they may still go back tonight: it's under BACK_TONIGHT away, or nearer to the event. None for a way Maps
+        can't say."""
+        ways, home = {}, True
+        if fix:
+            there, spot = await self._spot(event["location"]), await self._spot(plan.home)
+            home = (distance < BACK_TONIGHT or there is None
+                    or metres(*there, *spot) < metres(*there, fix["lat"], fix["lon"]))
+            # How they go from home ("I always walk to uni") says nothing about the way from here, but for the car.
+            here = {"location": {"latLng": {"latitude": fix["lat"], "longitude": fix["lon"]}}}
+            ways["phone"] = await self._leave_from(here, event, plan.mode if plan.mode == "drive" else None)
+        if home:
+            ways["home"] = await self._leave_from({"address": plan.home}, event, plan.mode)
+        return ways
 
     async def _leave_from(self, origin: dict, event: dict, mode: str | None) -> tuple[datetime, str, timedelta] | None:
         start = datetime.fromisoformat(event["start"]).astimezone(self.tz)
@@ -691,39 +725,31 @@ class DigestService:
     async def _leave_tomorrow(self, event: dict, now: datetime) -> str | None:
         """The evening's line on when to leave for one of tomorrow's events. From home, or from where the phone is
         tonight when that's away from home (2026-12-28, in Tuscany: "leave home by 14:35" for a train from Florence,
-        worked out from Piedmont). Home's time is there too when they may still go back tonight: it's under
-        BACK_TONIGHT away, or nearer to the event. None when it isn't a trip or Maps can't say."""
+        worked out from Piedmont), with home's time too when they may still go back tonight (_ways). None when it isn't
+        a trip or Maps can't say."""
         plan = await self.travel_plan(event)
         place = event["location"] or plan.place
         if not (plan.home and place):
             return None
-        event = {**event, "location": place}
         fix, distance = await self._phone_away(plan.home, now)
-        home = True
-        if fix:
-            there, spot = await self._spot(place), await self._spot(plan.home)
-            home = (distance < BACK_TONIGHT or there is None
-                    or metres(*there, *spot) < metres(*there, fix["lat"], fix["lon"]))
+        ways = await self._ways({**event, "location": place}, plan, fix, distance)
 
         def by(found: tuple[datetime, str, timedelta] | None) -> str | None:
             if found is None or found[2] < MIN_TRIP:  # not for something where they already are
                 return None
             return f"by {_clock_text(found[0])} ({found[1]}, {round(found[2].total_seconds() / 60)} min)"
-        from_home = by(await self._leave_from({"address": plan.home}, event, plan.mode)) if home else None
+        from_here, from_home = by(ways.get("phone")), by(ways.get("home"))
         head = f"{event['title']} at {datetime.fromisoformat(event['start']).astimezone(self.tz):%H:%M}: "
         if not fix:
             return f"{head}to be there 10 min early, leave home {from_home}." if from_home else None
-        # How they go from home ("I always walk to uni") says nothing about the way from here, but for the car.
-        here = {"location": {"latLng": {"latitude": fix["lat"], "longitude": fix["lon"]}}}
-        from_here = by(await self._leave_from(here, event, plan.mode if plan.mode == "drive" else None))
-        ways = [w for w in (from_here and f"leave from there {from_here}",
-                            from_home and f"{'or, if they sleep at home, ' if from_here else 'if they sleep at home, leave '}"
-                                          f"{from_home}") if w]
-        if not ways:
+        lines = [w for w in (from_here and f"leave from there {from_here}",
+                             from_home and f"{'or, if they sleep at home, ' if from_here else 'if they sleep at home, leave '}"
+                                           f"{from_home}") if w]
+        if not lines:
             return None
         near = await self.whereabouts.address(fix["lat"], fix["lon"])
         return (f"{head}they're away tonight: their phone is {f'near {near}, ' if near else ''}{distance / 1000:.0f} km "
-                f"from home. To be there 10 min early, {', '.join(ways)}.")
+                f"from home. To be there 10 min early, {', '.join(lines)}.")
 
     async def _evening_lines(self, sections: list[dict], now: datetime) -> list[str]:
         """What the evening greeting needs beyond the cards: tomorrow's start, when to leave for what's away from

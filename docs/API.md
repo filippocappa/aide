@@ -2690,7 +2690,10 @@ time every day counts as much as the hours.
   07:30. Wakes after 14:00 aren't counted.
 - **An early start.** The first timed calendar event before noon that morning: when to leave for it (the wake
   briefing's way: Maps from home, arriving 10 minutes early; without Maps, the event's start) less `ready_min`. If
-  that's before the usual wake, the wake moves to it (3 hours at most). A late start never moves it later.
+  that's before the usual wake, the wake moves to it (3 hours at most). A late start never moves it later. Since
+  2026-12-29, with the phone over 20 km from home (a fix of the last 18 hours), it's when to leave from there; when
+  they may still go home tonight (home under 100 km away, or nearer to the event) the earlier of the two counts, until
+  the next plan finds the phone at home. `why` then says "to leave at 6:40 from where you are now (train, 90 min)".
 - **The bedtime** is the wake less the night's sleep need (`need`, as in the sleep score: learnt from the nights,
   plus the day's strain and recent shortfall), less the usual minutes awake during the night (the median of the
   last 30 nights, at most 60; 20 before there are 5), less 15 minutes to fall asleep; rounded down to 5 minutes.
@@ -2720,13 +2723,14 @@ time every day counts as much as the hours.
   {"date": "2026-11-04", "bedtime": "2026-11-03T22:30:00+01:00", "asleep_by": "2026-11-03T22:45:00+01:00",
    "wake": "2026-11-04T06:35:00+01:00", "usual_wake": "07:15", "wake_source": "learnt", "earlier_min": 40,
    "event": {"title": "Exam", "start": "2026-11-04T08:00:00+01:00", "leave": "2026-11-04T07:20:00+01:00",
-             "how": "tram, 30 min"},
+             "how": "tram, 30 min", "from": "home"},
    "need_min": 450, "need": {"need": 450, "base": 450, "strain": 0, "debt": 0}, "awake_min": 20,
    "nudge_at": "2026-11-03T21:45:00+01:00", "wind_down": false,
    "why": "In bed by 22:30 to get 7h30 asleep before 8:00 Exam: up at 6:35, 40 min earlier than usual."}
   ```
   `date` is the morning it ends on. `wake_source` is `set`, `learnt` or `default`. `event` is the morning's first
-  timed event before noon, or null (`leave` and `how` null without Maps). `earlier_min` is how much it moved the
+  timed event before noon, or null (`leave`, `how` and `from` null without Maps); `from` (since 2026-12-29) is where
+  `leave` is counted from, `home` or `phone` (where the phone is tonight, away from home). `earlier_min` is how much it moved the
   wake (0: it didn't).
 - **Night:** `{"date": "2026-11-03", "planned_bedtime": "…", "planned_asleep": "…", "planned_wake": "…",
   "asleep": "…", "wake": "…", "asleep_off_min": 25, "wake_off_min": 5, "need_min": 450, "asleep_min": 432}`, newest
