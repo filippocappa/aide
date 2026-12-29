@@ -787,3 +787,13 @@ yogurt as fruit, "Reggiano" as eggs), so the fast model sorts each saved food on
 logged since 5 December: the evening digest now opens with "What did you eat today?" when the day has no food, in the
 same notification, and a sentence is enough. Meals go to Apple Health with their fibre, sugar, saturated fat and salt
 when the foods behind them say so.
+
+**Done, server (2026-12-29, the standing look's week):** its ledger of the shadow week (8 tells, at most 2 a day) had two
+mistakes of the evening digest's own. "Leave home by 14:35" for a train from Florence, with the phone in Tuscany: the wake
+briefing looked at where the phone is, the evening never did; now it leaves from there, and gives home's time too when home
+is under 100 km away. And Sunday's film, 22:20 to 01:20, as Monday's "one big thing": the calendar returns what overlaps a
+day; what ends by its first noon now belongs to the evening before, in tomorrow's plan too. In the same evening, "a lot of
+messages come with `<><>`": the digest's prompt showed the model its form in angle brackets and only a tag at either end was
+taken off (on 25 December `</greeting> <looking ahead>` went out in the middle); the prompt has none now and any part's tag
+goes. Mail previews kept Gmail's codes (`&#39;`, in 91 of 103 digests) and invites' notes their HTML: both are text now.
+The bedtime plan still counts from home.

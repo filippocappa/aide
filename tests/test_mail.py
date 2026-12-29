@@ -288,3 +288,11 @@ async def test_a_429_that_goes_on_is_an_error(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         await g.message("m1")
     assert len(asked) == 3
+
+
+async def test_a_preview_is_text_not_html_codes():
+    m = message("m1", "t1", "Bank <b@x.it>", "Bonifico", "ciao")
+    m["snippet"] = "L&#39;importo &amp; Da: Massimo &lt;m@x.it&gt; \u034f \u200c \u034f \u200c fine"
+    g = Gmail("cid", "secret", "rt", httpx.AsyncClient(transport=httpx.MockTransport(FakeGoogle([m]))))
+    assert (await g.message("m1", full=False))["snippet"] == "L'importo & Da: Massimo <m@x.it> fine"
+    assert (await g.thread("t1"))["messages"][0]["snippet"] == "L'importo & Da: Massimo <m@x.it> fine"

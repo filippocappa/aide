@@ -1064,6 +1064,8 @@ The app skips section types it doesn't know. `404` if none has been generated ye
 - **What it covers:** daily = one day, weekly = 7 days, monthly = to the end of the month. The period starts today,
   or tomorrow if the digest is made after 17:00 (so the Sunday 18:00 weekly covers Monday to Sunday). Section
   titles say which ("Today", "Tomorrow", "Next 7 days", "October"; reminders "Due today", "Due in October", …).
+- **Past midnight** (since 2026-12-29): a timed event that began the day before the period and is over by its first noon
+  (a film from 22:20 to 01:20) isn't in the `calendar` section: it belongs to the evening before.
 - **Live data:** `GET /v1/digest` builds the `calendar`, `mail`, `reminders` and `habits` sections again on every
   call, for the period the stored digest covers. Only `greeting`, `generated_at` and the `text` section are from the
   stored, scheduled generation. Completed or deleted reminders never appear. (`POST /v1/digest/run` returns the
@@ -1073,7 +1075,8 @@ The app skips section types it doesn't know. `404` if none has been generated ye
   due time aren't listed.
 - **Mail:** what came into the inbox today, read or unread, newest first, up to 25, with `unread` per item. "Today"
   means since local midnight; for the morning digest, since the previous evening (the evening digest's time,
-  default 22:00).
+  default 22:00). `preview` is plain text (until 2026-12-29 it had Gmail's HTML codes, `L&#39;importo`), and so are
+  the `notes` of every event the API sends (an invite's `<a>` and `<br>` become the address and a new line).
 - **Greeting:** two or three spoken-style sentences: what's coming, what to do, and mail that seems to want an
   answer. No lists, no markdown. It's written to be read as a chat message, e.g. *"Tomorrow is light: the dentist
   at 15:00 and gym at 19:00. Still to do: pay the electricity bill and call Marco. 6 emails today; the one from

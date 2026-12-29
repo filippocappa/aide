@@ -138,7 +138,10 @@ class DayPlanner:
         events = await self._calendar(day)
         for e in events:
             s0, e0 = datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"])
-            lines.append(f"- {s0.astimezone(self.tz):%H:%M}–{e0.astimezone(self.tz):%H:%M} {e['title']}")
+            begins = f"{s0.astimezone(self.tz):%H:%M}–"
+            if s0.astimezone(self.tz).date() < day:  # from the night before: only its end is tomorrow's
+                begins = "until "
+            lines.append(f"- {begins}{e0.astimezone(self.tz):%H:%M} {e['title']}")
         if not events:
             lines.append("- nothing in the calendar")
         due = self._reminders(day)

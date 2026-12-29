@@ -80,10 +80,13 @@ class Gmail:
     async def message(self, message_id: str, full: bool = True) -> dict:
         params = {"format": "full"} if full else {
             "format": "metadata", "metadataHeaders": ["From", "To", "Subject", "Date"]}
-        return await self._request("GET", f"/messages/{message_id}", params=params)
+        return _readable(await self._request("GET", f"/messages/{message_id}", params=params))
 
     async def thread(self, thread_id: str) -> dict:
-        return await self._request("GET", f"/threads/{thread_id}", params={"format": "full"})
+        found = await self._request("GET", f"/threads/{thread_id}", params={"format": "full"})
+        for m in found.get("messages", []):
+            _readable(m)
+        return found
 
     async def send(self, msg: EmailMessage, thread_id: str | None = None) -> dict:
         body = {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
@@ -93,6 +96,18 @@ class Gmail:
 
 
 # -- reading messages ------------------------------------------------------------
+
+
+_PADDING = re.compile(r"[\u00ad\u034f\u200b\u200c\u2007\u2060\ufeff]+")  # what newsletters fill a preview with
+
+
+def _readable(msg: dict) -> dict:
+    """Gmail sends a message's snippet HTML-escaped ("L&#39;importo", 2026-12-29: 91 of 103 digests had such codes in
+    their mail): as text, without the invisible padding."""
+    if msg.get("snippet"):
+        text = _PADDING.sub("", html.unescape(msg["snippet"]))
+        msg["snippet"] = re.sub(r"\s+", " ", text).strip()
+    return msg
 
 
 def headers(msg: dict) -> dict[str, str]:

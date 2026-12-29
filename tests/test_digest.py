@@ -374,10 +374,11 @@ async def test_evening_lines_say_the_start_clashes_and_habits_that_would_slip_tw
     lines = await service._evening_lines([
         {"type": "calendar", "events": [ev("Run", 8, 9), ev("Call", 8, 10), ev("Lecture", 14, 16)]},
         {"type": "habits", "habits": [{"name": "Read", "missed_yesterday": True, "minimum": "one page"},
-                                      {"name": "Gym", "missed_yesterday": False, "minimum": None}]}])
+                                      {"name": "Gym", "missed_yesterday": False, "minimum": None}]}],
+        datetime.now(ROME))
     assert lines == ["Tomorrow starts at 08:00 (Run).", "Clash: Run 08:00–09:00 and Call 08:00–10:00.",
                      "Missed yesterday and not done yet today (never miss twice): Read (two-minute version: one page)."]
-    assert await service._evening_lines([]) == []
+    assert await service._evening_lines([], datetime.now(ROME)) == []
 
 
 async def test_the_evening_digest_goes_out_with_tomorrows_question_in_one_push(env, monkeypatch):
@@ -505,3 +506,55 @@ def test_the_food_question_goes_out_without_the_model_too(env):
     food.delete(food.day(food.today())[0]["id"])
     assert client.post("/v1/digest/run", json={"kind": "evening"}, headers=AUTH).json()["greeting"].startswith(
         f"{FOOD_QUESTION} Good ")
+
+
+@pytest.mark.parametrize("text", [
+    "Morning.\n---\n- x",
+    "<greeting>\nMorning.\n</greeting>\n---\n<looking ahead>\n- x\n</looking ahead>",
+    "Morning.\n</greeting>\n<looking ahead>\n- x",  # 2026-12-25, in the wake-up push and the chat
+    "<greeting>\n\nMorning.\n\n</greeting>\n\n<wrap-up>\n- x\n</wrap-up>",
+    "<greeting: Morning.>\n---\n<looking ahead: - x>",
+    "Morning.\n<Looking ahead>\n- x\n</Looking ahead>",
+    "Morning.\n\n- x",
+    "Morning.\n---\nWrap-up\n- x",  # its title is the app's
+    "Morning.\n---\n**Looking ahead:**\n\n- x",
+])
+def test_no_tag_reaches_the_greeting_however_the_model_wraps_its_parts(text):
+    assert digest_mod._two_parts(text) == ("Morning.", "- x")
+
+
+def test_other_brackets_in_a_greeting_stay():
+    assert digest_mod._two_parts("Under 2 < 3 hours of rain <3 today.") == ("Under 2 < 3 hours of rain <3 today.", "")
+    assert digest_mod._two_parts("") == ("", "")
+
+
+def test_the_prompt_shows_the_model_no_tags_to_copy():
+    text = digest_mod.PROMPT.format_map({"title": "Wrap-up", "closing": digest_mod.CLOSING["evening"][1], "extra": ""})
+    assert "<" not in text and ">" not in text and "a line with only ---" in text
+
+
+class Overlapping(Calendar):
+    """As iCloud answers: every event that overlaps the days asked for."""
+
+    def events(self, start, end):
+        def at(d):
+            return d if isinstance(d, datetime) else datetime.combine(d, time.min, ROME)
+        return [e for e in self._events if at(e.start) < end and at(e.end) > start]
+
+
+async def test_a_film_that_ends_after_midnight_isnt_tomorrows(env):
+    """2026-12-27: Sunday's film, 22:20 to 01:20, was Monday's "one big thing"."""
+    make, _, _ = env
+    tomorrow = datetime(2026, 12, 28, tzinfo=ROME)
+    film = CalEvent("f", "Home", "Avengers", tomorrow - timedelta(minutes=100), tomorrow + timedelta(minutes=80))
+    run = CalEvent("r", "Run", "Easy run", tomorrow + timedelta(hours=13), tomorrow + timedelta(hours=14))
+    fair = CalEvent("t", "Home", "Fair", tomorrow - timedelta(days=1), tomorrow + timedelta(days=1))  # goes on all day
+    trip = CalEvent("d", "Home", "Florence", date(2026, 12, 25), date(2026, 12, 30))
+    _, service, client = make([done("Hi.\n---\n- x"), done("Hi.\n---\n- x")], Overlapping([film, run, fair, trip]))
+    body = await service.generate("evening", tomorrow - timedelta(hours=3))
+    assert {e["title"] for e in body["sections"][0]["events"]} == {"Easy run", "Fair", "Florence"}
+    prompt = client.requests[0]["messages"][0]["content"]
+    assert ("Not one of the period's events, it starts the day before: Avengers, from Sun 27 Dec 22:20 to "
+            "Mon 28 Dec 01:20.") in prompt
+    await service.generate("wake", tomorrow + timedelta(hours=8))  # over by then: nothing about it
+    assert "Avengers" not in client.requests[1]["messages"][0]["content"]

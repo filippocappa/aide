@@ -466,3 +466,12 @@ def test_every_calendar_failing_still_raises():
     c = _icloud({"Home": _DavCal(error=caldav.lib.error.NotFoundError("404"))})
     with pytest.raises(caldav.lib.error.DAVError):
         c.events(at(20, 0), at(21, 0))
+
+
+def test_an_invites_html_notes_are_sent_as_text():
+    from aide.shapes import plain_notes
+    zoom = "https://eu.zoom.us/meeting/register/3cW"
+    assert plain_notes(f'Link: <a href="{zoom}">{zoom}</a><br>Orario: 18.00-19.00') == f"Link: {zoom}\nOrario: 18.00-19.00"
+    assert plain_notes(f'<p>Join <a href="{zoom}">here</a></p>') == f"Join here ({zoom})"
+    for kept in ("", "Bring 2 < 3 pens\n\n\nand <topic>", "a  b"):
+        assert plain_notes(kept) == kept

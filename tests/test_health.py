@@ -582,3 +582,47 @@ async def test_the_health_tool_and_the_evening_digest_have_the_moods(world):
     await w.digest.generate("evening", MORNING.replace(hour=21))
     prompt = w.model.requests[-1]["messages"][0]["content"]
     assert "How they said they felt today" in prompt and "- 21:00 daily mood: slightly unpleasant" in prompt
+
+
+# -- the evening digest, away from home ----------------------------------------
+
+MILAN, IVREA, FLORENCE = (45.4642, 9.19), (45.4669, 7.8763), (43.7764, 11.2480)
+
+
+class CityMaps(Maps):
+    """Finds an address by its city, and takes longer the farther the start: 15 min by tram from a home address."""
+
+    async def locate(self, query, near=None):
+        lat, lon = next((at for city, at in (("Firenze", FLORENCE), ("Ivrea", IVREA)) if city in query), MILAN)
+        return {"name": query, "lat": lat, "lon": lon}
+
+
+async def evening_line(world, place, phone, asked_ago=timedelta(minutes=5)):
+    evening = MORNING.replace(hour=21)
+    start = (evening + timedelta(days=1)).replace(hour=19, minute=25)
+    maps = CityMaps(walk=50, transit=20)
+    w = world([done("Evening.")], [CalEvent("e1", "Uni", "Train", start, start + timedelta(hours=3), place)], maps)
+    w.digest.whereabouts = Where(w.db)
+    w.digest.whereabouts.location.save(*phone, 20, evening - asked_ago)
+    await w.digest.generate("evening", evening)
+    prompt = w.model.requests[-1]["messages"][0]["content"]
+    return next((line for line in prompt.splitlines() if line.startswith("Train at 19:25:")), None), maps
+
+
+async def test_the_evening_leaves_from_where_the_phone_is_when_away(world):
+    """2026-12-28: "leave home by 14:35" for a train from Florence, where they already were."""
+    line, maps = await evening_line(world, "Firenze Santa Maria Novella", (43.60, 11.45))
+    assert line.startswith("Train at 19:25: they're away tonight: their phone is near Piazza di Città 8, Ivrea, ")
+    assert line.endswith("To be there 10 min early, leave from there by 18:55 (tram, 20 min).") and "at home" not in line
+    assert {tuple(b["origin"]) for b in maps.bodies} == {("location",)}  # home's way isn't even looked up
+
+
+async def test_the_evening_gives_both_times_when_they_may_still_go_home(world):
+    line, _ = await evening_line(world, "Politecnico, Milano", (45.40, 8.60))  # 47 km from home
+    assert line.endswith("leave from there by 18:55 (tram, 20 min), or, if they sleep at home, by 18:55 (tram, 20 min).")
+
+
+async def test_the_evening_at_home_or_with_an_old_fix_leaves_from_home(world):
+    for phone, ago in ((MILAN, timedelta(minutes=5)), (FLORENCE, timedelta(hours=30))):
+        line, _ = await evening_line(world, "Firenze Santa Maria Novella", phone, ago)
+        assert line == "Train at 19:25: to be there 10 min early, leave home by 18:55 (tram, 20 min)."

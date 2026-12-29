@@ -152,3 +152,13 @@ async def test_a_thing_on_top_of_study_already_added_is_said(tmp_path):
     out = await tool.handler(items=[{"title": "Gym", "start": f"{s0:%H:%M}", "minutes": 30}])
     assert f"Gym clashes with study already in the calendar (Macroeconomics, {s0:%H:%M}–{e0:%H:%M})" in out
     assert not any(session_course(e["title"]) for e in out.attachment["events"])  # the study is there
+
+
+async def test_what_runs_past_midnight_is_only_its_end_tomorrow(tmp_path):
+    """2026-12-27: "22:20–01:20 Avengers" under tomorrow, for tonight's film."""
+    film = {"id": "f", "title": "Avengers", "calendar": "Home", "all_day": False, "notes": "",
+            "start": datetime.combine(TODAY, time(22, 20), ROME).isoformat(),
+            "end": datetime.combine(TOMORROW, time(1, 20), ROME).isoformat()}
+    _, _, _, _, planner, _, _ = await setup(tmp_path, [film])
+    text, _ = await planner.summary(TOMORROW, evening(21))
+    assert "- until 01:20 Avengers" in text and "22:20" not in text
