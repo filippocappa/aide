@@ -2,8 +2,9 @@
 app. The contract is docs/API.md, "Plans".
 
 A plan is shown in the chat as an events card whose items are `proposed`; nothing is in the calendar until the
-user's tap, which is the confirmation (like sending a mail draft). An item with a course is a review session, added
-through ReviewStore so Professor still follows it.
+user's tap, which is the confirmation (like sending a mail draft); only a confirmed booking found in mail goes in by
+itself (mailfinds.py). An item with a course is a review session, added through ReviewStore so Professor still follows
+it.
 """
 
 import asyncio
@@ -72,9 +73,11 @@ class PlanStore:
             raise KeyError(f"no plan {public_id}")
         return plan
 
-    async def add(self, public_id: str, ids: list[str] | None = None) -> tuple[dict, list[dict]]:
+    async def add(self, public_id: str, ids: list[str] | None = None,
+                  auto: bool = False) -> tuple[dict, list[dict]]:
         """Puts the chosen items (all still proposed, when `ids` is None) in the calendar. Returns the plan and the
-        items added; an item that can't be added keeps `proposed` and gets an `error`."""
+        items added; an item that can't be added keeps `proposed` and gets an `error`. `auto`: by itself, with no
+        tap (a confirmed booking found in mail, mailfinds.py), kept on the item."""
         if self.cal is None:
             raise RuntimeError("There's no calendar on this server.")
         plan = self.find(public_id)
@@ -99,9 +102,31 @@ class PlanStore:
                 continue
             item.pop("error", None)
             item["status"], item["event"] = "added", uid
+            if auto:
+                item["auto"] = True
             added.append(item)
         self._save(plan)
         return plan, added
+
+    async def move(self, public_id: str, item: dict) -> dict | None:
+        """A plan's one event, already added, brought up to date with `item` (its start, end, title, location and
+        notes), when the calendar still has it as it was added. None, with nothing changed, when it was never added, or
+        the user has moved or deleted it since: then it's theirs."""
+        plan = self.get(public_id)
+        old = next((i for i in plan["items"] if i["status"] == "added" and i["event"]), None) if plan else None
+        if old is None or self.cal is None or old.get("course_id") is not None:
+            return None
+        event = await asyncio.to_thread(self.cal.get, old["event"])
+        if event is None or event.start != self._when(old["start"]):
+            return None
+        start, end = self._when(item["start"]), self._when(item["end"])
+        last = end if isinstance(start, datetime) else end + timedelta(days=1)
+        new = {k: item[k] for k in ("title", "location", "notes")
+               if item.get(k) and (getattr(event, k) or "").strip() == (old.get(k) or "").strip()}  # not the user's words
+        await asyncio.to_thread(lambda: self.cal.update(old["event"], start=start, end=last, **new))
+        old.update(new, start=start.isoformat(), end=end.isoformat())
+        self._save(plan)
+        return plan
 
     def drop(self, public_id: str, ids: list[str] | None = None) -> tuple[dict, list[dict]]:
         """The chosen items (all still proposed, when `ids` is None) won't be added. Added ones stay."""

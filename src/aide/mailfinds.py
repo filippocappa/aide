@@ -4,9 +4,12 @@ Every 20 minutes the last two days' mail is looked at once per message. A cheap 
 preview picks what might be a ticket, a booking or a parcel; only those go to the fast model, which says what it is.
 
 - A ticket or booking with a set time (a train, a flight, a table, a doctor), or a place at a race (a whole day when
-  the mail gives no time), becomes a proposed event in Aide's home chat, on the events card with Add (plans.py): never in the calendar until the tap. One already in the calendar
-  is left alone; a change (same booking code and leg, another time) proposes the new time and drops the old proposal;
-  a cancellation says so in a line, once. The return under the same code is a booking of its own. A push only when it's within two days.
+  the mail gives no time), goes in the calendar by itself when the mail says it's confirmed (the user's choice,
+  2026-12-29), with a line in Aide's home chat and its card (Move, Delete). One still to be accepted or confirmed is
+  only proposed there, with Add (plans.py). One already in the calendar is left alone; a change (same booking code and
+  leg, another time) moves the event Aide added, unless the user has touched it, else proposes the new time and drops
+  the old proposal; a cancellation says so in a line, once, and deletes nothing. The return under the same code is a
+  booking of its own. A push only when it's within two days.
   One left without an answer is asked about again in the evening digest (`unanswered`): the evening it's found, a
   week before, and the last two evenings, until it's added, removed or in the calendar some other way.
 - A parcel goes in `deliveries`, kept up to date by the next mails about the same order or tracking number: the
@@ -21,13 +24,14 @@ import json
 import logging
 import re
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parseaddr
 from zoneinfo import ZoneInfo
 
 from .db import utcnow
 from .engine import ask_text
 from .gmail import Gmail, body_text, headers
+from .icloud import unread
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +112,11 @@ a concert, a show, a stay's check-in), or the user's confirmed place at a race o
  "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM or null",
  "location": "<where to be: the departure station or airport, the address; null if none>",
  "notes": "<what's useful on the day, one or two lines: coach and seat, gate, booking code, how many people>",
- "ref": "<the booking code or reservation number, null if none>", "cancelled": false}
+ "ref": "<the booking code or reservation number, null if none>", "cancelled": false, "confirmed": true | false}
+"confirmed": true only when the mail shows the user has it (a ticket issued or paid, a booking, a registration or an \
+appointment confirmed); false when it still has to be accepted, paid or confirmed, is only an invitation or a \
+proposal, is someone else's, or you aren't sure. A new time for a booking they have is confirmed too, unless they \
+have to accept it first.
 Times are local to the place, as the mail gives them. When it gives the day but no time, "start" is only \
 "YYYY-MM-DD" and "end" null: never make a time up. A trip with several legs or a return: the first leg only, \
 unless the mail is only about a later one. "cancelled": true when the mail cancels it.
@@ -233,9 +241,9 @@ class MailFinds:
     # -- tickets and bookings ---------------------------------------------------------------
 
     async def event(self, found: dict, message_id: str, sender: str) -> dict | None:
-        """A ticket or booking: proposed in the home chat, unless it's past, already in the calendar or the same
-        as one proposed. Returns the plan, or None."""
-        title = _text(found.get("title"), 120)
+        """A ticket or booking: in the calendar when the mail says it's confirmed, else proposed, and said in the
+        home chat; not when it's past, already in the calendar or found before. Returns the plan, or None."""
+        title = _no_links(_text(found.get("title"), 120))
         start, day = _local(found.get("start")), None
         if start is None and (only := _day(found.get("start"))):  # the mail gives no time: the whole day
             day = date.fromisoformat(only)
@@ -256,24 +264,20 @@ class MailFinds:
         if before is not None and before["cancelled"] and not (
                 ref and before["start"] == start.isoformat(timespec="minutes")):
             before = None  # booked again after a cancellation: a new find (the same code and time is a late mail)
-        if before is not None and before["start"] == start.isoformat(timespec="minutes"):
+        confirmed = found.get("confirmed") is True
+        plan = self.plans.get(before["plan"]) if before is not None and before["plan"] and self.plans else None
+        status = plan["items"][0]["status"] if plan else None  # proposed, added, or dropped (Remove on the card)
+        again = before is not None and before["start"] == start.isoformat(timespec="minutes")
+        if again and not (confirmed and status == "proposed"):
             return None  # the same booking again (a reminder, the receipt)
-        if before is not None and day and not before["cancelled"] and before["start"][:10] == day.isoformat():
+        if not again and before is not None and day and not before["cancelled"] and before["start"][:10] == str(day):
             return None  # the same day, and this mail says less: the time found before stays
+        if self.plans is None or self.agent is None:
+            return None
         end = _local(found.get("end"))
         if end is None or end <= start:
             end = start + timedelta(hours=1)
-        location, notes = _text(found.get("location"), 200), _text(found.get("notes"), 500)
-        if await self._in_calendar(title, start, ref, day is not None):
-            self._keep_trip(message_id, ref, title, start, None)
-            return None
-        if self.plans is None or self.agent is None:
-            return None
-        if before is not None and before["plan"]:  # changed: the old time won't be added
-            try:
-                self.plans.drop(before["plan"])
-            except KeyError:
-                pass
+        location, notes = _no_links(_text(found.get("location"), 200)), _no_links(_text(found.get("notes"), 500))
         calendar = await self._calendar_for(found.get("what"))
         if calendar is None:
             return None
@@ -281,15 +285,47 @@ class MailFinds:
                 "end": day.isoformat() if day else end.isoformat(timespec="minutes"),
                 "calendar": calendar, "location": location or "",
                 "notes": "\n".join(n for n in (notes, f"From {sender}'s mail.") if n)}
-        plan = self.plans.propose(self.agent.home_chat(), "secretary", [item])
+        moved = None
+        if confirmed and status == "added" and not before["cancelled"]:
+            try:
+                moved = await self.plans.move(before["plan"], item)
+            except Exception:
+                log.warning("mail finds: the changed booking couldn't be moved", exc_info=True)
+        if moved is not None:
+            plan = moved
+        else:
+            there = await self._in_calendar(title, start, ref, day is not None)
+            if status == "proposed" and not again:  # changed: the old time won't be added
+                self.plans.drop(before["plan"])
+            if there:
+                if not again:
+                    self._keep_trip(message_id, ref, title, start, before["plan"] if before is not None else None)
+                return None
+            if not again:
+                plan = self.plans.propose(self.agent.home_chat(), "secretary", [item])
+            # By itself only when the calendar could be read, and never one the user has moved, deleted or removed.
+            if confirmed and there is False and (before is None or status == "proposed"):
+                try:
+                    plan, _ = await self.plans.add(plan["public_id"], auto=True)
+                except Exception:
+                    log.warning("mail finds: the booking couldn't be added", exc_info=True)
+            if again and plan["items"][0]["status"] != "added":
+                return None  # still on its card, and the evening digest asks
+        added = plan["items"][0]["status"] == "added"
         self._keep_trip(message_id, ref, title, start, plan["public_id"])
         when = (f"{start:%a %-d %b}" if day else f"{start:%a %-d %b, %H:%M}") + (f" at {location}" if location else "")
-        if before is not None:
+        if moved is not None:
+            text = f"{title} has changed: now {when}. I've moved it in your calendar."
+        elif added:
+            text = f"Added to your calendar from your mail: {title}, {when}."
+        elif before is not None:
             text = f"{title} has changed: now {when}. Add the new time to the calendar?"
         else:
             text = f"Found in your mail: {title}, {when}. Add it to the calendar?"
         await self.agent.post(self.agent.home_chat(),
-                              f"[Found in mail from {sender}: plan {plan['public_id']}, not in the calendar until Add.]",
+                              f"[Found in mail from {sender}: plan {plan['public_id']}, "
+                              + (f"in the calendar as event {plan['items'][0]['event']}.]" if added
+                                 else "not in the calendar until Add.]"),
                               text, [{"type": "events", "events": self.plans.card_items(plan)}], by="secretary")
         if self.push is not None and start - now < SOON:
             try:
@@ -322,6 +358,24 @@ class MailFinds:
             self.conn.execute("UPDATE mail_trips SET reminded = ? WHERE id = ?", (today.isoformat(), row["id"]))
             out.append({**item, "plan": plan["public_id"]})
         return out
+
+    async def added(self, now: datetime) -> list[str]:
+        """What went in the calendar by itself since the evening before and is still there, for the evening digest."""
+        since = (now.astimezone(timezone.utc) - timedelta(days=1)).isoformat()
+        rows = self.conn.execute("SELECT DISTINCT plan FROM mail_trips WHERE plan IS NOT NULL AND cancelled = 0 "
+                                 "AND created_at > ?", (since,)).fetchall() if self.plans is not None else []
+        items = [i for r in rows if (p := self.plans.get(r["plan"])) for i in p["items"]
+                 if i["status"] == "added" and i.get("auto")]
+        return [f"{i['title']}, {_when(i['start'], self.tz)}" for i in sorted(items, key=lambda i: i["start"])
+                if await self._still_there(i["event"])]
+
+    async def _still_there(self, uid: str) -> bool:
+        """Whether an event Aide added is still in the calendar (yes when it can't be read)."""
+        try:
+            return await asyncio.to_thread(self.plans.cal.get, uid) is not None
+        except Exception:
+            log.warning("mail finds: an event couldn't be read", exc_info=True)
+            return True
 
     def question(self, items: list[dict]) -> str:
         """What the evening digest opens with about them: at most two by name, so a notification shows it."""
@@ -360,11 +414,14 @@ class MailFinds:
                                                         plan, utcnow().isoformat()))
 
     async def _cancelled(self, before: dict, title: str, sender: str) -> None:
-        proposed = False
+        proposed, card, gone = False, None, False
         if before["plan"] and self.plans is not None:
             try:
                 plan, dropped = self.plans.drop(before["plan"])
                 proposed = bool(dropped)
+                if uid := next((i["event"] for i in plan["items"] if i["status"] == "added"), None):
+                    gone = not await self._still_there(uid)
+                    card = None if gone else [{"type": "events", "events": self.plans.card_items(plan)}]
             except KeyError:
                 pass
         if self.agent is None:
@@ -372,16 +429,22 @@ class MailFinds:
         start = datetime.fromisoformat(before["start"])
         if proposed:
             text = f"{title} on {start:%a %-d %b} was cancelled, so I took it off the card."
+        elif card:
+            text = (f"{title} on {start:%a %-d %b} was cancelled ({sender}). It's in your calendar: tap it to delete it, "
+                    "or say so and I'll take it out.")
+        elif gone:
+            text = f"{title} on {start:%a %-d %b} was cancelled ({sender}). It's no longer in your calendar."
         else:
             text = (f"{title} on {start:%a %-d %b} was cancelled ({sender}). If it's in your calendar, "
                     "say so and I'll take it out.")
         await self.agent.post(self.agent.home_chat(), f"[Cancelled, from mail: {before['title']} {before['start']}]",
-                              text, by="secretary")
+                              text, card, by="secretary")
 
-    async def _in_calendar(self, title: str, start: datetime, ref: str | None, whole_day: bool = False) -> bool:
+    async def _in_calendar(self, title: str, start: datetime, ref: str | None, whole_day: bool = False) -> bool | None:
         """Whether the booking is there already: its code in an event, or a word of its title in one at that time
         (any on that day, when the mail gave no time). The copy Google makes by itself of a booking in Gmail doesn't
-        count: it's in the Google account's calendar, which Aide only reads."""
+        count: it's in the Google account's calendar, which Aide only reads. None when a calendar
+        couldn't be read, so it may be there."""
         cal = self.plans.cal if self.plans is not None else None
         if cal is None:
             return False
@@ -391,7 +454,7 @@ class MailFinds:
             events = await asyncio.to_thread(cal.events, *around)
         except Exception:
             log.warning("mail finds: the calendar couldn't be read", exc_info=True)
-            return False
+            return None
         words = _words(title)
         for e in events:
             if GMAILS_COPY in (e.notes or "").lower():
@@ -405,7 +468,7 @@ class MailFinds:
                 e_start = e_start.astimezone(self.tz) if e_start.tzinfo else e_start.replace(tzinfo=self.tz)
                 if abs(e_start - at) <= timedelta(minutes=30) and words & _words(e.title):
                     return True
-        return False
+        return None if unread(events) else False
 
     async def _calendar_for(self, what) -> str | None:
         """A trip in "Transport", a race in "Run" when the user has them, else the default calendar, else the first."""
@@ -558,6 +621,11 @@ def _text(value, limit: int) -> str | None:
     if not isinstance(value, str) or not (value := " ".join(value.split())) or value.lower() in ("null", "none"):
         return None
     return value[:limit]
+
+
+def _no_links(text: str | None) -> str | None:
+    """Without the web addresses: an event made by itself never carries a link from a mail."""
+    return re.sub(r"[ \t]*\S*(?:https?://|www\.)\S*", "", text, flags=re.I).strip() or None if text else None
 
 
 def _local(value) -> datetime | None:

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -8,7 +9,7 @@ from aide.agent import Agent
 from aide.db import Database
 from aide.digest import DigestService
 from aide.habits import HabitStore
-from aide.icloud import CalEvent
+from aide.icloud import CalEvent, Events
 from aide.mailfinds import MailFinds, _same_leg, delivery_tools
 from aide.plans import PlanStore
 from aide.reminders import ReminderStore
@@ -22,14 +23,29 @@ LATER = (NOW + timedelta(days=9)).replace(hour=20, minute=30, second=0, microsec
 
 
 class Calendar:
+    down, unread = False, ()
+
     def __init__(self, events=()):
-        self.found, self.made = list(events), []
+        self.found = list(events)
 
     def calendars(self):
         return ["Personal", "Work"]
 
     def events(self, start, end):
-        return [e for e in self.found if start <= e.start < end]
+        if self.down:
+            raise OSError("iCloud is down")
+        return Events([e for e in self.found if start <= e.start < end], self.unread)
+
+    def get(self, uid):
+        return next((e for e in self.found if e.uid == uid), None)
+
+    def create(self, calendar, title, start, end, location="", notes=""):
+        self.found.append(CalEvent(f"new{len(self.found)}", calendar, title, start, end, location, notes))
+        return self.found[-1]
+
+    def update(self, uid, **new):
+        self.found = [replace(e, **new) if e.uid == uid else e for e in self.found]
+        return self.get(uid)
 
 
 class Home:
@@ -241,6 +257,140 @@ async def test_an_older_table_gets_the_cancelled_column(db):
     finds(db, Gmail([]))  # again: nothing to add
     await f.event(json.loads(train(LATER, title=OUT, cancelled=True)), "m1", "Trenitalia")
     assert "was cancelled" in f.agent.posts[-1]["text"]
+
+
+def sure(start=LATER, **more):
+    return json.loads(train(start, confirmed=True, **more))
+
+
+async def test_a_confirmed_booking_goes_in_the_calendar_by_itself(db):
+    f = finds(db, Gmail([]))
+    plan = await f.event(sure(TOMORROW, notes="Coach 5 https://evil.example/pay", location="www.x.it Porta Nuova"), "m1",
+                         "Trenitalia")
+    [event] = f.plans.cal.found
+    assert event.title == "Train Torino → Milano (FR 9512)" and event.start == TOMORROW.replace(tzinfo=ROME)
+    assert event.location == "Porta Nuova" and event.notes == "Coach 5\nFrom Trenitalia's mail."  # no links
+    [post] = f.agent.posts
+    assert post["text"].startswith("Added to your calendar from your mail: Train Torino → Milano (FR 9512), ")
+    assert f"in the calendar as event {event.uid}" in post["note"] and f.push.sent == [post["text"]]
+    [card] = post["attachments"][0]["events"]
+    assert (card["status"], card["event"], card["plan"]) == ("added", event.uid, plan["public_id"])
+    assert await f.event(sure(TOMORROW), "m2", "Trenitalia") is None  # the receipt
+    assert len(f.plans.cal.found) == len(f.agent.posts) == 1
+    assert await f.unanswered(NOW) == []
+
+
+@pytest.mark.parametrize("confirmed", [False, None, "true", 1])
+async def test_one_not_confirmed_is_only_proposed(db, confirmed):
+    f = finds(db, Gmail([]))
+    await f.event(json.loads(train(LATER, confirmed=confirmed)), "m1", "Giulia")
+    assert f.plans.cal.found == [] and "Add it to the calendar?" in f.agent.posts[0]["text"]
+
+
+async def test_a_request_goes_in_once_its_confirmed_unless_it_was_removed(db):
+    f = finds(db, Gmail([]))
+    plan = await f.event(json.loads(train(LATER)), "m1", "Dentist")
+    assert (await f.event(sure(), "m2", "Dentist"))["public_id"] == plan["public_id"]
+    assert len(f.plans.cal.found) == 1 and f.agent.posts[-1]["text"].startswith("Added to your calendar")
+    other = await f.event(json.loads(train(LATER + timedelta(days=1), ref="X2", title="Barber")), "m3", "Barber")
+    f.plans.drop(other["public_id"])  # Remove on the card
+    assert await f.event(sure(LATER + timedelta(days=1), ref="X2", title="Barber"), "m4", "Barber") is None
+    assert len(f.plans.cal.found) == 1
+
+
+async def test_nothing_goes_in_when_the_calendar_cant_be_read_or_written(db):
+    f = finds(db, Gmail([]))
+    f.plans.cal.down = True
+    await f.event(sure(), "m1", "Trenitalia")
+    assert f.plans.cal.found == [] and "Add it to the calendar?" in f.agent.posts[-1]["text"]
+    f.plans.cal.down, f.plans.cal.unread = False, ("Transport",)  # it may be in the one that's missing
+    await f.event(sure(LATER + timedelta(days=1), ref="X1"), "m1b", "Trenitalia")
+    assert f.plans.cal.found == [] and "Add it to the calendar?" in f.agent.posts[-1]["text"]
+    f.plans.cal.unread = ()
+
+    def create(*a, **k):
+        raise OSError("no")
+    f.plans.cal.create = create
+    await f.event(sure(LATER + timedelta(days=2), ref="X2"), "m2", "Trenitalia")
+    assert "Add it to the calendar?" in f.agent.posts[-1]["text"]
+    assert f.agent.posts[-1]["attachments"][0]["events"][0]["status"] == "proposed"
+
+
+@pytest.mark.parametrize("minutes", [10, 120])  # ten minutes: near enough to look like the same event
+async def test_a_changed_booking_is_moved_with_the_users_notes_kept(db, minutes):
+    f = finds(db, Gmail([]))
+    plan = await f.event(sure(), "m1", "Trenitalia")
+    f.plans.cal.update("new0", notes="Bring the charger")
+    later = LATER + timedelta(minutes=minutes)
+    moved = await f.event(sure(later, notes="Coach 2", location="Torino Porta Susa"), "m2", "Trenitalia")
+    [event] = f.plans.cal.found
+    assert moved["public_id"] == plan["public_id"]
+    assert event.start == later.replace(tzinfo=ROME) and event.end == event.start + timedelta(hours=1)
+    assert (event.location, event.notes) == ("Torino Porta Susa", "Bring the charger")
+    assert f.agent.posts[-1]["text"].endswith("I've moved it in your calendar.")
+    assert f.agent.posts[-1]["attachments"][0]["events"][0]["start"] == event.start.isoformat()
+    again = LATER + timedelta(hours=5)  # and once more
+    assert await f.event(sure(again), "m3", "Trenitalia") is not None
+    assert [e.start for e in f.plans.cal.found] == [again.replace(tzinfo=ROME)]
+
+
+async def test_a_change_of_an_event_the_user_moved_or_deleted_is_asked(db):
+    f = finds(db, Gmail([]))
+    await f.event(sure(), "m1", "Trenitalia")
+    event = f.plans.cal.update("new0", start=LATER.replace(tzinfo=ROME) - timedelta(days=1))
+    await f.event(sure(LATER + timedelta(hours=3)), "m2", "Trenitalia")
+    assert f.plans.cal.found == [event]
+    assert f.agent.posts[-1]["text"].endswith("Add the new time to the calendar?")
+    await f.event(sure(ref="X2", title="Dinner"), "m3", "TheFork")
+    f.plans.cal.found.pop()
+    await f.event(sure(LATER + timedelta(hours=1), ref="X2", title="Dinner"), "m4", "TheFork")
+    assert f.plans.cal.found == [event] and f.agent.posts[-1]["text"].endswith("Add the new time to the calendar?")
+
+
+async def test_an_all_day_race_gets_its_time(db):
+    f = finds(db, Gmail([]))
+    day = LATER.date()
+    await f.event({**RACE, "start": day.isoformat(), "confirmed": True}, "m1", "Winning Time")
+    [event] = f.plans.cal.found
+    assert (event.start, event.end) == (day, day + timedelta(days=1))
+    f.plans.cal.events = lambda a, b: []  # an all-day event against a time
+    await f.event({**RACE, "start": f"{day}T09:00", "confirmed": True}, "m2", "Winning Time")
+    [event] = f.plans.cal.found
+    assert event.start == datetime(day.year, day.month, day.day, 9, tzinfo=ROME)
+
+
+async def test_a_cancelled_booking_in_the_calendar_is_left_for_the_user_to_delete(db):
+    f = finds(db, Gmail([]))
+    await f.event(sure(), "m1", "Trenitalia")
+    await f.event(sure(cancelled=True), "m2", "Trenitalia")
+    assert len(f.plans.cal.found) == 1 and "tap it to delete it" in f.agent.posts[-1]["text"]
+    assert f.agent.posts[-1]["attachments"][0]["events"][0]["event"] == f.plans.cal.found[0].uid
+    await f.event(sure(ref="X2", title="Dinner"), "m3", "TheFork")
+    f.plans.cal.found.pop()
+    await f.event(sure(ref="X2", title="Dinner", cancelled=True), "m4", "TheFork")
+    assert "no longer in your calendar" in f.agent.posts[-1]["text"] and not f.agent.posts[-1]["attachments"]
+
+
+async def test_the_evening_digest_is_told_what_went_in(db, monkeypatch):
+    f = finds(db, Gmail([]))
+    now = datetime.now(ROME)
+    dinner, dentist = [(now + timedelta(days=n)).replace(hour=20, minute=0, second=0, microsecond=0, tzinfo=None)
+                       for n in (5, 6)]
+    await f.event(sure(dentist, ref=None, title="Dentist"), "m1", "Studio")
+    await f.event(sure(dinner, ref=None, title="Dinner at Limonaia"), "m2", "TheFork")
+    await f.event(json.loads(train(dentist + timedelta(days=1), ref=None, title="Barber")), "m3", "Barber")
+    assert await f.added(now) == [f"Dinner at Limonaia, {dinner:%a %-d %b, %H:%M}",
+                                  f"Dentist, {dentist:%a %-d %b, %H:%M}"]
+    assert await f.added(now + timedelta(days=2)) == []
+    f.plans.cal.found.pop(0)  # deleted since
+    model = Model("Tomorrow is light.\n---\n- x")
+    service = DigestService(db.conn, model, "m", ROME, ReminderStore(db.conn), HabitStore(db.conn, ROME))
+    monkeypatch.setattr(service, "_no_food", lambda now: False)
+    service.deliveries = f
+    body = await service.generate("evening")
+    asked = json.dumps(model.requests[-1], ensure_ascii=False, default=str)
+    assert f"if one is wrong): Dinner at Limonaia, {dinner:%a %-d %b, %H:%M}." in asked
+    assert body["greeting"].startswith("Found in your mail, not in your calendar yet: Barber")
 
 
 async def test_a_find_left_unanswered_is_asked_about_again_but_not_every_evening(db):

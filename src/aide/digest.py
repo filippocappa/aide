@@ -331,6 +331,9 @@ class DigestService:
             notes = [*notes, "The greeting already opens with a question about what was found in their mail and isn't in "
                      "the calendar, put there for you, so don't mention it yourself: "
                      f"{'; '.join(i['title'] for i in finds)}."]
+        if kind == "evening" and self.deliveries and (added := await self._added(now)):
+            notes = [*notes, "Put in their calendar by you today from bookings in their mail (say so in a few words, so "
+                     f"they can tell you if one is wrong): {'; '.join(added)}."]
         greeting, ahead = await self._write(kind, now, p, sections, later, notes, wake_at)
         if asked:
             greeting = f"{asked} {greeting}"
@@ -368,6 +371,14 @@ class DigestService:
             return await self.deliveries.unanswered(now)
         except Exception:
             log.exception("digest: the mail's bookings couldn't be checked")
+            return []
+
+    async def _added(self, now: datetime) -> list[str]:
+        """Bookings from mail that went in the calendar by themselves today. Never stops the digest."""
+        try:
+            return await self.deliveries.added(now)
+        except Exception:
+            log.exception("digest: the bookings added from mail couldn't be checked")
             return []
 
     def _cards(self, plans: list[str]) -> list[dict]:

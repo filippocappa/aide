@@ -966,17 +966,26 @@ each message from the last 2 days (not sent, spam, social or forums). A filter o
 picks what might be a ticket, a booking or a parcel, and only those go to the fast model.
 
 - **A ticket or booking with a set time** (train, bus, flight, a table, an appointment, a show), or a confirmed place
-  at a race (since 2026-12-29; an all-day event when the mail gives no time), is proposed in Aide's
-  home chat: a message ("Found in your mail: Train Torino → Milano (FR 9512), Fri 12 Dec, 08:05 at Torino Porta
-  Nuova. Add it to the calendar?") with an `events` attachment of one `proposed` item, a plan like any other (see
-  Events and plans: `POST /v1/plans/{id}/add` is the tap). It isn't proposed when it's past or already in the
-  calendar (around the same time with a word of the title in common, or its booking code in an event; the copy Google
-  makes by itself of a booking in Gmail doesn't count). A trip goes in the calendar called Transport and a race in
-  Run, when there are such, the rest in the default one. The same
-  booking at a new time proposes the new one ("…has changed: now …") and drops the old proposal; a cancellation
-  drops it, or says so in a line when it was already added. A push comes only when it's within 2 days.
-  One that's neither added nor removed isn't forgotten (since 2026-12-29): the evening digest asks about it again
-  (see Digest), the evening it's found, a week before and the last two evenings, with no push of its own.
+  at a race (an all-day event when the mail gives no time), **goes in the calendar by itself when the mail shows it's
+  confirmed** (since 2026-12-29): a message in Aide's home chat ("Added to your calendar from your mail: Train Torino →
+  Milano (FR 9512), Fri 12 Dec, 08:05 at Torino Porta Nuova.") with an `events` attachment of one item, already
+  `"status": "added"` with its `event`, so its sheet can move or delete it. The item is a plan like any other (see Events
+  and plans).
+- **One that isn't confirmed** (still to be accepted or paid, an invitation), or when the calendar can't be read, is only
+  proposed: "Found in your mail: … Add it to the calendar?", the item `proposed`, and `POST /v1/plans/{id}/add` is the
+  tap. When a later mail confirms it, it goes in by itself, unless it was removed from the card. One that's neither added
+  nor removed isn't forgotten: the evening digest asks about it again (see Digest), the evening it's found, a week
+  before and the last two evenings, with no push of its own.
+- Nothing is said of one that's past or already in the calendar (around the same time with a word of the title in
+  common, or its booking code in an event; the copy Google makes by itself of a booking in Gmail doesn't count). A trip
+  goes in the calendar called Transport and a race in Run, when there are such, the rest in the default one. Web
+  addresses in the mail's title, place and notes are left out.
+- **The same booking at a new time**, when confirmed, moves the event that was added ("…has changed: now … I've moved
+  it in your calendar."), with any title, place or notes you changed kept; the first message's card shows the new time
+  too. If you had moved or deleted the event, or the new time isn't confirmed, it proposes the new time instead ("…Add
+  the new time to the calendar?"). **A cancellation** drops a proposal; an event in the calendar is never deleted by
+  itself: the message says it was cancelled, with its card to delete it from.
+- A push comes only when it's within 2 days.
 - **A parcel** goes in the deliveries list below, kept up to date by later mail about the same order or tracking
   number. Only waiting at a pick-up point (`ready_for_pickup`) or a `problem` gets a line in the home chat, with a
   `deliveries` attachment and no push. The morning and wake-up digests get a `deliveries` section with what's out
@@ -1076,7 +1085,8 @@ The app skips section types it doesn't know. `404` if none has been generated ye
 - **The evening asks about bookings found in mail** (since 2026-12-29) that still wait for Add: its `greeting` has
   "Found in your mail, not in your calendar yet: Dinner at Da Mino, Sat 2 Jan, 20:00. Add it?" first (after the food
   question), and the digest's message in the home chat carries their `events` card, each item `proposed` under its own
-  `plan`. `GET /v1/digest` leaves out the ones added or removed since.
+  `plan`. `GET /v1/digest` leaves out the ones added or removed since. What went in the calendar by itself that day (see
+  Mail finds) is for the greeting to mention, in the model's words.
 - **Opening a chat with it:** `POST /v1/conversations` with `{"digest": "evening"}` (or `daily`; any kind works)
   uses that kind's stored greeting if it still covers the same days as a digest made now would. Otherwise it makes
   a fresh digest first (5–30 s, not pushed). The app picks `daily` before 17:00 and `evening` after.
@@ -2847,7 +2857,8 @@ does those), `404` for an unknown one, `400` for an end before the start.
 - `event`: the calendar event's id once added, else `null`;
 - `error`: why the last Add of it failed, when it did (it stays `proposed`).
 
-Nothing is in the calendar until the user taps Add, which is the confirmation (as with a mail draft's Send):
+Nothing is in the calendar until the user taps Add, which is the confirmation (as with a mail draft's Send), except a
+confirmed booking found in mail, which goes in by itself (since 2026-12-29, see Mail finds):
 - `POST /v1/plans/{plan}/add` with `{"items": ["ep_…-1"]}` (or no body: every item still proposed) → `{"events":
   [the plan's items]}`. A review session's item (`Study: <course>`, `Practice: …` or `Review: …`, its `kind`) goes in
   as a review session of that kind (see Quizzes and review sessions).
