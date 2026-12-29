@@ -175,7 +175,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   its ledger (`considered`: nothing, watch with `until`, prepared, tell; nothing prepared or told twice), with only the
   tools that read (`READS` in `agents.py`), `draft_reply` and `note`. Its mode (`/v1/standing`, Settings →
   Standing look): `shadow` (the default, the trial week: it posts and pushes nothing, `tell` only in the ledger),
-  `on` (a look's tells as one message in the home chat, 2 looks a day, 1 of them pushed when a tell asks), `off`.
+  `on` (since 2026-12-29: a look's tells as one message in the home chat, 2 looks a day, 1 of them pushed when a tell asks), `off`.
   `ssh cappa 'cd ~/Developer/aide && uv run --no-sync python -m aide.standing 7'` reads the ledger. Event triggers
   wait for its review. `AIDE_STANDING=off` leaves it out.
 - `routines.py`: routines (an agent's scheduled job, posting in its own chat, its log, and the same message in Aide's
