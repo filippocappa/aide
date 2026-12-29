@@ -30,8 +30,8 @@ struct CalendarPage: View {
                         }
                     }
                 } else if store.error == nil {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
+                    PlaceholderBlock(height: 44)
+                    PlaceholderBlock(height: 44)
                 }
                 if let error = store.error {
                     Text(error)

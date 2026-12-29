@@ -13,7 +13,15 @@ struct LimitsPage: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
-                ForEach(store.habits.filter(\.isLimit)) { LimitCard(habit: $0) }
+                let limits = store.habits.filter(\.isLimit)
+                ForEach(limits) { LimitCard(habit: $0) }
+                if store.dayLoading {
+                    PlaceholderBlock(height: 116)
+                } else if limits.isEmpty, store.today != nil {
+                    Text("No limits yet. Ask Aide to set one.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle("Limits")

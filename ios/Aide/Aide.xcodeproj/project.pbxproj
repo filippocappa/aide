@@ -332,6 +332,7 @@
 		C09D1B1769A15612EC00F4D0 /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */; };
 		C17EE2E7835D816567186F11 /* VoiceRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D96D63869DFE84C458843AE7 /* VoiceRound.swift */; };
 		C24F2E73A92BACD6109776BA /* LockMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0ED3D94C12E8FE5324793C80 /* LockMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C36FA9EC6BBEA8BD1F119F7A /* Placeholders.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABDA100AE4536A4E901396F /* Placeholders.swift */; };
 		C3942029599C11D03CC6388F /* Columns.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF01ED5407EDD683110116BF /* Columns.swift */; };
 		C5018E9FDE0C54B6F23F2CD2 /* BedtimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C7557E4884EAD2417AE8DA /* BedtimeView.swift */; };
 		C50A5BF7CF96BC46D9ACB631 /* LectureRecorderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14EA91472361A6FFD6974E45 /* LectureRecorderViews.swift */; };
@@ -749,6 +750,7 @@
 		A3773AC18005BE46D24F03F3 /* PebbleProps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PebbleProps.swift; sourceTree = "<group>"; };
 		A399EC1761C8FCBCAB193971 /* AppTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTabs.swift; sourceTree = "<group>"; };
 		A9B460E43DC41726DAA0D2B8 /* HeartSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartSummary.swift; sourceTree = "<group>"; };
+		AABDA100AE4536A4E901396F /* Placeholders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Placeholders.swift; sourceTree = "<group>"; };
 		AB1BD6CD4D4C474584D9A8A2 /* ReleaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseViews.swift; sourceTree = "<group>"; };
 		ACCD638FA0D9F230CF15238B /* LockShield.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LockShield.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADE4DEA766E09C8CD558DC9B /* WidgetSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSupport.swift; sourceTree = "<group>"; };
@@ -971,6 +973,7 @@
 				42AF356C49DB32653C1592C8 /* Info.plist */,
 				450CA9F1FE359AB3DFF546DA /* LimitsPage.swift */,
 				BE0E0604A9DF3603D19C51F8 /* PhoneLink.swift */,
+				AABDA100AE4536A4E901396F /* Placeholders.swift */,
 				9A40E90396E8CE50FB64AC5D /* RelayTest.swift */,
 				27D3C30838B3CD807ADFBF0F /* RemindersPage.swift */,
 				87DFDA5D24389104175AAE32 /* WatchLog.swift */,
@@ -1869,6 +1872,7 @@
 				E741086F00FAA95634516DFA /* LimitsPage.swift in Sources */,
 				04E21924EFE952DA5B654278 /* Models.swift in Sources */,
 				BBDA94A633A314FF8481D068 /* PhoneLink.swift in Sources */,
+				C36FA9EC6BBEA8BD1F119F7A /* Placeholders.swift in Sources */,
 				A9B02B22C8D2AC42DAD1EFB4 /* RelayTest.swift in Sources */,
 				767DC13E724AA449B74B383A /* RemindersPage.swift in Sources */,
 				869BDF6EF5D894054FE68355 /* ScreenLock.swift in Sources */,

@@ -12,6 +12,10 @@ struct ChatPage: View {
         ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    if store.chatLoading {
+                        PlaceholderBlock(height: 30).padding(.leading, 60)
+                        PlaceholderBlock(height: 62).padding(.trailing, 20)
+                    }
                     ForEach(store.messages) { line in
                         Bubble(text: line.text, mine: line.mine)
                             .id(line.id)
@@ -68,14 +72,7 @@ struct ChatPage: View {
     }
 
     private var talkBar: some View {
-        Button { Task { await store.listen() } } label: {
-            Label("Talk", systemImage: "mic.fill")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.black)
-                .frame(width: 124, height: 44)
-                .background(Color.accentColor, in: Capsule())
-                .contentShape(Capsule())
-        }
+        Button { Task { await store.listen() } } label: { Pill(text: "Talk", icon: "mic.fill") }
         .buttonStyle(PressedIn())
         .doubleTapped()
         .accessibilityLabel("Talk to Aide")
@@ -104,46 +101,96 @@ struct ChatPage: View {
     }
 }
 
-/// Aide listening: one big button in the middle that sends, with rings around it that grow with your voice. The X (or
-/// a swipe down) throws it away.
+/// Aide listening: your voice as it comes in, and Send where Talk was. The X (or a swipe down) throws it away.
 private struct ListeningView: View {
     @EnvironmentObject private var store: WatchStore
     @EnvironmentObject private var dictation: Dictation
     let meter: Dictation.Meter
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button { Task { await store.sendSpoken() } } label: {
-                ZStack {
-                    VoiceRings(meter: meter)
-                    Circle()
-                        .fill(Color.accentColor)
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 38, weight: .bold))
-                        .foregroundStyle(.black)
+        VoiceWave(meter: meter)
+            .frame(maxWidth: .infinity)
+            .frame(height: 84)
+            .frame(maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button { Task { await store.sendSpoken() } } label: { Pill(text: "Send", icon: "arrow.up") }
+                    .buttonStyle(PressedIn())
+                    .doubleTapped()
+                    .padding(.bottom, 10)
+            }
+            .ignoresSafeArea(edges: .bottom) // on the very spot of the Talk pill
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Throw away", systemImage: "xmark") { dictation.cancel() }
+                        .tint(.gray)
                 }
-                .frame(width: 92, height: 92)
-                .contentShape(Circle())
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text(Duration.seconds(meter.elapsed), format: .time(pattern: .minuteSecond))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
-            .buttonStyle(PressedIn())
-            .doubleTapped()
-            .accessibilityLabel("Send")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text("Listening · tap to send")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+    }
+}
+
+/// The voice as bars coming in from the right, one every tenth of a second, drawn at the screen's own rate: where they
+/// are comes from the clock, not from when a reading arrived, and they're shown a little after they're heard, so a late
+/// reading never makes them stop and jump. Each grows in as it enters. Dots while it hears nothing.
+private struct VoiceWave: View {
+    let meter: Dictation.Meter
+    private static let width: CGFloat = 4, gap: CGFloat = 3
+    /// How long after it's heard a bar comes in.
+    private static let behind: TimeInterval = 0.2
+    /// How many bars' time one takes to grow to its height.
+    private static let growing = 3.0
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let bars = meter.bars, count = meter.count, started = meter.started
+            Canvas { context, size in
+                Self.draw(bars, count: count, started: started, in: context, size: size, at: timeline.date)
+            }
         }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Throw away", systemImage: "xmark") { dictation.cancel() }
-                    .tint(.gray)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Text(Duration.seconds(meter.elapsed), format: .time(pattern: .minuteSecond))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.2),
+                                     .init(color: .black, location: 0.92), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
+        .accessibilityLabel("Listening")
+    }
+
+    private static func draw(_ bars: [CGFloat], count: Int, started: Date, in context: GraphicsContext, size: CGSize,
+                             at now: Date) {
+        let step = width + gap
+        let first = count - bars.count // the oldest bar still kept
+        // Where the wave is, in bars since the start. Bar i is due at i + 1, just off the right edge then.
+        let at = min((now.timeIntervalSince(started) - behind) / Dictation.barEvery, Double(count) + 1)
+        var i = Int(at.rounded(.up)) - 1
+        while true {
+            let age = at - Double(i + 1)
+            let x = size.width - CGFloat(age) * step
+            guard x + width > 0 else { break }
+            let level = i >= first && i < count ? bars[i - first] : 0
+            let grown = min(1, max(0, age / growing))
+            let height = width + level * (size.height - width) * CGFloat(grown * grown * (3 - 2 * grown))
+            let bar = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
+            context.fill(Path(roundedRect: bar, cornerRadius: width / 2),
+                         with: .color(Color.accentColor.opacity(i >= 0 ? 1 : 0.3)))
+            i -= 1
         }
+    }
+}
+
+/// Talk, and Send in its place: the page's one button.
+private struct Pill: View {
+    let text: LocalizedStringKey
+    let icon: String
+
+    var body: some View {
+        Label(text, systemImage: icon)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.black)
+            .frame(width: 124, height: 44)
+            .background(Color.accentColor, in: Capsule())
+            .contentShape(Capsule())
     }
 }
 
@@ -153,27 +200,6 @@ private struct PressedIn: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
-    }
-}
-
-/// Two rings that follow the voice. The microphone is read 20 times a second; springs carry the rings from one
-/// reading to the next at the screen's own rate, so they never step, and the outer one trails a little.
-private struct VoiceRings: View {
-    let meter: Dictation.Meter
-
-    var body: some View {
-        let voice = min(1, max(0, (meter.level - 0.2) / 0.55)) // a quiet room is about 0.1, a voice 0.4 to 0.8
-        ZStack {
-            Circle()
-                .fill(Color.accentColor.opacity(0.16))
-                .scaleEffect(1.12 + voice * 0.62)
-                .animation(.spring(duration: 0.55, bounce: 0.1), value: voice)
-            Circle()
-                .fill(Color.accentColor.opacity(0.30))
-                .scaleEffect(1.04 + voice * 0.38)
-                .animation(.spring(duration: 0.32, bounce: 0.15), value: voice)
-        }
-        .accessibilityHidden(true)
     }
 }
 

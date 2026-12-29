@@ -29,6 +29,11 @@ final class WatchStore: ObservableObject {
     /// Where what was just said is: nil when Aide isn't at anything.
     @Published private(set) var turn: Turn?
     @Published private(set) var talkError: String?
+    /// The chat was read, or couldn't be: until then the pages show its placeholder.
+    @Published private var chatRead = false
+    var chatLoading: Bool { !chatRead && messages.isEmpty }
+    /// Today and the habits haven't been read yet (nor failed to).
+    var dayLoading: Bool { today == nil && error == nil }
     /// The microphone on the Talk page: what was said, written down by the server.
     let dictation = Dictation()
     private var homeID: String?
@@ -278,6 +283,7 @@ final class WatchStore: ObservableObject {
     func loadChat() async {
         guard settings.isConfigured else { return }
         let before = talked
+        defer { if !Task.isCancelled { chatRead = true } }
         do {
             let id = try await home()
             let history = try await call { try await $0.history(limit: 6, conversationID: id) }

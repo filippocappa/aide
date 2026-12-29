@@ -107,7 +107,6 @@ final class Dictation: ObservableObject {
         meter.started = Date()
         meter.stopped = nil
         loudest = 0
-        ticks = 0
         self.box = box
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -185,18 +184,18 @@ final class Dictation: ObservableObject {
         meter.level = CGFloat(min(1, max(0, (power + 50) / 50)))
         if Int(recorder.currentTime) != Int(meter.elapsed) { meter.elapsed = recorder.currentTime } // the clock
         loudest = max(loudest, Self.bar(power))
-        ticks += 1
-        if Double(ticks) * 0.05 >= Self.barEvery - 0.001 { // the timer ticks every 50 ms: a bar every two
-            meter.bars.append(loudest)
-            if meter.bars.count > Self.barsKept { meter.bars.removeFirst(meter.bars.count - Self.barsKept) }
-            meter.count += 1
-            loudest = 0
-            ticks = 0
-        }
+        // As many bars as are due by the clock, not by the ticks: after a tick that never came (a busy moment) the
+        // waveform would stay a bar behind, and move in steps from then on.
+        let due = Int((Date().timeIntervalSince(meter.started) + 0.002) / Self.barEvery)
+        guard due > meter.count else { return }
+        let missing = min(due - meter.count, Self.barsKept)
+        meter.bars.append(contentsOf: Array(repeating: loudest, count: missing))
+        if meter.bars.count > Self.barsKept { meter.bars.removeFirst(meter.bars.count - Self.barsKept) }
+        meter.count = due
+        loudest = 0
     }
 
     private var loudest: CGFloat = 0
-    private var ticks = 0
 
     /// A bar's height from the meter's dB: a quiet room (about -45 dB and under) flat, a voice up to the top.
     static func bar(_ power: Float) -> CGFloat {

@@ -41,22 +41,21 @@ struct HomePage: View {
     private var reminders: some View {
         let left = store.reminders.filter { !store.ticked.contains($0.id) }
         return Tile(name: "Reminders", icon: "checklist", value: store.today == nil ? "–" : "\(left.count)",
-                    detail: left.first?.title ?? (store.today == nil ? " " : "None today"), late: left.contains(where: \.overdue)) { open(.reminders) }
+                    detail: left.first?.title ?? (store.today == nil ? " " : "None today"),
+                    late: left.contains(where: \.overdue)) { open(.reminders) }
     }
 
     private var habits: some View {
         let all = store.habits.filter { !$0.isLimit }
         return Tile(name: "Habits", icon: "repeat", value: all.isEmpty ? "–" : "\(all.filter(\.doneToday).count)/\(all.count)",
-                    detail: all.isEmpty ? " " : "Done today") { open(.habits) }
+                    detail: store.today == nil ? " " : all.isEmpty ? "None yet" : "Done today") { open(.habits) }
     }
 
-    @ViewBuilder private var limits: some View {
-        let all = store.habits.filter(\.isLimit)
-        if let first = all.first {
-            let count = store.count(of: first), most = first.cadence.max ?? 1
-            Tile(name: "Limits", icon: "gauge.with.needle", value: "\(count)/\(most)", detail: first.name,
-                 late: count > most) { open(.limits) }
-        }
+    private var limits: some View {
+        let first = store.habits.first(where: \.isLimit)
+        let count = first.map(store.count(of:)) ?? 0, most = first?.cadence.max ?? 1
+        return Tile(name: "Limits", icon: "gauge.with.needle", value: first == nil ? "–" : "\(count)/\(most)",
+                    detail: first?.name ?? (store.today == nil ? " " : "None yet"), late: count > most) { open(.limits) }
     }
 }
 
@@ -91,11 +90,12 @@ private struct ChatCard: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text(last)
+                    Text(store.chatLoading ? "The last thing said in the chat, on two lines" : last)
                         .font(.system(size: lineSize))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                        .placeholder(store.chatLoading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,8 +117,9 @@ private struct ChatCard: View {
     }
 }
 
-/// A section: its name, the one number that matters, and what it's about.
+/// A section: its name, the one number that matters, and what it's about; a placeholder of both until they're read.
 private struct Tile: View {
+    @EnvironmentObject private var store: WatchStore
     let name: String
     let icon: String
     let value: String
@@ -139,16 +140,18 @@ private struct Tile: View {
                 }
                 .font(.system(size: nameSize, weight: .medium)) // "Reminders" fits, in the same size as the others
                 .lineLimit(1)
-                Text(value)
+                Text(store.dayLoading ? "0/00" : value)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(late ? .orange : .primary)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(detail)
+                    .placeholder(store.dayLoading)
+                Text(store.dayLoading ? "What it is" : detail)
                     .font(.system(size: nameSize))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .placeholder(store.dayLoading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)

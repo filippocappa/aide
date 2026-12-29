@@ -16,8 +16,10 @@ struct RemindersPage: View {
                     Task { await store.tick(reminder) }
                 }
             }
-            if store.reminders.isEmpty {
-                Text(store.today == nil ? "Loading…" : "Nothing due today.")
+            if store.dayLoading {
+                ForEach(0..<3, id: \.self) { _ in PlaceholderRow() }
+            } else if store.reminders.isEmpty, store.today != nil {
+                Text("Nothing due today.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

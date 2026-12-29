@@ -20,7 +20,9 @@ struct HabitsPage: View {
                 } header: {
                     Text("\(habits.filter(\.doneToday).count) of \(habits.count) done")
                 }
-            } else if !store.loading {
+            } else if store.dayLoading {
+                ForEach(0..<3, id: \.self) { _ in PlaceholderRow() }
+            } else if store.today != nil {
                 Text("No habits yet. Ask Aide to start one.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

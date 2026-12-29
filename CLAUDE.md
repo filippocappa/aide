@@ -431,11 +431,12 @@ watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; compl
 (`.watchkitapp.widgets`): the next event, habits done, Talk to Aide (opens already listening). It opens on a home
 (2026-12-29, `HomePage`): the chat first (its last line; no microphone there, the user's choice), then a tile each for
 Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, shown at once; taps in a row go as one
-`add`), each a page one tap in, all on one screen without scrolling.
+`add`), each a page one tap in, all on one screen without scrolling. Until something is read its place shows a
+breathing placeholder of the same size (`Placeholders.swift`; `dayLoading`, `chatLoading`), never a hole.
 - Chat (`ChatPage`): one Talk pill at the bottom, in the middle, no keyboard. It records at once
-  (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send, one big button in the middle (or a double
-  tap), with rings that follow the voice (springs between the microphone's 20 readings a second: a bar per reading
-  stuttered). At two minutes, or in the background, it stops and what was said waits with its own Send.
+  (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send, in Talk's place (or a double tap),
+  under the voice's waveform (`VoiceWave`: a bar every 0.1 s, where they are worked out from the clock and drawn at the
+  screen's rate, 0.2 s behind so a late reading never stops them). At two minutes, or in the background, it stops and what was said waits with its own Send.
   `WatchStore.Turn` is where a message is: written down, sending, Aide's three dots with the step it's at, the reply as
   it's written, else "Not sent" with Send (the same `client_id`). With the wrist down watchOS freezes the app at once,
   so what sends runs in `awake` (`performExpiringActivity`, ~30 s). A typed turn, so Sonnet on the plan; nothing read
@@ -452,7 +453,7 @@ Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, 
 - Trying the way through the phone (no simulator has it): `devicectl device process launch --console
   --terminate-existing --device <watch> com.filippocappa.aide.watchkitapp -- -relayTest YES` (`Watch/RelayTest.swift`:
   reads, a count of +0, two recordings' worth, a message in a chat of its own, deleted after). Looks in the simulator:
-  `-fakeVoice YES` moves the rings.
+  `-fakeVoice YES` moves the waveform.
 - What the Watch did and which way each call went, with the reason when it failed, is in its own log (`WatchLog`, no
   words of the user's): `devicectl device copy from --device <watch> --domain-type appDataContainer --domain-identifier
   com.filippocappa.aide.watchkitapp --source Documents/watch.log --destination <file>`, with the Watch awake.

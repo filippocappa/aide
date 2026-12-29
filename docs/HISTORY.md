@@ -759,3 +759,10 @@ from the Watch had reached the server that day, so the Watch keeps a small log o
 (`WatchLog`), and `-relayTest YES` tries the way through the phone on the real pair. It passed there: reads, a count, a
 12 KB recording in 1 s and a 120 KB one in 7 s, a message answered in about 4 s. On the first tries the app had been
 frozen with the wrist down: a message, a recording or a count now asks watchOS for the time to finish.
+
+**Done, app (2026-12-29, the last round):** the rings weren't it either: "I wanted the wave of my voice, only smoother".
+The bars are back, sliding by the clock as on the phone, each growing in, Send where Talk was; in the simulator they
+stay within a quarter of a pixel of a steady pace. The bars themselves are now counted by the clock too (`Dictation`,
+the phone's and the Mac's as well): after a skipped timer tick the waveform stayed a bar behind and moved in steps from
+then on. The Limits tile only appeared once the habits were read, a hole in the home until then: every tile, the
+chat's card and each page now show a breathing placeholder of the same size while they load.
