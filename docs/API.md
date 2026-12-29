@@ -270,7 +270,8 @@ data: { the usual /v1/chat body, including the whole "team" }
   Failures before it starts (401, 400…) are plain HTTP errors as usual.
 - A server that doesn't know `stream` answers plain JSON; the app checks `Content-Type` and handles both.
 - A quiet turn (an agent asked, a long tool) gets a comment line `: ping` every 15 s (since 2026-10-29), so the
-  connection stays open; skip lines that start with `:`.
+  connection stays open; skip lines that start with `:`. Since 2026-12-29 one also comes first, at once: the server
+  has the message ("Sending…" is over).
 - **The turn goes on if the app hangs up** (the app in the background, the network gone): the server finishes it
   and saves it as usual. Meanwhile `GET /v1/history` for that chat has `working` (below); once it's gone, the reply
   is in the history. If the app hung up and the agent's Live Activity is gone too, the reply comes as a `message`

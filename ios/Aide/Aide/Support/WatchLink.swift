@@ -15,6 +15,8 @@ final class WatchLink: NSObject {
     private var watching: AnyCancellable?
     /// Answers too big for one message, until the Watch has asked for all their parts (or two minutes).
     private var answers: [UUID: (parts: [Data], at: Date)] = [:]
+    /// Requests coming up in pieces (a recording), until the last one is here (or two minutes).
+    private var asking: [UUID: (pieces: [Int: Data], at: Date)] = [:]
 
     /// At launch (also a background one: a request from the Watch wakes the app).
     func start(settings: AppSettings) {
@@ -37,15 +39,47 @@ final class WatchLink: NSObject {
         try? session.updateApplicationContext(context)
     }
 
+    /// Answers the Watch, awake in the background as long as iOS allows (about 30 s). A longer reply is cut there and
+    /// the Watch told at once, so it follows the chat instead of waiting for an answer that can't come.
+    private func answer(_ data: Data, _ reply: @escaping (Data) -> Void) {
+        let work = Task { await self.relay(data) }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "watch relay") { work.cancel() }
+        Task {
+            reply(await work.value)
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
     /// What the Watch asks: a request to make, answered with its first part, or another part of the last answer.
     private func relay(_ data: Data) async -> Data {
         guard let ask = try? WatchRelay.decode(WatchRelay.Ask.self, from: data) else { return Data() }
         if let next = ask.next { return part(next.index, of: next.id) }
-        guard let request = ask.request, let packed = try? WatchRelay.pack(await answer(request)) else { return Data() }
+        var asked = ask.request
+        if let piece = ask.piece {
+            guard let whole = gather(piece) else { // more to come
+                let taken = WatchRelay.Part(id: piece.id, index: piece.index, count: 0, data: Data())
+                return (try? WatchRelay.encode(taken)) ?? Data()
+            }
+            asked = try? WatchRelay.decode(WatchRelay.Request.self, from: whole)
+        }
+        guard let request = asked, let packed = try? WatchRelay.pack(await answer(request)) else { return Data() }
         answers = answers.filter { $0.value.at > Date().addingTimeInterval(-120) }
         let id = UUID()
         answers[id] = (WatchRelay.split(packed), Date())
         return part(0, of: id)
+    }
+
+    /// The whole request once every piece is here.
+    private func gather(_ piece: WatchRelay.Part) -> Data? {
+        asking = asking.filter { $0.value.at > Date().addingTimeInterval(-120) }
+        var pieces = asking[piece.id]?.pieces ?? [:]
+        pieces[piece.index] = piece.data
+        guard pieces.count == piece.count else {
+            asking[piece.id] = (pieces, Date())
+            return nil
+        }
+        asking[piece.id] = nil
+        return (0..<piece.count).reduce(into: Data()) { $0.append(pieces[$1] ?? Data()) }
     }
 
     /// Kept after it's sent, since the message carrying it may not arrive and be asked for again.
@@ -72,10 +106,7 @@ final class WatchLink: NSObject {
             request.httpMethod = asked.method
             request.httpBody = asked.body
             for (field, value) in asked.headers { request.setValue(value, forHTTPHeaderField: field) }
-            // Woken in the background for this: ask for the time a chat reply takes.
-            let task = UIApplication.shared.beginBackgroundTask(withName: "watch relay")
-            defer { UIApplication.shared.endBackgroundTask(task) }
-            let (body, response) = try await URLSession.shared.data(for: request)
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
             if let http = response as? HTTPURLResponse {
                 answer.status = http.statusCode
                 // The body is already unzipped here: its old encoding and length would be wrong on the Watch.
@@ -86,11 +117,33 @@ final class WatchLink: NSObject {
             }
             let streamed = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?
                 .hasPrefix("text/event-stream") == true
-            answer.body = streamed ? WatchRelay.withoutPages(body) : body
+            answer.body = try await Self.read(bytes, live: streamed ? asked.live : nil, as: answer)
         } catch {
             answer.error = error.localizedDescription
         }
         return answer
+    }
+
+    /// The whole body, off the main actor (it comes a byte at a time). A streamed reply is passed to the Watch as it
+    /// comes, starting with an empty chunk: the server has the message.
+    nonisolated private static func read(_ bytes: URLSession.AsyncBytes, live: UUID?,
+                                         as answer: WatchRelay.Response) async throws -> Data {
+        func pass(_ data: Data, _ offset: Int) {
+            guard let live, data.count <= WatchRelay.partSize, WCSession.default.isReachable,
+                  let message = try? WatchRelay.encode(WatchRelay.Live(id: live, status: answer.status,
+                                                                       headers: answer.headers, offset: offset,
+                                                                       data: data)) else { return }
+            WCSession.default.sendMessageData(message, replyHandler: nil, errorHandler: nil)
+        }
+        if live != nil {
+            pass(Data(), 0)
+            return try await WatchRelay.follow(bytes, onChunk: pass)
+        }
+        var body = Data()
+        for try await byte in bytes { body.append(byte) }
+        // Streamed to a Watch that didn't ask for it live (an older build).
+        let streamed = answer.headers.contains { $0.key.lowercased() == "content-type" && $0.value.hasPrefix("text/event-stream") }
+        return streamed ? WatchRelay.withoutPages(body) : body
     }
 }
 
@@ -123,7 +176,7 @@ extension WatchLink: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                              replyHandler: @escaping (Data) -> Void) {
-        Task { @MainActor in replyHandler(await self.relay(messageData)) }
+        Task { @MainActor in self.answer(messageData, replyHandler) }
     }
 }
 #endif

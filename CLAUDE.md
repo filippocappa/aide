@@ -428,16 +428,22 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 ### The Watch app (same project, target `AideWatch`, #58)
 
 watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; complications in `AideWatchWidgets`
-(`.watchkitapp.widgets`): the next event, habits done, Talk to Aide. Three pages: Today (the next event, reminders
-with tick boxes), habits (tick, +1, swipe for -1) and Talk (dictation into Aide's home chat, the reply shown, Confirm
-and Cancel for what it queued; a typed turn, so Sonnet on the plan; nothing read aloud since 2026-12-25: `Speaker.on`).
+(`.watchkitapp.widgets`): the next event, habits done, Talk to Aide (opens already listening). It opens on a home
+(2026-12-29, `HomePage`): the chat with its microphone, then a tile each for Calendar (two weeks, a day at a time),
+Reminders, Habits and Limits (− and +, shown at once; taps in a row go as one `add`), each a page one tap in.
+- Chat (`ChatPage`): Talk records at once (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send
+  (or a double tap); the keyboard is the small button. `WatchStore.Turn` is where a message is: written down, sending,
+  Aide's three dots with the step it's at, the reply as it's written, else "Not sent" with Try again (the same
+  `client_id`). A typed turn, so Sonnet on the plan; nothing read aloud. Confirm and Cancel for what it queued.
 - `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
   `WatchShared/WatchSnapshot.swift` what the complications read; it reuses the phone's Models, `APIClient`,
   `AppSettings` and Keychain.
 - Only the phone has Tailscale, so the phone (`Support/WatchLink.swift`, WatchConnectivity) hands the Watch the server
   and token (kept in its own keychain) and makes requests for it (`Shared/WatchRelay.swift`): through the phone when
-  it's near, else straight, the other way on a connection error. A big answer comes compressed, in 48 KB parts, so the
-  phone and the Watch need builds of the same day or later (2026-12-25). No contract of its own.
+  it's near, else straight, the other way on a connection error. A big answer comes compressed, in 48 KB parts, a big
+  request (a recording) goes up in pieces, and a streamed reply is passed on as it comes (`WatchRelay.Live`), so the
+  phone and the Watch need builds of the same day or later (2026-12-29). When iOS ends the phone's ~30 s in the
+  background, the Watch is told at once and follows the chat's `working` instead. No contract of its own.
 - A new watch: Xcode's Device Hub (+ → Pair Nearby Device…) while the watch shows Settings → Privacy & Security →
   Developer Mode; then build the `AideWatch` scheme for the watch once (that registers it), then `Aide`.
 - `APIClient` must stay free of QuartzCore (watchOS has no `CACurrentMediaTime`: its clock is

@@ -4,7 +4,7 @@ import SwiftUI
 /// Dictation into the message box: tap the microphone, talk, tap again, and what you said lands in the box to edit
 /// and send yourself. Nothing is sent to the agent. The server writes it down (`POST /v1/transcribe`, docs/API.md,
 /// "Voice": an audio model on OpenRouter, Italian and English mixed included), so it works the same with live calls
-/// off and on the Mac.
+/// off and on the Mac. The Watch's Talk page records with it too, and sends what was said (`WatchStore`).
 @MainActor
 final class Dictation: ObservableObject {
     enum State: Equatable { case idle, recording, transcribing }
@@ -40,12 +40,28 @@ final class Dictation: ObservableObject {
     /// Set by AppEnvironment: a WAV recording to text, on the server.
     var transcribe: ((Data) async throws -> String)?
 
+    #if os(watchOS)
+    /// The Watch sends it through the phone, a few dozen KB at a time, so AAC: 3 KB a second.
+    static let longest: TimeInterval = 120
+    static let type = "audio/mp4"
+    private static let format: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000,
+                                                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 24000]
+    #else
     /// 16 kHz mono 16-bit WAV is 32 KB a second: the server takes up to 10 MB, so stop before five minutes.
     static let longest: TimeInterval = 290
+    static let type = "audio/wav"
+    private static let format: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
+                                                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                                                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+    #endif
+    /// The last recording wasn't written down (the server couldn't be reached): it's kept, for `retry()`.
+    private(set) var unwritten = false
 
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
-    private var file: URL { FileManager.default.temporaryDirectory.appendingPathComponent("dictation.wav") }
+    private var file: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(Self.type == "audio/wav" ? "dictation.wav" : "dictation.m4a")
+    }
 
     var isActive: Bool { state != .idle }
 
@@ -54,24 +70,28 @@ final class Dictation: ObservableObject {
     func start(in box: UUID? = nil) async -> Bool {
         guard state == .idle else { return false }
         error = nil
+        unwritten = false
         guard await AVAudioApplication.requestRecordPermission() else {
             #if os(iOS)
             error = "Allow the microphone for Aide in iOS Settings."
+            #elseif os(watchOS)
+            error = "Allow the microphone for Aide in this Watch's Settings → Privacy & Security."
             #else
             error = "Allow the microphone for Aide in System Settings → Privacy & Security."
             #endif
             return false
         }
         do {
-            #if os(iOS)
+            #if !os(macOS)
             let session = AVAudioSession.sharedInstance()
+            #if os(iOS)
             try session.setCategory(.record, mode: .measurement)
+            #else
+            try session.setCategory(.record, mode: .default) // the system's own gain: the wrist is far from the mouth
+            #endif
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             #endif
-            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
-                                           AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                           AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
-            let recorder = try AVAudioRecorder(url: file, settings: settings)
+            let recorder = try AVAudioRecorder(url: file, settings: Self.format)
             recorder.isMeteringEnabled = true
             guard recorder.record(forDuration: Self.longest) else { throw CocoaError(.fileWriteUnknown) }
             self.recorder = recorder
@@ -120,18 +140,27 @@ final class Dictation: ObservableObject {
         try? FileManager.default.removeItem(at: file)
     }
 
+    /// Writes down the recording that couldn't be, as `stop()` would have.
+    func retry() async -> String? {
+        guard state == .idle, unwritten else { return nil }
+        error = nil
+        return await writeDown()
+    }
+
     private func writeDown() async -> String? {
         state = .transcribing
+        unwritten = false
         defer {
             state = .idle
-            try? FileManager.default.removeItem(at: file)
+            if !unwritten { try? FileManager.default.removeItem(at: file) }
         }
-        guard let transcribe, let wav = try? Data(contentsOf: file) else { return nil }
+        guard let transcribe, let recording = try? Data(contentsOf: file) else { return nil }
         do {
-            let text = try await transcribe(wav).trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = try await transcribe(recording).trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { error = "Didn't catch anything." }
             return text.isEmpty ? nil : text
         } catch {
+            unwritten = true
             self.error = "Couldn't write it down. Try again."
             return nil
         }
@@ -179,7 +208,7 @@ final class Dictation: ObservableObject {
     }
 
     private func deactivate() {
-        #if os(iOS)
+        #if !os(macOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
     }

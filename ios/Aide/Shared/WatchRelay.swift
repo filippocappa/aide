@@ -4,7 +4,8 @@ import Foundation
 /// handed to the Watch, and a request the Watch can't make itself, which the phone makes for it (the phone has
 /// Tailscale; the Watch doesn't). Binary property lists, to keep each message small. A message holds about 64 KB, so
 /// the server's answer goes back compressed and in parts: the first as the reply to the request, the rest as the
-/// Watch asks for them, from what the phone kept. The request itself is only ever made once.
+/// Watch asks for them, from what the phone kept. A request too big for one message (a recording) goes up in pieces the
+/// same way. The request itself is only ever made once. A streamed chat reply is also passed on as it comes (`Live`).
 enum WatchRelay {
     /// The application context's keys: the phone's server URL and API token.
     static let serverURL = "serverURL"
@@ -18,12 +19,26 @@ enum WatchRelay {
         var headers: [String: String]
         var body: Data?
         var timeout: TimeInterval
+        /// Set for a streamed reply: the phone sends what has come so far as `Live` messages with this id.
+        var live: UUID?
     }
 
-    /// What the Watch sends: a request to make, or the next part of an answer it has the start of.
+    /// What the Watch sends: a request to make, a piece of one, or the next part of an answer it has the start of.
     struct Ask: Codable {
         var request: Request?
         var next: Next?
+        /// Of an encoded `Request`; the last piece is answered as the request itself is.
+        var piece: Part?
+    }
+
+    /// Part of a streamed reply while it's still coming, from the phone. The answer to the request still has the whole
+    /// body, so one of these lost on the way only shows later: `offset` says where in the body its data goes.
+    struct Live: Codable {
+        var id: UUID
+        var status: Int
+        var headers: [String: String]
+        var offset: Int
+        var data: Data
     }
 
     struct Next: Codable {
@@ -76,6 +91,31 @@ enum WatchRelay {
     static func withoutPages(_ stream: Data) -> Data {
         let events = String(decoding: stream, as: UTF8.self).components(separatedBy: "\n\n")
         return Data(events.filter { !$0.hasPrefix("event: page\n") }.joined(separator: "\n\n").utf8)
+    }
+
+    /// Follows a streamed reply an event at a time, without its `page` events. `onChunk` gets what came since the last
+    /// one and where it starts: the steps at once, the reply's words a few at a time (`every` seconds), the final event
+    /// not at all (it's in the body this returns).
+    static func follow<S: AsyncSequence>(_ bytes: S, every: TimeInterval = 0.2,
+                                         onChunk: (Data, Int) async -> Void) async throws -> Data where S.Element == UInt8 {
+        var body = Data(), event = Data()
+        var passed = 0
+        var last = Date.distantPast
+        for try await byte in bytes {
+            event.append(byte)
+            guard byte == 10, event.suffix(2) == Data([10, 10]) else { continue }
+            defer { event.removeAll(keepingCapacity: true) }
+            if event.starts(with: Data("event: page\n".utf8)) { continue }
+            body.append(event)
+            if event.starts(with: Data("event: reply\n".utf8)) { continue }
+            let words = event.starts(with: Data("event: text\n".utf8))
+            guard !words || Date().timeIntervalSince(last) >= every else { continue }
+            await onChunk(body.subdata(in: passed..<body.count), passed)
+            passed = body.count
+            last = Date()
+        }
+        body.append(event)
+        return body
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

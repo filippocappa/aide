@@ -736,3 +736,14 @@ there's some below) with Send and Cancel, in the chat and in Approvals. The two 
 system's went unreadable with the Mac's window inactive. Signing up for an exam in chat took five messages after the
 yes, one of them a note to the model ("Don't say it's done yet"): now "Signing you up…" over the errand's card, and
 its words become the result (`Agent.repost`), or a message of its own once the chat has gone on.
+
+**Done, both sides (2026-12-29):** the Watch app after its first days on the wrist. "Talk" was a text field, so it
+opened the keyboard: it now records at once and sends only on Send. The phone handed a streamed reply over whole at its
+end, so the Watch showed a still "…": it now passes it on as it comes (`WatchRelay.Live`), and the page says where the
+message is (written down, sending, three moving dots with the step, the words; "Not sent" with Try again). iOS ends the
+phone's background time after ~30 s with the Watch still waiting: it's told at once now, and follows the chat. The
+server's stream starts with a `: ping`, since Apple's URLSession holds the answer back until its first bytes. The three
+pages one above the other are a home (chat, Calendar, Reminders, Habits, Limits), after the user's words; the calendar
+is two weeks, a day at a time. The +1 on a limit never reached the server from the Watch (no count since 20 December;
+why isn't known yet): the count is now read back and sent the other way when the first fails, and there's a −. The
+accent was the light mode's dark green on black. Checked in the watchOS simulator against a stand-in server.

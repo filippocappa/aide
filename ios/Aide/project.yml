@@ -424,6 +424,7 @@ targets:
       - Aide/Networking/APIClient.swift
       - Aide/Support/AppSettings.swift
       - Aide/Support/Keychain.swift
+      - Aide/Support/Dictation.swift
       - ScreenTime/ScreenLock.swift
       - Aide/AppIcon.icon
     dependencies:
@@ -434,6 +435,7 @@ targets:
         CFBundleDisplayName: Aide
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(AIDE_BUNDLE_ID)
+        NSMicrophoneUsageDescription: Aide listens when you tap Talk, so you can talk to it from your wrist.
         # The keychain items the complications read too, in the Watch's own App Group.
         AideKeychainService: $(AIDE_BUNDLE_ID)
         AideAppGroup: group.$(AIDE_BUNDLE_ID)

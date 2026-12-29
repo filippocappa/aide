@@ -72,6 +72,7 @@ final class APIClient {
     /// A server without streaming answers plain JSON: same reply, nothing live. `photos` are uploaded ids.
     func chatLive(_ text: String, photos: [String] = [], files: [String] = [], conversationID: String? = nil, voice: Bool = false,
                   clientID: UUID? = nil, writtenAt: Date? = nil,
+                  onOpen: @escaping @MainActor () -> Void = {},
                   onText: @escaping @MainActor (String, Bool) -> Void = { _, _ in },
                   onTeam: @escaping @MainActor (TeamMessage) -> Void,
                   onStep: @escaping @MainActor (String, String, String?) -> Void = { _, _, _ in },
@@ -82,7 +83,7 @@ final class APIClient {
                                                           voice: voice ? true : nil,
                                                           clientId: clientID?.uuidString,
                                                           writtenAt: writtenAt.map(Wire.local)))
-        return try await stream("/v1/chat", body: body, onEvent: { event in
+        return try await stream("/v1/chat", body: body, onOpen: onOpen, onEvent: { event in
             switch event {
             case .team(let message): onTeam(message)
             case .text(let delta, let restart): onText(delta, restart)
@@ -97,8 +98,10 @@ final class APIClient {
     }
 
     /// POSTs `body` asking for `text/event-stream`, hands each event to `onEvent` until `final` picks the last one.
-    /// A server that answers plain JSON instead gets that decoded as the result.
-    private func stream<T: Decodable>(_ path: String, body: Data, onEvent: @escaping @MainActor (EventStream.Event) -> Void,
+    /// A server that answers plain JSON instead gets that decoded as the result. `onOpen`: the server has it and the
+    /// answer has begun.
+    private func stream<T: Decodable>(_ path: String, body: Data, onOpen: @MainActor () -> Void = {},
+                                      onEvent: @escaping @MainActor (EventStream.Event) -> Void,
                                       final: (EventStream.Event) -> T?) async throws -> T {
         var req = try request("POST", path, query: [], auth: true, timeout: 120, body: body)
         req.setValue("text/event-stream, application/json", forHTTPHeaderField: "Accept")
@@ -111,6 +114,7 @@ final class APIClient {
                 for try await byte in bytes { data.append(byte) }
                 return try decode(data, http)
             }
+            onOpen()
             var stream = EventStream()
             for try await line in bytes.lines {
                 guard let event = try stream.feed(line) else { continue }
@@ -320,10 +324,15 @@ final class APIClient {
 
     /// Speech to text on the server (docs/API.md, "Voice"): a WAV recording in, what was said out.
     func transcribe(wav: Data, language: String) async throws -> String {
+        try await transcribe(wav, type: "audio/wav", language: language)
+    }
+
+    /// `type`: `audio/wav`, or `audio/mp4` for the Watch's AAC.
+    func transcribe(_ recording: Data, type: String, language: String) async throws -> String {
         var req = try request("POST", "/v1/transcribe", query: [URLQueryItem(name: "language", value: language)],
                               auth: true, timeout: 30, body: nil)
-        req.httpBody = wav
-        req.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        req.httpBody = recording
+        req.setValue(type, forHTTPHeaderField: "Content-Type")
         let reply: Transcript = try await perform(req)
         return reply.text
     }

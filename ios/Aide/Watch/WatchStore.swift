@@ -1,4 +1,5 @@
 import Foundation
+import WatchKit
 import WidgetKit
 
 /// Everything the Watch app shows and does (#58), on the same endpoints as the phone (docs/API.md: Today, Habits,
@@ -12,16 +13,24 @@ final class WatchStore: ObservableObject {
 
     @Published private(set) var today: TodayResponse?
     @Published private(set) var habits: [Habit] = []
+    /// The next two weeks' events, for the calendar.
+    @Published private(set) var events: [CalendarEvent]?
     @Published private(set) var loading = false
     @Published private(set) var error: String?
     /// Reminders ticked here: shown ticked until the next read drops them.
     @Published private(set) var ticked: Set<String> = []
+    /// A limit habit's +1s and −1s tapped here that the server doesn't have yet, by habit.
+    @Published private(set) var adding: [Int: Int] = [:]
+    private var pauses: [Int: Task<Void, Never>] = [:]
+    private var counting: Set<Int> = []
 
     /// The home chat's last messages, then what was said on the Watch.
     @Published private(set) var messages: [Line] = []
-    /// The reply as it's written, while Aide answers.
-    @Published private(set) var writing: String?
+    /// Where what was just said is: nil when Aide isn't at anything.
+    @Published private(set) var turn: Turn?
     @Published private(set) var talkError: String?
+    /// The microphone on the Talk page: what was said, written down by the server.
+    let dictation = Dictation()
     private var homeID: String?
     /// Bumped as each message sent and each Confirm or Cancel begins and ends: a chat read that began before is out
     /// of date.
@@ -34,12 +43,34 @@ final class WatchStore: ObservableObject {
         let text: String
         /// Actions this reply queued, for Confirm or Cancel here.
         var pending: [PendingAction] = []
+        /// A message that didn't get to Aide: its `client_id`, so Try again can't make it count twice.
+        var unsent: UUID?
+    }
+
+    /// One message's way to Aide and back, a step at a time, so the page always says which one it's at.
+    enum Turn: Equatable {
+        /// The recording is on the server, being written down.
+        case writingDown
+        /// On its way: the server hasn't said it has it.
+        case sending
+        /// The server has it. What Aide is doing ("Looking at your calendar"), when a tool says so.
+        case working(String?)
+        /// The reply, as much as is written.
+        case replying(String)
     }
 
     init(settings: AppSettings) {
         self.settings = settings
         direct = APIClient(config: { [weak settings] in settings?.apiConfig })
         relayed = APIClient(session: PhoneRelay.session(), config: { [weak settings] in settings?.apiConfig })
+        dictation.transcribe = { [weak self] recording in
+            guard let self else { return "" }
+            return try await self.call {
+                try await $0.transcribe(recording, type: Dictation.type,
+                                        language: Locale.preferredLanguages.first ?? "en-US")
+            }
+        }
+        dictation.onLimit = { [weak self] text in Task { await self?.send(text) } }
     }
 
     /// Through the phone first when it's near, else straight; a connection error tries the other way.
@@ -74,6 +105,35 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    /// The next two weeks, for the calendar; read again each time it's opened, the last ones shown meanwhile.
+    func loadEvents() async {
+        guard settings.isConfigured else { return }
+        do {
+            events = try await call { try await $0.events(from: Date(), days: Self.daysShown) }
+            error = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    static let daysShown = 14
+
+    /// A day's events, all-day ones first; today's from the day's own read until the two weeks are here. Nil: not
+    /// read yet.
+    func events(on day: Date) -> [CalendarEvent]? {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+        guard let all = events ?? (calendar.isDateInToday(day) ? today?.events : nil) else { return nil }
+        return all.filter { e in
+            guard let from = e.startDate else { return false }
+            // An all-day event's end may be its last day or the one after: on its first day it always shows.
+            return from < end && ((e.endDate ?? from) > start || from >= start)
+        }
+        .sorted { ($0.allDay ? 0 : 1, $0.startDate ?? .distantPast) < ($1.allDay ? 0 : 1, $1.startDate ?? .distantPast) }
+    }
+
     /// The timed events still to come today, soonest first (the one on now included).
     var upcoming: [CalendarEvent] {
         let now = Date()
@@ -81,8 +141,6 @@ final class WatchStore: ObservableObject {
             .filter { !$0.allDay && ($0.endDate ?? $0.startDate ?? .distantPast) > now }
             .sorted { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }
     }
-
-    var allDay: [CalendarEvent] { (today?.events ?? []).filter(\.allDay) }
 
     var reminders: [Reminder] {
         (today?.reminders ?? []).filter { !$0.completed || ticked.contains($0.id) }
@@ -93,7 +151,9 @@ final class WatchStore: ObservableObject {
         if done { ticked.insert(reminder.id) } else { ticked.remove(reminder.id) }
         do {
             _ = try await call { try await $0.completeReminder(reminder.id, completed: done) }
+            Self.feel(.success)
         } catch {
+            Self.feel(.failure)
             if done { ticked.remove(reminder.id) } else { ticked.insert(reminder.id) }
             self.error = error.localizedDescription
         }
@@ -103,9 +163,60 @@ final class WatchStore: ObservableObject {
         await change(habit) { try await $0.checkHabit(habit.id, done: !habit.doneToday) }
     }
 
-    /// A limit habit: one more today (1), or one taken back (-1). Never sent twice.
-    func count(_ habit: Habit, add: Int) async {
-        await change(habit, retry: false) { try await $0.countHabit(habit.id, add: add) }
+    /// A limit habit's count as tapped, before the server has it.
+    func count(of habit: Habit) -> Int { max(0, (habit.count ?? 0) + (adding[habit.id] ?? 0)) }
+
+    /// One more today (1), or one taken back (-1): shown at once, and sent together with the taps right after it.
+    func count(_ habit: Habit, add: Int) {
+        guard count(of: habit) + add >= 0 else { return }
+        adding[habit.id, default: 0] += add
+        Self.feel(.click)
+        pauses[habit.id]?.cancel()
+        pauses[habit.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled else { return }
+            Task { await self?.sendCount(habit.id) } // its own: the next tap cancels the pause, never a request
+        }
+    }
+
+    /// The wrist went down: what was tapped goes now.
+    func sendCounts() {
+        for id in adding.keys { Task { await sendCount(id) } }
+    }
+
+    private func sendCount(_ id: Int) async {
+        guard !counting.contains(id) else { return } // that one goes on with what was tapped meanwhile
+        counting.insert(id)
+        defer { counting.remove(id) }
+        while let add = adding[id], add != 0 {
+            guard let i = habits.firstIndex(where: { $0.id == id }) else { break }
+            do {
+                let now = try await counted(habits[i], add: add)
+                if let i = habits.firstIndex(where: { $0.id == id }) { habits[i] = now }
+                adding[id, default: 0] -= add
+                error = nil
+                saveSnapshot()
+            } catch {
+                adding[id] = nil
+                self.error = "Not counted. \(error.localizedDescription)"
+                return Self.feel(.failure)
+            }
+        }
+        adding[id] = nil
+    }
+
+    /// Never counted twice: when the first way fails, the habit is read back, and sent the other way only if that
+    /// one didn't get there.
+    private func counted(_ habit: Habit, add: Int) async throws -> Habit {
+        do {
+            return try await call(retry: false) { try await $0.countHabit(habit.id, add: add) }
+        } catch APIError.transport {
+            let list = try await call { try await $0.habits() }
+            guard let now = list.first(where: { $0.id == habit.id }), now.count == habit.count else {
+                return list.first { $0.id == habit.id } ?? habit
+            }
+            return try await call(retry: false) { try await $0.countHabit(habit.id, add: add) }
+        }
     }
 
     private func change(_ habit: Habit, retry: Bool = true, _ body: (APIClient) async throws -> Habit) async {
@@ -114,7 +225,9 @@ final class WatchStore: ObservableObject {
             if let i = habits.firstIndex(where: { $0.id == now.id }) { habits[i] = now }
             error = nil
             saveSnapshot()
+            Self.feel(.success)
         } catch {
+            Self.feel(.failure)
             self.error = error.localizedDescription
         }
     }
@@ -148,8 +261,17 @@ final class WatchStore: ObservableObject {
             if let i = lines.lastIndex(where: { !$0.mine }) ?? lines.indices.last { lines[i].pending = queued }
             // While a reply is coming, or once something was said or answered since, what's shown stays: this read
             // doesn't have it.
-            if writing == nil, talked == before { messages = lines }
-            talkError = nil
+            guard turn == nil, talked == before else { return }
+            // One that didn't go stays too, with its Try again, unless it did arrive.
+            let unsent = messages.filter { m in m.unsent != nil && !lines.contains { $0.mine && $0.text == m.text } }
+            if !dictation.unwritten { talkError = nil }
+            if let working = history.working { // said on the phone, or here before the app was closed
+                if !working.text.isEmpty { lines.append(Line(mine: true, text: working.text)) }
+                messages = lines + unsent
+                follow(step: working.step)
+            } else if messages.map(\.text) != (lines + unsent).map(\.text) || messages.flatMap(\.pending) != queued {
+                messages = lines + unsent
+            }
         } catch {
             guard !Task.isCancelled else { return } // the page was left
             talkError = error.localizedDescription
@@ -182,6 +304,7 @@ final class WatchStore: ObservableObject {
     private func add(reply text: String, pending: [PendingAction]) {
         for i in messages.indices { messages[i].pending = [] }
         messages.append(Line(mine: false, text: text, pending: pending))
+        Self.feel(.notification)
         if !pending.isEmpty { watchLapse(Date().addingTimeInterval(30 * 60)) }
     }
 
@@ -192,48 +315,109 @@ final class WatchStore: ObservableObject {
         return chat.id
     }
 
-    var isWriting: Bool { writing != nil }
+    /// Starts listening. Nothing goes to Aide until `sendSpoken`.
+    func listen() async {
+        guard turn == nil, dictation.state == .idle else { return }
+        talkError = nil
+        Self.feel(.start)
+        if !(await dictation.start()) {
+            talkError = dictation.error
+            Self.feel(.failure)
+        }
+    }
 
-    /// Sends what was dictated and waits for the reply. A typed message to the server, not a spoken one (`voice`): so
-    /// it's answered on the Claude plan, as on the phone, and nothing reads it aloud. The same `client_id` on the
-    /// second way makes a retry harmless (docs/API.md, Chat).
-    func send(_ text: String) async -> String? {
+    /// Done talking: what was said is written down, shown, and sent.
+    func sendSpoken() async {
+        guard turn == nil, dictation.state == .recording else { return }
+        Self.feel(.stop)
+        turn = .writingDown
+        await say(await dictation.stop())
+    }
+
+    /// The last recording again, after the server couldn't be reached to write it down.
+    func retrySpoken() async {
+        guard turn == nil, dictation.unwritten else { return }
+        talkError = nil
+        turn = .writingDown
+        await say(await dictation.retry())
+    }
+
+    private func say(_ text: String?) async {
+        turn = nil
+        if let text { return await send(text) }
+        talkError = dictation.error
+        if talkError != nil { Self.feel(.failure) }
+    }
+
+    /// Sends a message and waits for the reply. A typed message to the server, not a spoken one (`voice`): so it's
+    /// answered on the Claude plan, as on the phone, and nothing reads it aloud. The same `client_id` (`key`) on the
+    /// second way, or on Try again, makes a retry harmless (docs/API.md, Chat).
+    func send(_ text: String, key: UUID = UUID()) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, writing == nil else { return nil }
+        guard !text.isEmpty, turn == nil else { return }
         talked += 1
         messages.append(Line(mine: true, text: text))
-        writing = ""
+        turn = .sending
         talkError = nil
-        defer { writing = nil; talked += 1 }
-        let key = UUID()
+        defer { turn = nil; talked += 1 }
         do {
             let id = try await home()
             let reply = try await call { api in
                 try await api.chatLive(text, conversationID: id, clientID: key,
-                                       onText: { [weak self] delta, restart in
-                                           guard let self, self.writing != nil else { return }
-                                           self.writing = restart ? delta : (self.writing ?? "") + delta
-                                       },
-                                       onTeam: { _ in })
+                                       onOpen: { [weak self] in self?.sent() },
+                                       onText: { [weak self] in self?.wrote($0, restart: $1) },
+                                       onTeam: { _ in },
+                                       onStep: { [weak self] _, step, _ in self?.turn = .working(step) })
             }
             add(reply: reply.reply, pending: reply.pending)
             if !reply.pending.isEmpty || !reply.attachments.isEmpty {
                 Task { await refresh() } // it may have added a reminder or moved an event
             }
-            return reply.reply
         } catch APIError.server(409, _) {
             // Still answering the first time it arrived: the reply comes in the history.
-            return await waitForReply()
-        } catch APIError.transport(let message) {
+            sent()
+            await waitForReply()
+        } catch APIError.transport {
             // The phone may be cut off in the background before a long reply is done: the message still got there.
-            if await arrived(text) { return await waitForReply() }
-            talkError = APIError.transport(message).localizedDescription
-            return nil
+            if await arrived(text) {
+                sent()
+                return await waitForReply()
+            }
+            failed(key, "Can't reach Aide. Is your iPhone near, with Tailscale on?")
         } catch {
-            talkError = error.localizedDescription
-            return nil
+            failed(key, error.localizedDescription)
         }
     }
+
+    /// A message that didn't go, again.
+    func sendAgain(_ line: Line) async {
+        guard let key = line.unsent, turn == nil else { return }
+        messages.removeAll { $0.id == line.id }
+        await send(line.text, key: key)
+    }
+
+    private func sent() {
+        guard turn == .sending else { return }
+        turn = .working(nil)
+        Self.feel(.click)
+    }
+
+    /// The reply's next words. `restart`: what was written before a tool ran ("Let me check.") goes.
+    private func wrote(_ words: String, restart: Bool) {
+        if case .replying(let soFar) = turn, !restart {
+            turn = .replying(soFar + words)
+        } else {
+            turn = words.isEmpty ? .working(nil) : .replying(words)
+        }
+    }
+
+    private func failed(_ key: UUID, _ why: String) {
+        if let i = messages.lastIndex(where: \.mine) { messages[i].unsent = key }
+        talkError = why
+        Self.feel(.failure)
+    }
+
+    private static func feel(_ haptic: WKHapticType) { WKInterfaceDevice.current().play(haptic) }
 
     /// Whether the message is in the chat, or being answered now.
     private func arrived(_ text: String) async -> Bool {
@@ -244,18 +428,32 @@ final class WatchStore: ObservableObject {
         return said?.trimmingCharacters(in: .whitespacesAndNewlines) == text
     }
 
-    /// The reply to a message that's still being answered, read from the history (up to two minutes).
-    private func waitForReply() async -> String? {
-        guard let id = homeID else { return nil }
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .seconds(3))
-            guard let history = try? await call({ try await $0.history(limit: 2, conversationID: id) }) else { continue }
-            guard history.working == nil, let last = history.messages.last, last.role == "assistant" else { continue }
-            add(reply: last.text, pending: await waiting(in: id) ?? [])
-            return last.text
+    /// A reply that was already coming when the chat was read.
+    private func follow(step: String?) {
+        talked += 1
+        turn = .working(step)
+        Task {
+            await waitForReply()
+            turn = nil
+            talked += 1
         }
-        talkError = "Aide is still answering. The reply will be in the chat on your iPhone."
-        return nil
+    }
+
+    /// The reply to a message that's still being answered, read from the history (up to three minutes), with what Aide
+    /// is doing meanwhile.
+    private func waitForReply() async {
+        guard let id = homeID else { return }
+        for _ in 0..<90 {
+            try? await Task.sleep(for: .seconds(2))
+            guard let history = try? await call({ try await $0.history(limit: 2, conversationID: id) }) else { continue }
+            if let working = history.working {
+                turn = .working(working.step)
+                continue
+            }
+            guard let last = history.messages.last, last.role == "assistant" else { continue }
+            return add(reply: last.text, pending: await waiting(in: id) ?? [])
+        }
+        talkError = "Aide is still at it. The reply will be here and on your iPhone."
     }
 
     /// Confirm or Cancel on a reply's queued actions: the user's own tap, as in the phone's chat.
@@ -273,8 +471,10 @@ final class WatchStore: ObservableObject {
                 messages[i].pending = []
                 messages.insert(Line(mine: false, text: result.result), at: i + 1)
             }
+            Self.feel(.success)
             Task { await refresh() }
         } catch {
+            Self.feel(.failure)
             talkError = error.localizedDescription
             // It may have gone through with only the answer lost: Confirm stays for what still waits.
             if let homeID, let left = await waiting(in: homeID),

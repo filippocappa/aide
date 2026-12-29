@@ -886,6 +886,24 @@ final class PushTests: XCTestCase {
                        "event: step\ndata: {}\n\nevent: reply\ndata: {\"a\": 1}\n\n")
     }
 
+    /// A streamed reply reaches the Watch as it comes; a chunk lost on the way is made up from the whole answer.
+    func testWatchRelayFollowsAStream() async throws {
+        func event(_ name: String, _ data: String) -> String { "event: \(name)\ndata: \(data)\n\n" }
+        let stream = Data((event("step", "{}") + ": ping\n\n" + event("page", "{}") + event("step", "{}")
+                           + event("text", "{}") + event("reply", "{}")).utf8)
+        let bytes = AsyncStream<UInt8> { c in stream.forEach { c.yield($0) }; c.finish() }
+        var chunks: [(offset: Int, data: Data)] = []
+        let body = try await WatchRelay.follow(bytes, every: 0) { chunks.append(($1, $0)) }
+        XCTAssertEqual(body, WatchRelay.withoutPages(stream))
+        XCTAssertEqual(chunks.count, 4)
+        XCTAssertFalse(chunks.contains { String(decoding: $0.data, as: UTF8.self).contains("event: reply") })
+        for lost in [nil, 1] {
+            var got = Data()
+            for (i, chunk) in chunks.enumerated() where i != lost && chunk.offset == got.count { got.append(chunk.data) }
+            XCTAssertEqual(got + body.dropFirst(got.count), body)
+        }
+    }
+
     func testOpenAttachmentDecodes() throws {
         let json = #"""
         [{"type":"open","open":[{"id":"aide://settings/screentime","title":"Screen Time","subtitle":"Pick the apps",

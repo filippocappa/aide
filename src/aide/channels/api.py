@@ -1066,6 +1066,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         async def stream():
             delivered = False
             try:
+                yield ": ping\n\n"  # at once: Apple's URLSession holds the answer back until its first bytes
                 while True:
                     try:
                         event = await asyncio.wait_for(events.get(), PING)
