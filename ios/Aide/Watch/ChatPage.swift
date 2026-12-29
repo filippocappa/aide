@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Aide's home chat: its last few messages, and Talk in the middle at the bottom, which listens at once
-/// (`ListeningView`); the same spot sends what was said. The keyboard is the small button beside it. From then on the
-/// page says where the message is (`TurnRow`): being written down, on its way, Aide's three dots with what it's doing,
-/// the reply as it's written.
+/// Aide's home chat: its last few messages, and one Talk pill in the middle at the bottom (no keyboard), which listens
+/// at once (`ListeningView`) and sends on Send. From then on the page says where the message is (`TurnRow`): being
+/// written down, on its way, Aide's three dots with what it's doing, the reply as it's written.
 struct ChatPage: View {
     @EnvironmentObject private var store: WatchStore
     @EnvironmentObject private var dictation: Dictation
@@ -69,23 +68,17 @@ struct ChatPage: View {
     }
 
     private var talkBar: some View {
-        ZStack {
-            TalkButton(size: 58, busy: false) { Task { await store.listen() } }
-            HStack {
-                TextFieldLink(prompt: Text("Message Aide")) {
-                    Image(systemName: "keyboard")
-                        .font(.footnote)
-                        .frame(width: 38, height: 38)
-                        .background(Color.white.opacity(0.16), in: Circle())
-                } onSubmit: { text in
-                    Task { await store.send(text) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Type to Aide")
-                Spacer()
-            }
-            .padding(.leading, 26) // clear of the screen's round corner
+        Button { Task { await store.listen() } } label: {
+            Label("Talk", systemImage: "mic.fill")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.black)
+                .frame(width: 124, height: 44)
+                .background(Color.accentColor, in: Capsule())
+                .contentShape(Capsule())
         }
+        .buttonStyle(PressedIn())
+        .doubleTapped()
+        .accessibilityLabel("Talk to Aide")
         .padding(.top, 14)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
@@ -151,6 +144,15 @@ private struct ListeningView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// A big button gives under the finger.
+private struct PressedIn: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }
 
@@ -315,7 +317,7 @@ private struct PendingCard: View {
     }
 }
 
-extension View {
+private extension View {
     /// The Watch's double tap (thumb and finger) presses this button.
     @ViewBuilder func doubleTapped() -> some View {
         if #available(watchOS 11, *) {

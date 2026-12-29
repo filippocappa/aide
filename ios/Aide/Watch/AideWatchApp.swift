@@ -22,7 +22,7 @@ struct AideWatchApp: App {
             Group {
                 if settings.isConfigured {
                     NavigationStack(path: $path) {
-                        HomePage(open: { path = [$0] }, talk: talk)
+                        HomePage { path = [$0] }
                             .navigationDestination(for: WatchPage.self) { page in
                                 switch page {
                                 case .chat: ChatPage()
@@ -42,7 +42,7 @@ struct AideWatchApp: App {
             .environmentObject(store.dictation)
             .tint(.accentColor)
             .task(id: settings.isConfigured) { await read() }
-            .task { if UserDefaults.standard.bool(forKey: "relayTest") { await store.testRelay() } }
+            .task { if UserDefaults.standard.bool(forKey: "relayTest") { await store.awake { await store.testRelay() } } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await read() } } else { store.sendCounts() }
             }

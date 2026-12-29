@@ -749,11 +749,14 @@ why isn't known yet): the count is now read back and sent the other way when the
 accent was the light mode's dark green on black. Checked in the watchOS simulator against a stand-in server.
 
 **Done, app (2026-12-29, later):** Talk again, after the user's "the button should be central, Talk the main thing, the
-waveform jerks". The home is now Talk, big and in the middle, with the chat's last line and four one-line tiles under
-it, no scrolling; the chat has the same button at the bottom, gone while Aide is at it (the reply gets the room). While
-it listens the button itself is Send, with two rings that follow the voice: the bars were redrawn one by one ten times
+waveform jerks". A big Talk button on the home was a misreading of that, gone the same day ("first the chat, then,
+once I'm in it, the button"): the home is the chat's card and the four tiles, no scrolling, and the chat has one Talk
+pill at the bottom, no keyboard, gone while Aide is at it (the reply gets the room). While it listens one big button is
+Send, with two rings that follow the voice: the bars were redrawn one by one ten times
 a second with nothing in between, the rings are springs between readings (frames 8–17 ms apart in the simulator). A
 recording that reaches two minutes, or is cut off by another app, was sent by itself or thrown away: it now waits as
 "Not sent" with a Send. Nothing sent from the Watch had reached the server that day; packing a request for the phone
 isn't why (tried on the Mac), so the Watch keeps a small log of each call's way and why it failed (`WatchLog`), and
-`-relayTest YES` tries the way through the phone on the real pair.
+`-relayTest YES` tries the way through the phone on the real pair. Its first look at the real Watch: every read goes through the phone and
+comes back (0.3 to 4 s); the app was frozen with the wrist down, so a message, a recording or a count now asks watchOS
+for the time to finish.

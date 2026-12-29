@@ -429,15 +429,17 @@ the phone sent; a reminder ticked on the Mac goes through the server and the pho
 
 watchOS 10+, `$(AIDE_BUNDLE_ID).watchkitapp`, embedded in the phone's app; complications in `AideWatchWidgets`
 (`.watchkitapp.widgets`): the next event, habits done, Talk to Aide (opens already listening). It opens on a home
-(2026-12-29, `HomePage`): Talk, big and in the middle (`TalkButton`), the chat's last line under it, then a tile each
-for Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, shown at once; taps in a row go as
-one `add`), each a page one tap in, all on one screen without scrolling.
-- Chat (`ChatPage`): Talk records at once (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send,
-  the big button in the middle (or a double tap), with rings that follow the voice (springs between the microphone's
-  20 readings a second: a bar per reading stuttered). At two minutes, or in the background, it stops and what was said
-  waits with its own Send. The keyboard is the small button. `WatchStore.Turn` is where a message is: written down, sending,
-  Aide's three dots with the step it's at, the reply as it's written, else "Not sent" with Try again (the same
-  `client_id`). A typed turn, so Sonnet on the plan; nothing read aloud. Confirm and Cancel for what it queued.
+(2026-12-29, `HomePage`): the chat first (its last line; no microphone there, the user's choice), then a tile each for
+Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, shown at once; taps in a row go as one
+`add`), each a page one tap in, all on one screen without scrolling.
+- Chat (`ChatPage`): one Talk pill at the bottom, in the middle, no keyboard. It records at once
+  (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send, one big button in the middle (or a double
+  tap), with rings that follow the voice (springs between the microphone's 20 readings a second: a bar per reading
+  stuttered). At two minutes, or in the background, it stops and what was said waits with its own Send.
+  `WatchStore.Turn` is where a message is: written down, sending, Aide's three dots with the step it's at, the reply as
+  it's written, else "Not sent" with Send (the same `client_id`). With the wrist down watchOS freezes the app at once,
+  so what sends runs in `awake` (`performExpiringActivity`, ~30 s). A typed turn, so Sonnet on the plan; nothing read
+  aloud. Confirm and Cancel for what it queued.
 - `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
   `WatchShared/WatchSnapshot.swift` what the complications read; it reuses the phone's Models, `APIClient`,
   `AppSettings` and Keychain.

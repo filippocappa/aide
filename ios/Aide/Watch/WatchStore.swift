@@ -104,6 +104,17 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    /// Runs on for a while (about 30 s, watchOS decides) when the wrist goes down: without it the app is frozen at
+    /// once, and what was just said or tapped waits on the Watch until the next look.
+    func awake<T>(_ body: () async -> T) async -> T {
+        let done = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Sending to Aide") { expired in
+            if expired { done.signal() } else { done.wait() } // held on its own thread until the body is done
+        }
+        defer { done.signal() }
+        return await body()
+    }
+
     // MARK: Today and habits
 
     func refresh() async {
@@ -194,13 +205,13 @@ final class WatchStore: ObservableObject {
         pauses[habit.id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
-            Task { await self?.sendCount(habit.id) } // its own: the next tap cancels the pause, never a request
+            Task { await self?.awake { await self?.sendCount(habit.id) } } // its own: the next tap cancels the pause, never a request
         }
     }
 
     /// The wrist went down: what was tapped goes now.
     func sendCounts() {
-        for id in adding.keys { Task { await sendCount(id) } }
+        for id in adding.keys { Task { await awake { await sendCount(id) } } }
     }
 
     private func sendCount(_ id: Int) async {
@@ -353,14 +364,14 @@ final class WatchStore: ObservableObject {
         WatchLog.note("Send, after \(Int(dictation.meter.elapsed)) s")
         Self.feel(.stop)
         turn = .writingDown
-        await say(await dictation.stop())
+        await awake { await say(await dictation.stop()) }
     }
 
     /// The app went to the background mid-sentence: it stops listening, and what was said waits with its own Send.
     func keepSpoken() async {
         guard dictation.state == .recording else { return }
         WatchLog.note("to the background while listening")
-        if let text = await dictation.stop() { keep(text) }
+        if let text = await awake({ await dictation.stop() }) { keep(text) }
     }
 
     private func keep(_ text: String) {
@@ -373,7 +384,7 @@ final class WatchStore: ObservableObject {
         guard turn == nil, dictation.unwritten else { return }
         talkError = nil
         turn = .writingDown
-        await say(await dictation.retry())
+        await awake { await say(await dictation.retry()) }
     }
 
     private func say(_ text: String?) async {
@@ -427,7 +438,7 @@ final class WatchStore: ObservableObject {
     func sendAgain(_ line: Line) async {
         guard let key = line.unsent, turn == nil else { return }
         messages.removeAll { $0.id == line.id }
-        await send(line.text, key: key)
+        await awake { await send(line.text, key: key) }
     }
 
     private func sent() {
