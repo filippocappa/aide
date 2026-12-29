@@ -987,6 +987,11 @@ struct Meal: Decodable, Identifiable, Hashable {
     /// 0 when there's none (since 2026-10-27).
     var waterMl: Int
     var caffeineMg: Int
+    /// In grams, for Apple Health (since 2026-12-29): nil when too few of its foods say it. `sugarsG` is all its sugars.
+    var fibreG: Double?
+    var sugarsG: Double?
+    var satFatG: Double?
+    var saltG: Double?
     /// Photo id, nil without one.
     var photo: String?
     var notes: String
@@ -1011,6 +1016,10 @@ struct Meal: Decodable, Identifiable, Hashable {
         fatG = try c.number(.fatG) ?? 0
         waterMl = try c.number(.waterMl) ?? 0
         caffeineMg = try c.number(.caffeineMg) ?? 0
+        fibreG = try c.decodeIfPresent(Double.self, forKey: .fibreG)
+        sugarsG = try c.decodeIfPresent(Double.self, forKey: .sugarsG)
+        satFatG = try c.decodeIfPresent(Double.self, forKey: .satFatG)
+        saltG = try c.decodeIfPresent(Double.self, forKey: .saltG)
         photo = try c.decodeIfPresent(String.self, forKey: .photo)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         emoji = try c.decodeIfPresent(String.self, forKey: .emoji) ?? "🍽️"
@@ -1019,8 +1028,8 @@ struct Meal: Decodable, Identifiable, Hashable {
         qualityParts = try? c.decodeIfPresent(MealQualityParts.self, forKey: .qualityParts)
     }
     private enum CodingKeys: String, CodingKey {
-        case id, name, eatenAt, calories, proteinG, carbsG, fatG, waterMl, caffeineMg, photo, notes, emoji, items, quality,
-             qualityParts
+        case id, name, eatenAt, calories, proteinG, carbsG, fatG, waterMl, caffeineMg, fibreG, sugarsG, satFatG, saltG, photo,
+             notes, emoji, items, quality, qualityParts
     }
 
     var eatenDate: Date? { Wire.parse(eatenAt) }
@@ -1066,6 +1075,57 @@ struct MealItem: Decodable, Hashable {
         quality = try c.number(.quality)
     }
     private enum CodingKeys: String, CodingKey { case name, grams, kcal, grade, nova, quality }
+}
+
+/// Which kinds of food were eaten over some days (docs/API.md, "Food groups", since 2026-12-29).
+struct FoodGroups: Decodable, Hashable {
+    let days: Int
+    /// The days with any food logged: the counts are out of these.
+    let logged: Int
+    let sections: [FoodGroupSection]
+
+    private var groups: [FoodGroup] { sections.flatMap(\.groups) }
+    /// Eaten less, or more, than what's usually advised.
+    var low: [FoodGroup] { groups.filter { $0.standing == "low" } }
+    var high: [FoodGroup] { groups.filter { $0.standing == "high" } }
+    var eaten: [FoodGroup] { groups.filter { $0.days > 0 } }
+}
+
+struct FoodGroupSection: Decodable, Hashable, Identifiable {
+    let key: String
+    let name: String
+    let groups: [FoodGroup]
+    var id: String { key }
+}
+
+struct FoodGroup: Decodable, Hashable, Identifiable {
+    struct Advice: Decodable, Hashable {
+        /// "least" or "most", so many days a week.
+        let way: String
+        let days: Int
+    }
+    let key: String
+    let name: String
+    let emoji: String
+    let days: Int
+    /// The days it was eaten, `yyyy-MM-dd`.
+    let on: [String]
+    /// The same in a week with every day logged.
+    let perWeek: Double
+    let advice: Advice?
+    /// "low", "high" or "ok" against the advice; nil without one, or with too few days logged.
+    let standing: String?
+    let foods: [String]
+    var id: String { key }
+    var off: Bool { standing == "low" || standing == "high" }
+
+    /// "every day", "at least 2 a week", "at most once a week".
+    var advised: String? {
+        guard let advice else { return nil }
+        if advice.way == "least", advice.days >= 7 { return "every day" }
+        let often = advice.days == 1 ? "once a week" : "\(advice.days) a week"
+        return (advice.way == "least" ? "at least " : "at most ") + often
+    }
 }
 
 /// What was eaten in a day.

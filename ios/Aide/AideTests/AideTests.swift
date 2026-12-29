@@ -1416,6 +1416,40 @@ final class FoodTests: XCTestCase {
         XCTAssertNotEqual(HealthService.version(m, []), HealthService.version(changed, [])) // written again
     }
 
+    func testAMealsDetailDecodesAndIsWrittenAgainWhenItChanges() throws {
+        XCTAssertNil(try JSONDecoder.api.decode(Meal.self, from: Data(meal.utf8)).fibreG) // an older server
+        let json = #"""
+        {"id":3,"name":"Mela","eaten_at":"2026-12-29T10:00:00+01:00","calories":78,"protein_g":0,"carbs_g":21,"fat_g":0,
+         "fibre_g":3.6,"sugars_g":15,"sat_fat_g":null,"salt_g":0.02,"photo":null,"notes":""}
+        """#
+        let m = try JSONDecoder.api.decode(Meal.self, from: Data(json.utf8))
+        XCTAssertEqual(m.fibreG, 3.6)
+        XCTAssertEqual(m.sugarsG, 15)
+        XCTAssertNil(m.satFatG)
+        XCTAssertEqual(m.saltG, 0.02)
+        var changed = m
+        changed.satFatG = 1
+        XCTAssertNotEqual(HealthService.version(m, []), HealthService.version(changed, []))
+    }
+
+    func testFoodGroupsSayWhatsMissingAndTooOften() throws {
+        let json = #"""
+        {"from":"2026-12-22","to":"2026-12-28","days":7,"logged":5,"unsorted":0,"sections":[{"key":"fruit_veg",
+          "name":"Fruits and vegetables","groups":[
+          {"key":"vegetables","section":"fruit_veg","name":"Vegetables","emoji":"🥦","days":2,"meals":3,"on":["2026-12-23","2026-12-26"],
+           "per_week":2.8,"advice":{"way":"least","days":7},"standing":"low","foods":["Zucchine"]},
+          {"key":"processed_meat","section":"proteins","name":"Cured meat, sausages","emoji":"🥓","days":3,"meals":3,"on":[],
+           "per_week":4,"advice":{"way":"most","days":1},"standing":"high","foods":[]},
+          {"key":"juice","section":"fruit_veg","name":"Fruit juice","emoji":"🧃","days":0,"meals":0,"on":[],"per_week":0,
+           "advice":null,"standing":null,"foods":[]}]}]}
+        """#
+        let g = try JSONDecoder.api.decode(FoodGroups.self, from: Data(json.utf8))
+        XCTAssertEqual(g.low.map(\.key), ["vegetables"])
+        XCTAssertEqual(g.high.map(\.key), ["processed_meat"])
+        XCTAssertEqual(g.eaten.count, 2)
+        XCTAssertEqual(g.sections[0].groups.map(\.advised), ["every day", "at most once a week", nil])
+    }
+
     func testFoodDayWithoutGoalsAndMealWithoutPhoto() throws {
         let json = #"""
         {"date":"2026-10-21","meals":[{"id":1,"name":"Apple","eaten_at":"2026-10-21T10:00:00+02:00","calories":80,

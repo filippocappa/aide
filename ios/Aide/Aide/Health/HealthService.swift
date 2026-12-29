@@ -63,13 +63,18 @@ final class HealthService: ObservableObject {
     private static let distances = [HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling),
                                      HKQuantityType(.distanceSwimming)]
     /// What a meal is written as, each with the meal's number for it and its unit.
-    private static let food: [(HKQuantityType, KeyPath<Meal, Int>, HKUnit)] = [
-        (energy, \.calories, .kilocalorie()),
-        (HKQuantityType(.dietaryProtein), \.proteinG, .gram()),
-        (HKQuantityType(.dietaryCarbohydrates), \.carbsG, .gram()),
-        (HKQuantityType(.dietaryFatTotal), \.fatG, .gram()),
-        (HKQuantityType(.dietaryWater), \.waterMl, .literUnit(with: .milli)),
-        (HKQuantityType(.dietaryCaffeine), \.caffeineMg, .gramUnit(with: .milli)),
+    private static let food: [(HKQuantityType, (Meal) -> Double, HKUnit)] = [
+        (energy, { Double($0.calories) }, .kilocalorie()),
+        (HKQuantityType(.dietaryProtein), { Double($0.proteinG) }, .gram()),
+        (HKQuantityType(.dietaryCarbohydrates), { Double($0.carbsG) }, .gram()),
+        (HKQuantityType(.dietaryFatTotal), { Double($0.fatG) }, .gram()),
+        (HKQuantityType(.dietaryWater), { Double($0.waterMl) }, .literUnit(with: .milli)),
+        (HKQuantityType(.dietaryCaffeine), { Double($0.caffeineMg) }, .gramUnit(with: .milli)),
+        // Since 2026-12-29; asking for them shows Health's sheet once more. Health has sodium, not salt.
+        (HKQuantityType(.dietaryFiber), { $0.fibreG ?? 0 }, .gram()),
+        (HKQuantityType(.dietarySugar), { $0.sugarsG ?? 0 }, .gram()),
+        (HKQuantityType(.dietaryFatSaturated), { $0.satFatG ?? 0 }, .gram()),
+        (HKQuantityType(.dietarySodium), { ($0.saltG ?? 0) / 2.5 }, .gram()),
     ]
 
     /// The food kinds are read too, so the app finds its own entries again. Weight, height, age, sex and VO2 max
@@ -342,9 +347,9 @@ final class HealthService: ObservableObject {
             let at = meal.eatenDate ?? Date()
             let named: [String: Any] = [HKMetadataKeyFoodType: meal.name]
             var samples: Set<HKSample> = Set(allowed.compactMap { type, number, unit -> HKSample? in
-                let value = meal[keyPath: number]
+                let value = number(meal)
                 guard value > 0 else { return nil }
-                return HKQuantitySample(type: type, quantity: HKQuantity(unit: unit, doubleValue: Double(value)),
+                return HKQuantitySample(type: type, quantity: HKQuantity(unit: unit, doubleValue: value),
                                         start: at, end: at, metadata: named)
             })
             if samples.isEmpty { // nothing but zeros: a correlation needs one sample, so 0 kcal
@@ -360,7 +365,9 @@ final class HealthService: ObservableObject {
 
     nonisolated static func version(_ meal: Meal, _ types: [HKQuantityType]) -> String {
         ([meal.name, meal.eatenAt] + [meal.calories, meal.proteinG, meal.carbsG, meal.fatG, meal.waterMl,
-                                      meal.caffeineMg].map(String.init) + types.map(\.identifier))
+                                      meal.caffeineMg].map(String.init)
+            + [meal.fibreG, meal.sugarsG, meal.satFatG, meal.saltG].map { $0.map { String($0) } ?? "" }
+            + types.map(\.identifier))
             .joined(separator: "|")
     }
 

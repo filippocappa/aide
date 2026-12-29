@@ -54,7 +54,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>Aide reads your sleep, heart rate, HRV, steps, workouts and the moods you log to write your wake-up briefing, tick off workout habits and see how your days go.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Aide writes the meals and drinks you log through it (calories, protein, carbs, fat, water, caffeine), and a limit habit's counts to Inhaler Usage, so you don't have to log them twice.</string>
+	<string>Aide writes the meals and drinks you log through it (calories, protein, carbs, fat, fibre, sugar, salt, water, caffeine), and a limit habit's counts to Inhaler Usage, so you don't have to log them twice.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>With Always, tram alerts know the walk to the stop with the app closed. Aide sends your location only when you move about 500 m or an alert is about to fire.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

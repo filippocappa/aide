@@ -72,6 +72,7 @@ struct FoodPage: View {
                         foodCard
                     }
                     mealsCard
+                    FoodGroupsCard(day: day, tint: coach.tint, reload: reloads)
                     FoodTargetsCard(tint: coach.tint) { await loadFood() }
                     #else
                     scoreCard
@@ -79,6 +80,7 @@ struct FoodPage: View {
                     foodCard
                     logButton
                     mealsCard
+                    FoodGroupsCard(day: day, tint: coach.tint, reload: reloads)
                     FoodTargetsCard(tint: coach.tint) { await loadFood() }
                     #endif
                 }

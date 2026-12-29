@@ -864,6 +864,13 @@ final class APIClient {
         return list.days
     }
 
+    /// How many days each kind of food was eaten. A few seconds when there are foods never sorted before.
+    func foodGroups(from: Date, to: Date) async throws -> FoodGroups {
+        try await send("GET", "/v1/food/groups", query: [
+            URLQueryItem(name: "from", value: Wire.dayString(from)), URLQueryItem(name: "to", value: Wire.dayString(to)),
+        ], timeout: 60)
+    }
+
     /// Coach looks at the photos and logs the meal, which can take 30 s.
     func logFood(_ request: FoodLogRequest) async throws -> FoodLogReply {
         try await send("POST", "/v1/food/log", body: request, timeout: 300) // up to 20 photos: a day's meals

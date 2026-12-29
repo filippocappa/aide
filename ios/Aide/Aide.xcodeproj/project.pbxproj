@@ -411,6 +411,7 @@
 		EF6EE2F4E8AB74004D48675C /* BankViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */; };
 		EFF021E983E7C1EB1C0495FD /* LectureRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38D440B96A4CD387DDA4F46B /* LectureRecorder.swift */; };
 		F05817427F823787D3F94ABF /* ScreenLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE5A6ADA18164E31DD49CD71 /* ScreenLock.swift */; };
+		F1481F17D56D56AC6A4014E2 /* FoodGroupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF124CF85271E0F6A42C8A3C /* FoodGroupViews.swift */; };
 		F149A3F3DB1C3F471EACE643 /* AgentInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 105404D7A7140F4B8B3BBAF8 /* AgentInfoView.swift */; };
 		F2942EA09BFC19DE9E840178 /* MacLoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED75A40C75D31819393889F1 /* MacLoginItem.swift */; };
 		F2AACF03F27984EEAE3FD7E5 /* WatchRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C827A7591ACC8B06A17461 /* WatchRelay.swift */; };
@@ -428,6 +429,7 @@
 		F889CC6C37E9D4CC8806D49B /* SleepSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8264AE9B1D2C00FDE268AD /* SleepSummary.swift */; };
 		F8A93F33FA9A9085E45B68A3 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFEF5446D771554DAAA7229 /* AppSettings.swift */; };
 		F8F80FC97B4EE8C9D65DA99A /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63500D066A75FEEDD7B682E9 /* Keychain.swift */; };
+		F99BEA5419EDFAE35F071478 /* FoodGroupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF124CF85271E0F6A42C8A3C /* FoodGroupViews.swift */; };
 		FA3FEF8775B40F8FF1172CD9 /* BankViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC8A3B51912EF258E8FD9A4 /* BankViews.swift */; };
 		FA49E57FDF31B7507D385EA8 /* DraftViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772E51ADF548B97CFFD4C44D /* DraftViews.swift */; };
 		FB1CD644516DF31D443DDF99 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5166C602CE23BCA8B2755EBA /* AppEnvironment.swift */; };
@@ -831,6 +833,7 @@
 		EBA213D456FF8A690E35B36F /* ScreenTimeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeService.swift; sourceTree = "<group>"; };
 		ED75A40C75D31819393889F1 /* MacLoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLoginItem.swift; sourceTree = "<group>"; };
 		EE705887165B8FBB658B0D7C /* WeekGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGrid.swift; sourceTree = "<group>"; };
+		EF124CF85271E0F6A42C8A3C /* FoodGroupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodGroupViews.swift; sourceTree = "<group>"; };
 		F052E49EFFBA77932E41460B /* StudySessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySessionView.swift; sourceTree = "<group>"; };
 		F05FAF2142DE177B973AA2D1 /* PebbleHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PebbleHeader.swift; sourceTree = "<group>"; };
 		F14ED84A8FDA76F6D6F1AF96 /* CalendarPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarPage.swift; sourceTree = "<group>"; };
@@ -902,6 +905,7 @@
 				7CE9963D6AB6412DCE47203D /* ExamPlanViews.swift */,
 				51CE86F8FED7A90934C84B6A /* FinanceViews.swift */,
 				1DFF2B6120661499CA824C24 /* FocusViews.swift */,
+				EF124CF85271E0F6A42C8A3C /* FoodGroupViews.swift */,
 				9660896769986933FF90EE0B /* FoodView.swift */,
 				DDFDB90CA977D76111828E4F /* FoodViews.swift */,
 				BDEBC005A69A28CF2B9E07DE /* HabitsView.swift */,
@@ -2006,6 +2010,7 @@
 				EDEC57973F1B779661439B68 /* FinanceViews.swift in Sources */,
 				A9FEE79EB23A1775CB663981 /* FocusFilter.swift in Sources */,
 				8CF37DCD56DBE17C75D33A9D /* FocusViews.swift in Sources */,
+				F1481F17D56D56AC6A4014E2 /* FoodGroupViews.swift in Sources */,
 				3E49A4A405183E3AE5DE8AE2 /* FoodView.swift in Sources */,
 				614FB8A923D0C9B65B375A44 /* FoodViews.swift in Sources */,
 				37E7FDC4F3AD9DD0671521BB /* HabitsView.swift in Sources */,
@@ -2176,6 +2181,7 @@
 				63552EC65E7B19078E53817C /* FinanceViews.swift in Sources */,
 				501E99B6F8D5D4FADFD48235 /* FocusFilter.swift in Sources */,
 				A5B13F5A145529BC220FFE83 /* FocusViews.swift in Sources */,
+				F99BEA5419EDFAE35F071478 /* FoodGroupViews.swift in Sources */,
 				E47EE6025736130472E920C5 /* FoodView.swift in Sources */,
 				DCCB151C61A44732969A6427 /* FoodViews.swift in Sources */,
 				F4CBC49331862920D6DD3CC7 /* HabitIntents.swift in Sources */,
