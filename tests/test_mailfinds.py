@@ -112,6 +112,50 @@ async def test_one_already_in_the_calendar_or_past_is_left_alone(db):
     assert f.agent.posts == []
 
 
+RACE = {"kind": "event", "what": "race", "title": "TuttaDRITTA", "start": "", "end": None, "location": None,
+        "notes": "Race pack on Friday", "ref": "AVL8G", "cancelled": False}
+
+
+async def test_a_race_without_a_time_is_an_all_day_event_in_run(db):
+    day = LATER.date()
+    mail = message("m1", "t1", "Winning Time <noreply@winningtime.it>", "Registration confirmed · TuttaDRITTA",
+                   "your place at the event is officially confirmed")
+    f = finds(db, Gmail([mail]), json.dumps({**RACE, "start": day.isoformat()}))
+    f.plans.cal.calendars = lambda: ["Home", "Transport", "Run"]
+    f.calendar = "Home"
+    assert await f.scan() == {"event": 1}  # "Registration confirmed" passes the filter
+    [event] = f.agent.posts[0]["attachments"][0]["events"]
+    assert event["calendar"] == "Run" and event["all_day"]
+    assert event["start"] == day.isoformat() and event["end"] == (day + timedelta(days=1)).isoformat()
+    assert "00:00" not in f.agent.posts[0]["text"]
+    assert await f.event({**RACE, "start": day.isoformat()}, "m2", "Winning Time") is None  # said again
+    timed = await f.event({**RACE, "start": f"{day}T09:00"}, "m3", "Winning Time")  # the time, once it's known
+    assert timed["items"][0]["start"].startswith(f"{day}T09:00") and "has changed" in f.agent.posts[1]["text"]
+    assert await f.event({**RACE, "start": day.isoformat()}, "m4", "Winning Time") is None  # says less: left alone
+
+
+async def test_a_race_already_there_that_day_or_past_is_left_alone(db):
+    there = CalEvent("u1", "Run", "TuttaDRITTA 10 km", LATER.replace(tzinfo=ROME),
+                     (LATER + timedelta(hours=1)).replace(tzinfo=ROME))
+    f = finds(db, Gmail([]), events=[there])
+    assert await f.event({**RACE, "start": LATER.date().isoformat()}, "m1", "Winning Time") is None
+    assert await f.event({**RACE, "start": (NOW - timedelta(days=1)).date().isoformat()}, "m2", "W") is None
+    assert f.agent.posts == []
+
+
+async def test_a_trip_goes_in_transport_whatever_google_made_of_it(db):
+    copy = CalEvent("phone:1", "me@gmail.com", "Train to Milano", TOMORROW.replace(tzinfo=ROME),
+                    (TOMORROW + timedelta(hours=1)).replace(tzinfo=ROME),
+                    notes="This event was created from an email you received in Gmail. https://mail.google.com/x")
+    f = finds(db, Gmail([]), events=[copy])
+    f.plans.cal.calendars = lambda: ["Home", "Transport", "Run"]
+    f.calendar = "Home"
+    plan = await f.event(json.loads(train()), "m1", "Trenitalia")
+    assert plan["items"][0]["calendar"] == "Transport"
+    dinner = await f.event(json.loads(train(LATER, what="restaurant", title="Dinner at Da Mino", ref="X1")), "m2", "F")
+    assert dinner["items"][0]["calendar"] == "Home"
+
+
 async def test_a_change_drops_the_old_proposal_and_a_cancellation_says_so(db):
     f = finds(db, Gmail([]))
     first = await f.event(json.loads(train(LATER)), "m1", "Trenitalia")

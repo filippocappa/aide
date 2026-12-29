@@ -965,11 +965,14 @@ Tickets, bookings and parcels found in your mail (#55, since 2026-12-10). Every 
 each message from the last 2 days (not sent, spam, social or forums). A filter on the sender, subject and preview
 picks what might be a ticket, a booking or a parcel, and only those go to the fast model.
 
-- **A ticket or booking with a set time** (train, bus, flight, a table, an appointment, a show) is proposed in Aide's
+- **A ticket or booking with a set time** (train, bus, flight, a table, an appointment, a show), or a confirmed place
+  at a race (since 2026-12-29; an all-day event when the mail gives no time), is proposed in Aide's
   home chat: a message ("Found in your mail: Train Torino → Milano (FR 9512), Fri 12 Dec, 08:05 at Torino Porta
   Nuova. Add it to the calendar?") with an `events` attachment of one `proposed` item, a plan like any other (see
   Events and plans: `POST /v1/plans/{id}/add` is the tap). It isn't proposed when it's past or already in the
-  calendar (around the same time with a word of the title in common, or its booking code in an event). The same
+  calendar (around the same time with a word of the title in common, or its booking code in an event; the copy Google
+  makes by itself of a booking in Gmail doesn't count). A trip goes in the calendar called Transport and a race in
+  Run, when there are such, the rest in the default one. The same
   booking at a new time proposes the new one ("…has changed: now …") and drops the old proposal; a cancellation
   drops it, or says so in a line when it was already added. A push comes only when it's within 2 days.
 - **A parcel** goes in the deliveries list below, kept up to date by later mail about the same order or tracking
