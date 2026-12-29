@@ -37,6 +37,12 @@ final class WatchStore: ObservableObject {
     /// The microphone on the Talk page: what was said, written down by the server.
     let dictation = Dictation()
     private var homeID: String?
+    private var findingHome: Task<String, Error>?
+    private var readingChat: Task<Void, Never>?
+    /// A read asked for while talking to Aide, made once that's done.
+    private var readLater = false
+    /// Listening, or a message on its way: the link to the phone is slow, so nothing else goes over it meanwhile.
+    var talking: Bool { turn != nil || dictation.state != .idle }
     /// Bumped as each message sent and each Confirm or Cancel begins and ends: a chat read that began before is out
     /// of date.
     private var talked = 0
@@ -118,6 +124,21 @@ final class WatchStore: ObservableObject {
         }
         defer { done.signal() }
         return await body()
+    }
+
+    /// The home's tiles, and the chat (something may have been said or confirmed on the phone meanwhile), as the app
+    /// opens and each time it comes forward.
+    func read() async {
+        guard !talking || dayLoading else { return readLater = true }
+        async let day: Void = refresh()
+        async let chat: Void = loadChat()
+        _ = await (day, chat)
+    }
+
+    private func doneTalking() {
+        guard readLater, !talking else { return }
+        readLater = false
+        Task { await refresh() }
     }
 
     // MARK: Today and habits
@@ -279,11 +300,20 @@ final class WatchStore: ObservableObject {
 
     // MARK: Talk to Aide
 
-    /// Aide's home chat, the one endless chat the phone opens on, and its last few messages.
+    /// Aide's home chat, the one endless chat the phone opens on, and its last few messages. The app, the home and the
+    /// chat's page all ask for it as they appear: one read answers them all.
     func loadChat() async {
-        guard settings.isConfigured else { return }
+        if let readingChat { return await readingChat.value }
+        guard settings.isConfigured, !talking || chatLoading else { return }
+        let reading = Task { await readChat() }
+        readingChat = reading
+        await reading.value
+        readingChat = nil
+    }
+
+    private func readChat() async {
         let before = talked
-        defer { if !Task.isCancelled { chatRead = true } }
+        defer { chatRead = true }
         do {
             let id = try await home()
             let history = try await call { try await $0.history(limit: 6, conversationID: id) }
@@ -309,7 +339,6 @@ final class WatchStore: ObservableObject {
                 messages = lines + unsent
             }
         } catch {
-            guard !Task.isCancelled else { return } // the page was left
             talkError = error.localizedDescription
         }
     }
@@ -346,16 +375,19 @@ final class WatchStore: ObservableObject {
 
     private func home() async throws -> String {
         if let homeID { return homeID }
-        let chat = try await call { try await $0.homeConversation(agent: "aide") }
-        homeID = chat.id
-        return chat.id
+        let finding = findingHome ?? Task { try await call(from: "home") { try await $0.homeConversation(agent: "aide") }.id }
+        findingHome = finding
+        defer { findingHome = nil }
+        let id = try await finding.value
+        homeID = id
+        return id
     }
 
     /// Starts listening. Nothing goes to Aide until `sendSpoken`.
     func listen() async {
         guard turn == nil, dictation.state == .idle else { return }
         talkError = nil
-        Self.feel(.start)
+        Self.feel(.click)
         let listening = await dictation.start()
         WatchLog.note(listening ? "listening" : "the microphone didn't start: \(dictation.error ?? "")")
         if !listening {
@@ -368,9 +400,15 @@ final class WatchStore: ObservableObject {
     func sendSpoken() async {
         guard turn == nil, dictation.state == .recording else { return }
         WatchLog.note("Send, after \(Int(dictation.meter.elapsed)) s")
-        Self.feel(.stop)
+        Self.feel(.click)
         turn = .writingDown
         await awake { await say(await dictation.stop()) }
+    }
+
+    /// The recording's X.
+    func throwAway() {
+        dictation.cancel()
+        doneTalking()
     }
 
     /// The app went to the background mid-sentence: it stops listening, and what was said waits with its own Send.
@@ -382,7 +420,7 @@ final class WatchStore: ObservableObject {
 
     private func keep(_ text: String) {
         messages.append(Line(mine: true, text: text, unsent: UUID()))
-        Self.feel(.stop)
+        Self.feel(.click)
     }
 
     /// The last recording again, after the server couldn't be reached to write it down.
@@ -396,6 +434,7 @@ final class WatchStore: ObservableObject {
     private func say(_ text: String?) async {
         turn = nil
         if let text { return await send(text) }
+        defer { doneTalking() }
         talkError = dictation.error
         if talkError != nil { Self.feel(.failure) }
     }
@@ -408,9 +447,10 @@ final class WatchStore: ObservableObject {
         guard !text.isEmpty, turn == nil else { return }
         talked += 1
         messages.append(Line(mine: true, text: text))
+        let begun = Date()
         turn = .sending
         talkError = nil
-        defer { turn = nil; talked += 1 }
+        defer { turn = nil; talked += 1; doneTalking() }
         do {
             let id = try await home()
             let reply = try await call { api in
@@ -430,7 +470,7 @@ final class WatchStore: ObservableObject {
             await waitForReply()
         } catch APIError.transport {
             // The phone may be cut off in the background before a long reply is done: the message still got there.
-            if await arrived(text) {
+            if await arrived(text, since: begun) {
                 sent()
                 return await waitForReply()
             }
@@ -450,7 +490,6 @@ final class WatchStore: ObservableObject {
     private func sent() {
         guard turn == .sending else { return }
         turn = .working(nil)
-        Self.feel(.click)
     }
 
     /// The reply's next words. `restart`: what was written before a tool ran ("Let me check.") goes.
@@ -468,15 +507,19 @@ final class WatchStore: ObservableObject {
         Self.feel(.failure)
     }
 
+    /// A tick under the finger for Talk and Send, and one sound when the reply is here (or it failed): a sound at every
+    /// step was "a lot of chimes" (2026-12-29).
     private static func feel(_ haptic: WKHapticType) { WKInterfaceDevice.current().play(haptic) }
 
-    /// Whether the message is in the chat, or being answered now.
-    private func arrived(_ text: String) async -> Bool {
+    /// Whether the message is in the chat, or being answered now. The same words from before it was sent aren't it
+    /// (half a minute allowed between the two clocks).
+    private func arrived(_ text: String, since begun: Date) async -> Bool {
         guard let id = homeID,
               let history = try? await call({ try await $0.history(limit: 2, conversationID: id) }) else { return false }
         if history.working != nil { return true }
-        let said = history.messages.last { $0.role == "user" }?.text
-        return said?.trimmingCharacters(in: .whitespacesAndNewlines) == text
+        guard let said = history.messages.last(where: { $0.role == "user" }),
+              said.text.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return false }
+        return said.ts.flatMap(Wire.parse).map { $0 > begun.addingTimeInterval(-30) } ?? true
     }
 
     /// A reply that was already coming when the chat was read.
@@ -487,6 +530,7 @@ final class WatchStore: ObservableObject {
             await waitForReply()
             turn = nil
             talked += 1
+            doneTalking()
         }
     }
 

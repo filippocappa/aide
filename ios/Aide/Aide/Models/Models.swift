@@ -381,6 +381,9 @@ struct NewConversation: Encodable { var digest: String?; var agent: String? }
 struct ChatRequest: Encodable {
     let text: String; var conversationId: String?; var stream: Bool?; var photos: [String]?; var files: [String]?; var voice: Bool?
     var clientId: String?; var writtenAt: String?
+    #if os(watchOS)
+    var device: String? = "watch" // Aide answers alone, fast and in a few words (docs/API.md, Chat)
+    #endif
 }
 struct ConversationChange: Encodable { var pinned: Bool?; var archived: Bool? }
 struct PhotoUpload: Decodable { let id: String }

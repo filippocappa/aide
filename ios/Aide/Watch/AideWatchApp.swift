@@ -41,10 +41,10 @@ struct AideWatchApp: App {
             .environmentObject(store)
             .environmentObject(store.dictation)
             .tint(.accentColor)
-            .task(id: settings.isConfigured) { await read() }
+            .task(id: settings.isConfigured) { await store.read() }
             .task { if UserDefaults.standard.bool(forKey: "relayTest") { await store.awake { await store.testRelay() } } }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await read() } } else { store.sendCounts() }
+                if phase == .active { Task { await store.read() } } else { store.sendCounts() }
             }
             // The complications' links: aide://watch/today, …/habits, …/talk.
             .onOpenURL { url in
@@ -61,13 +61,6 @@ struct AideWatchApp: App {
     private func talk() {
         path = [.chat]
         Task { await store.listen() }
-    }
-
-    /// The home's tiles, and the chat: something may have been said or confirmed on the phone meanwhile.
-    private func read() async {
-        async let day: Void = store.refresh()
-        async let chat: Void = store.loadChat()
-        _ = await (day, chat)
     }
 }
 

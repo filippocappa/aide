@@ -37,22 +37,22 @@ struct ChatPage: View {
                     if dictation.unwritten, turn == nil {
                         Button("Try again") { Task { await store.retrySpoken() } }
                     }
-                    Color.clear.frame(height: 1).id("end")
-                    Color.clear.frame(height: 24) // room for a reply's first line to come clear of the title
+                    // Under the last line: clear of Talk, or of the screen's round corners while Talk is away.
+                    Color.clear.frame(height: turn == nil ? 4 : 36).id("end")
                 }
             }
-            .onChange(of: store.messages, initial: true) { _, messages in
-                // A reply is read from its first line, everything else from the end.
-                if let last = messages.last, !last.mine, last.pending.isEmpty {
-                    scroller.scrollTo(last.id, anchor: .top)
-                } else {
-                    scroller.scrollTo("end", anchor: .bottom)
+            .onChange(of: store.messages, initial: true) { _, _ in show(scroller) }
+            .onChange(of: store.talkError) { _, _ in show(scroller) }
+            .onChange(of: stage) { _, _ in withAnimation { show(scroller) } }
+            .task(id: settled) {
+                // Again once Talk has come back or gone and a new line has its height (they'd cover the last words),
+                // and once the listening page is off the screen.
+                for wait in [0.35, 0.6] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard !Task.isCancelled else { return }
+                    withAnimation { show(scroller) }
                 }
             }
-            .onChange(of: stage) { _, stage in
-                withAnimation { scroller.scrollTo(stage == 3 ? "turn" : "end", anchor: stage == 3 ? .top : .bottom) }
-            }
-            .onChange(of: store.talkError) { _, _ in scroller.scrollTo("end", anchor: .bottom) }
         }
         .navigationTitle("Chat")
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -61,7 +61,7 @@ struct ChatPage: View {
         .ignoresSafeArea(edges: .bottom) // Talk sits at the screen's edge, not above an empty strip
         .animation(.snappy, value: turn == nil)
         .fullScreenCover(isPresented: Binding(get: { dictation.state == .recording },
-                                              set: { if !$0 { dictation.cancel() } })) {
+                                              set: { if !$0 { store.throwAway() } })) {
             ListeningView(meter: dictation.meter)
                 .presentationBackground(.black)
         }
@@ -71,16 +71,37 @@ struct ChatPage: View {
         }
     }
 
+    /// Down to the last line; a reply that doesn't fit the screen, to its first.
+    private func show(_ scroller: ScrollViewProxy) {
+        if case .replying = turn {
+            scroller.scrollTo("turn", anchor: .top)
+        } else if turn == nil, store.talkError == nil, let last = store.messages.last, !last.mine, last.pending.isEmpty {
+            scroller.scrollTo(last.id, anchor: .top)
+        } else {
+            scroller.scrollTo("end", anchor: .bottom)
+        }
+    }
+
+    /// What the page comes to rest at.
+    private var settled: String {
+        "\(store.messages.last?.id.uuidString ?? "") \(turn == nil) \(min(stage, 100)) \(store.talkError ?? "")"
+    }
+
     private var talkBar: some View {
         Button { Task { await store.listen() } } label: { Pill(text: "Talk", icon: "mic.fill") }
         .buttonStyle(PressedIn())
         .doubleTapped()
         .accessibilityLabel("Talk to Aide")
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.top, 6)
+        .padding(.bottom, Pill.under)
         .frame(maxWidth: .infinity)
         .background {
-            LinearGradient(colors: [.clear, .black.opacity(0.85), .black], startPoint: .top, endPoint: .bottom)
+            // What's longer than the screen fades out above Talk: never half a line at its sides.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                Color.black
+            }
+            .padding(.top, -14)
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -90,13 +111,15 @@ struct ChatPage: View {
         store.turn ?? (dictation.state == .transcribing ? .writingDown : nil)
     }
 
-    /// Which step the message is at, without the reply's words: the page scrolls once a step, not once a word.
+    /// Which step the message is at, so the page follows it: each thing Aide says it's doing, and a reply as it grows,
+    /// a line or so at a time, until it fills the screen (from there it's read with the crown, and stays put).
     private var stage: Int {
         switch turn {
         case nil: 0
-        case .writingDown, .sending: 1
-        case .working: 2
-        case .replying: 3
+        case .writingDown: 1
+        case .sending: 2
+        case .working(let step): 3 + abs((step ?? "").hashValue % 90)
+        case .replying(let text): 100 + min(text.count / 20, 18)
         }
     }
 }
@@ -116,12 +139,12 @@ private struct ListeningView: View {
                 Button { Task { await store.sendSpoken() } } label: { Pill(text: "Send", icon: "arrow.up") }
                     .buttonStyle(PressedIn())
                     .doubleTapped()
-                    .padding(.bottom, 10)
+                    .padding(.bottom, Pill.under)
             }
             .ignoresSafeArea(edges: .bottom) // on the very spot of the Talk pill
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Throw away", systemImage: "xmark") { dictation.cancel() }
+                    Button("Throw away", systemImage: "xmark") { store.throwAway() }
                         .tint(.gray)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -183,12 +206,14 @@ private struct VoiceWave: View {
 private struct Pill: View {
     let text: LocalizedStringKey
     let icon: String
+    /// The room under it, at the screen's edge.
+    static let under: CGFloat = 5
 
     var body: some View {
         Label(text, systemImage: icon)
             .font(.body.weight(.semibold))
             .foregroundStyle(.black)
-            .frame(width: 124, height: 44)
+            .frame(width: 124, height: 40)
             .background(Color.accentColor, in: Capsule())
             .contentShape(Capsule())
     }
@@ -236,6 +261,7 @@ private struct TurnRow: View {
         Text(turn.label)
             .font(.caption2)
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
     }
 }
 
@@ -302,12 +328,18 @@ private struct UnsentRow: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
             Spacer()
-            Button("Send") { Task { await store.sendAgain(line) } }
-                .font(.footnote)
-                .controlSize(.small)
-                .buttonBorderShape(.capsule)
-                .fixedSize()
+            Button { Task { await store.sendAgain(line) } } label: {
+                Text("Send")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(Color.accentColor, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressedIn())
         }
+        .padding(.leading, 8)
         .disabled(store.turn != nil)
     }
 }

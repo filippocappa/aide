@@ -766,3 +766,16 @@ stay within a quarter of a pixel of a steady pace. The bars themselves are now c
 the phone's and the Mac's as well): after a skipped timer tick the waveform stayed a bar behind and moved in steps from
 then on. The Limits tile only appeared once the habits were read, a hole in the home until then: every tile, the
 chat's card and each page now show a breathing placeholder of the same size while they load.
+
+**Done, both sides (2026-12-29, after the first real messages from the wrist):** "lots of chimes, slow to write it down,
+the writing isn't great, things a bit cropped, slow to look at my week, and why does it say the Maths sign-up closes?"
+Each had its cause. Four haptics with a sound per message: now a tick for Talk and Send, and one sound for the reply. The
+`.m4a` carried ~28 KB of padding over a link of ~55 ms a KB, beside three reads of the same chat: the Watch records AAC
+with no container, and reads nothing else while a message is on its way. Transcription by `gemini-3.5-flash` instead of
+its lite, told the names of the courses and habits ("2SU7" was Esse3, "tre" Terea): ~0.3 s more. "How's my week" asked
+Secretary and Coach and took 25.4 s for a long answer: a message from the Watch (`device: "watch"`) has Aide do it alone,
+in 7.2 s and 32 words, which fit above Talk. The page stopped 24 pt above its end, didn't follow a reply as it grew, and Talk came back over
+the last lines (it's shorter now, and longer text fades out above it). A message that failed right after the same words had
+been answered was taken as arrived: it's now looked for by its time too. And the Maths sign-up had been made two weeks before: a date read from the course's PDF stayed open
+beside Esse3's own, and so did its reminder; both are done now once Esse3 says signed up. Siri coming up while he
+talked is the system's (Raise to Speak or "Siri" heard): nothing the app can stop.

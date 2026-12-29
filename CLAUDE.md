@@ -41,7 +41,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `db.py`: SQLite (WAL) at `data/aide.db`.
 - Smaller pieces: `config.py` (settings from `.env`), `usage.py` (what every model and paid API call cost, by purpose),
   `shapes.py` (JSON the API and the digest both send), `fts.py` (full-text search with a question), `lang.py` (Italian
-  or English), `transcribe.py` (voice-chat recordings to text on OpenRouter), `agenda.py` (today's and tomorrow's
+  or English), `transcribe.py` (voice-chat recordings to text on OpenRouter, told how the user's own names are spelled), `agenda.py` (today's and tomorrow's
   calendar in a spoken turn's stamp, #71), `reader.py` (the photo reader: Gemini Flash looks at photos once for Coach's
   food turns), `gmail.py` (`gmail_auth.py`: the one-time setup), `drafts.py` (Secretary's reply drafts before the
   evening digest), `mailfinds.py` (#55: every 20 min, mail that a cheap filter takes for a ticket, a booking or a
@@ -49,7 +49,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   `deliveries`: Today's "On the way", the wake briefing), `serveralerts.py` (#70: every 5 min the usage dashboard's
   limits and machine alerts on cappa, `~/Developer/token`, become `server` pushes that open it; once each, quiet at
   night but for the weekly limit at 95% and a disk nearly full), `scores.py` (Strain, Recovery, Sleep), `weight.py` (readings, the trend, the verdict), `reviews.py`
-  (review sessions in the timetable calendar), `datereminders.py` (course dates that aren't exams, as reminders),
+  (review sessions in the timetable calendar), `datereminders.py` (course dates that aren't exams, as reminders; those to sign up are ticked once Esse3 says signed up),
   `options.py` (multiple choices that don't give the answer away: a page's keys dealt over the letters, a right
   option that stands out by its length rewritten, in pages and lessons; `python -m aide.options "<course>"` evens
   out a course as it stands: done for business law 2026-12-01).
@@ -434,13 +434,16 @@ Calendar (two weeks, a day at a time), Reminders, Habits and Limits (− and +, 
 `add`), each a page one tap in, all on one screen without scrolling. Until something is read its place shows a
 breathing placeholder of the same size (`Placeholders.swift`; `dayLoading`, `chatLoading`), never a hole.
 - Chat (`ChatPage`): one Talk pill at the bottom, in the middle, no keyboard. It records at once
-  (`Support/Dictation.swift`, AAC, `/v1/transcribe`) and sends only on Send, in Talk's place (or a double tap),
+  (`Support/Dictation.swift`, AAC with no container, `/v1/transcribe`) and sends only on Send, in Talk's place (or a double tap),
   under the voice's waveform (`VoiceWave`: a bar every 0.1 s, where they are worked out from the clock and drawn at the
   screen's rate, 0.2 s behind so a late reading never stops them). At two minutes, or in the background, it stops and what was said waits with its own Send.
   `WatchStore.Turn` is where a message is: written down, sending, Aide's three dots with the step it's at, the reply as
   it's written, else "Not sent" with Send (the same `client_id`). With the wrist down watchOS freezes the app at once,
-  so what sends runs in `awake` (`performExpiringActivity`, ~30 s). A typed turn, so Sonnet on the plan; nothing read
-  aloud. Confirm and Cancel for what it queued.
+  so what sends runs in `awake` (`performExpiringActivity`, ~30 s). A typed turn with
+  `device: "watch"`, so Sonnet on the plan with every tool itself, no specialist asked, at most ~35 words
+  (`brief`, `AIDE_WATCH_PROMPT`; "how's my week" 25 s before, 7 s so); nothing read aloud. Confirm and Cancel for what
+  it queued. A tick for Talk and Send, one sound for the reply (more were "a lot of chimes"). Nothing else is read over
+  the link while it listens or a message is on its way (`talking`), and the page follows each step to its last line.
 - `Watch/`: the app (`WatchStore` the state, `PhoneLink` the phone's side of the link); `WatchWidgets/`;
   `WatchShared/WatchSnapshot.swift` what the complications read; it reuses the phone's Models, `APIClient`,
   `AppSettings` and Keychain.

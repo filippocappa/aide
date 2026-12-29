@@ -41,9 +41,10 @@ final class Dictation: ObservableObject {
     var transcribe: ((Data) async throws -> String)?
 
     #if os(watchOS)
-    /// The Watch sends it through the phone, a few dozen KB at a time, so AAC: 3 KB a second.
+    /// The Watch sends it through the phone, a few dozen KB at a time, so AAC: 3 KB a second. With no container
+    /// (ADTS, what a file called .aac gets): an .m4a carries ~28 KB of padding, 1.5 s on that link (2026-12-29).
     static let longest: TimeInterval = 120
-    static let type = "audio/mp4"
+    static let type = "audio/aac"
     private static let format: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000,
                                                 AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 24000]
     #else
@@ -60,7 +61,7 @@ final class Dictation: ObservableObject {
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     private var file: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(Self.type == "audio/wav" ? "dictation.wav" : "dictation.m4a")
+        FileManager.default.temporaryDirectory.appendingPathComponent(Self.type == "audio/wav" ? "dictation.wav" : "dictation.aac")
     }
 
     var isActive: Bool { state != .idle }
