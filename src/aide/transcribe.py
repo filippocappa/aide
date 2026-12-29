@@ -2,7 +2,9 @@
 Italian and English (and both in one sentence) without being told which. The contract is docs/API.md, "Voice"."""
 
 import base64
+import logging
 import time
+from typing import Callable
 
 import httpx
 
@@ -19,16 +21,36 @@ PROMPT = ("Transcribe this voice message exactly as spoken, in the language it i
           "is no speech, return nothing.")
 
 
+log = logging.getLogger(__name__)
+
+NAMES = ("Aide", "Esse3", "MyUniTo", "Moodle", "Italo", "Trenitalia", "GTT")  # said often, and misheard without this
+MAX_NAMES = 60
+
+
 class Transcriber:
-    def __init__(self, api_key: str, model: str = TRANSCRIBE_MODEL, http: httpx.AsyncClient | None = None):
+    """`names`: the user's own (courses, habits), so "Esse3" isn't written "2SU7" nor "Terea" "tre" (2026-12-29)."""
+
+    def __init__(self, api_key: str, model: str = TRANSCRIBE_MODEL, http: httpx.AsyncClient | None = None,
+                 names: Callable[[], list[str]] | None = None):
         self.api_key = api_key
+        self.names = names
         self.model = model
         self.http = http or httpx.AsyncClient(timeout=60)
+
+    def _names(self) -> list[str]:
+        try:
+            own = [" ".join(n.split()) for n in (self.names() if self.names else [])]
+        except Exception:
+            log.exception("transcribe: the user's names")
+            own = []
+        return list(dict.fromkeys((*NAMES, *(n for n in own if n))))[:MAX_NAMES]
 
     async def __call__(self, audio: bytes, fmt: str, language: str | None = None) -> str:
         """The transcript, or "" when nothing was said. httpx.HTTPError when the model can't be reached."""
         hint = f" The speaker's phone is set to {language}." if language else ""
-        body = {"model": self.model, "temperature": 0, "messages": [{"role": "user", "content": [
+        hint += (" Names they often say, spelled like this (use one only where it was said): "
+                 f"{', '.join(self._names())}.")
+        body = {"model": self.model, "temperature": 0, "reasoning": {"effort": "minimal"}, "messages": [{"role": "user", "content": [
             {"type": "text", "text": PROMPT + hint},
             {"type": "input_audio", "input_audio": {"data": base64.b64encode(audio).decode(), "format": fmt}},
         ]}], "usage": {"include": True}}  # the cost comes back with the answer

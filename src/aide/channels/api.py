@@ -102,6 +102,7 @@ class ChatIn(BaseModel):
     photos: list[str] = []  # ids from POST /v1/photos
     files: list[str] = []  # PDFs from POST /v1/files (#78)
     voice: bool = False  # said in a voice chat: the reply is read aloud
+    device: str | None = Field(None, max_length=20)  # "watch": answered fast, in a few words
     client_id: str | None = Field(None, min_length=1, max_length=64)  # the app's key: sent again, answered once (#80)
     written_at: datetime | None = None  # when it was written, for a message that waited offline (#80)
 
@@ -1134,7 +1135,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
             try:
                 turn = await agent.respond(CONVERSATION, text, conversation, hooks(on_team, activity_turn.team),
                                            hooks(on_text, activity_turn.text) if on_text else None, body.photos,
-                                           body.voice, step, body.files, written_at=body.written_at)
+                                           body.voice, step, body.files, written_at=body.written_at,
+                                           brief=body.device == "watch")
             except BaseException:
                 activity_turn.failed()
                 if key:

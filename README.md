@@ -949,7 +949,7 @@ back with it.
 ## Notes
 
 - LLM: OpenRouter (`OPENROUTER_API_KEY`) or the Anthropic API directly (`ANTHROPIC_API_KEY`). Haiku 5.5 by default, Sonnet 5.5 after "think harder" in the app (`/v1/think`); override with `AIDE_MODEL` / `AIDE_SMART_MODEL`. Voice chats in the app are transcribed by
-  `google/gemini-3.5-flash-lite` over OpenRouter (`AIDE_TRANSCRIBE_MODEL` to change it; off without an OpenRouter key). Prompt caching is on for both; server-side refusal fallback only works direct, and not on Haiku.
+  `google/gemini-3.5-flash` over OpenRouter, told the names of the courses and habits (`AIDE_TRANSCRIBE_MODEL` to change it; off without an OpenRouter key). Prompt caching is on for both; server-side refusal fallback only works direct, and not on Haiku.
 - Before Aide answers a typed message, a router picks the specialist (TypeSafe's Jev on OpenRouter, about 0.2 s; at 60%
   sure or more that specialist answers directly). `AIDE_ROUTER=off` turns it off, `AIDE_ROUTER_MODEL` changes it.
   Typed study answers are marked the same way (`AIDE_DECIDER_MODEL=off` to disable).

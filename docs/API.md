@@ -79,6 +79,8 @@ is `400`. Every agent reads them: their text in that turn (a scan not read yet: 
 again later with `read_file`. The message keeps a line per file, which `GET /v1/history` gives back as `files`.
 `"voice": true` (since 2026-10-27, default `false`) says the message was spoken in voice chat: the reply is then
 written to be read aloud (short plain sentences, no lists or markdown, numbers and formulas in words).
+`"device": "watch"` (since 2026-12-29, optional) says it was sent from the Apple Watch: Aide answers alone, with
+every tool itself and no specialist asked, thinking little, in at most about 45 words; any other value changes nothing.
 Sent again safely (since 2026-11-23, #80): `"client_id": "9F2C…"` (the app's own key for this message, 1–64
 characters) makes a retry harmless. The same key again gets the first turn's answer as plain JSON (also when
 `stream` is true; no second turn), `409` while that turn is still running (follow it in `/v1/history`'s `working`),
@@ -322,9 +324,11 @@ a badge on the reply before it, not as a bubble. Old builds show it as a plain �
 ### Voice
 
 `POST /v1/transcribe` (optional `?language=it-IT`, the phone's speech language, a hint only) with the recording as
-the body and `Content-Type: audio/wav` (16 kHz mono 16-bit is plenty), `audio/mp4` (AAC, `.m4a`) or `audio/mpeg`
+the body and `Content-Type: audio/wav` (16 kHz mono 16-bit is plenty), `audio/mp4` (AAC, `.m4a`), `audio/aac` (AAC
+with no container, ADTS: ~28 KB less than an `.m4a` for a few seconds, what the Watch sends) or `audio/mpeg`
 → `{"text": "Domani alle 9 ho il dentista"}`, or `{"text": ""}` when nothing was said. An audio model transcribes
-it (about a second a sentence), in whatever language was spoken, Italian and English mixed included. Send the text
+it (about a second and a half a sentence), in whatever language was spoken, Italian and English mixed included; since
+2026-12-29 it knows how the user's own names are spelled (courses, habits, Esse3, Italo…). Send the text
 on with `/v1/chat` as usual. 400 for an empty body, 413 over 10 MB, 415 for another type, 502 if the model failed
 (try again), 503 when the server has no OpenRouter key (then use the phone's own recogniser).
 

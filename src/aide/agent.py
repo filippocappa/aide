@@ -21,7 +21,7 @@ from .agenda import Agenda
 from .lang import language
 from .material import FileStore, PdfError, page_image
 from . import activity, usage
-from .agents import (AGENTS, AIDE_VOICE_PROMPT, looking, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, OUTSIDE_REFUSED, WATCH_REFUSED, WRITES, check_agent,
+from .agents import (AGENTS, AIDE_VOICE_PROMPT, AIDE_WATCH_PROMPT, looking, COMMON_TOOLS, ORCHESTRATOR, SPECIALISTS, OUTSIDE_REFUSED, WATCH_REFUSED, WRITES, check_agent,
                      mentions)
 from .db import Database, utcnow
 from .engine import Engine, ask_text
@@ -103,7 +103,7 @@ class _TurnState:
         self.did: list[str] = []  # what the turn changed or queued, said if it fails afterwards (`_broke_off`)
         self.routing = self.passed = self.read = self.on_team = self.on_step = None
         self.photos, self.files, self.file_parts = (), (), {}
-        self.watching = self.outside = self.plan = self.plan_tools = self.voice = self.last_round = False
+        self.watching = self.outside = self.plan = self.plan_tools = self.voice = self.brief = self.last_round = False
         self.plan_calls = self.turn = 0
         self.images: dict[str, list[dict]] = {}
 
@@ -286,6 +286,7 @@ class Agent:
     _plan_tools = _per_turn("plan_tools")
     _model = _per_turn("model")
     _voice = _per_turn("voice")
+    _brief = _per_turn("brief")  # sent from the Watch: Aide alone, a few words back
     _images = _per_turn("images")
     _last_round = _per_turn("last_round")
     _on_step = _per_turn("on_step")
@@ -592,7 +593,7 @@ class Agent:
                       on_text: Callable[[str, bool], None] | None = None,
                       photos: list[str] | tuple[str, ...] = (), voice: bool = False,
                       on_step: Callable[..., None] | None = None, files: list[str] | tuple[str, ...] = (),
-                      written_at: datetime | None = None) -> Turn:
+                      written_at: datetime | None = None, brief: bool = False) -> Turn:
         """Like reply, plus the turn's cards and team talk. The conversation's own agent answers.
 
         `photos` are ids from the photo store, sent with the text (which may then be empty). The message stores a
@@ -607,6 +608,8 @@ class Agent:
         `on_text` gets the reply as it's written, piece by piece, and True with the first piece of a model round
         after one that called tools: the draft starts over (the reply is the last round's text).
         `voice`: the user said it in a voice chat, and the reply is read aloud; the stamp says so.
+        `brief`: sent from the Watch. Aide answers alone with every tool, as in a call (asking the specialists took
+        25 s for "how's my week"), but on the plan like a typed message, thinking little, in a few words.
         `written_at`: when the app had it written, for a message that waited offline (#80); the stamp says so.
         """
         conversation = self._key(channel, conversation)
@@ -630,7 +633,7 @@ class Agent:
             if on_step and not voice and _WEATHER_ASKED.search(text):
                 # The forecast is cached, so its own step only flashes by after the model's first call: say it now.
                 on_step(agent, STEPS["weather"]({}), "weather")
-            self._voice = voice
+            self._voice, self._brief = voice, brief
             self._photos = tuple(photos)
             self.check_photos(photos)
             self.check_files(files)
@@ -638,8 +641,9 @@ class Agent:
             self._file_parts = await self._read_files(files)
             body = "\n".join([text, *(f"[Photo {p}]" for p in photos), *self._file_lines(files)])  # after the stamp
             # A message to Aide: the router may hand it straight to a specialist (#59), asked while the stamp is made.
-            # Not in a voice turn, where Aide uses every tool itself.
-            lines = (self._chat_lines(conversation_id) if agent == ORCHESTRATOR and self.router and not voice
+            # Not in a voice turn or one from the Watch, where Aide uses every tool itself.
+            lines = (self._chat_lines(conversation_id) if agent == ORCHESTRATOR and self.router
+                     and not (voice or self._direct(agent))
                      and not (self.unrouted and self.unrouted(conversation)) else None)
             asked = ({"👍": "yes", "👎": "no"}[reacted] if reacted else
                      text + "".join(f" [and a PDF: {line.split(' · ')[1]}]" for line in self._file_lines(files)))
@@ -677,7 +681,7 @@ class Agent:
                 reply = self._broke_off(turn)
             finally:
                 self._on_team = None
-                self._voice = False
+                self._voice = self._brief = False
             times["model"] = time.monotonic()
             attachments, consulted, team = _merge(self._attachments), list(self._consulted), list(self._team)
             routed = {"agent": picked.agent, "p": round(picked.p, 2)} if picked else None
@@ -908,7 +912,7 @@ class Agent:
         is, when that's known, "by voice" for a spoken message, when it was written if it waited offline, and the
         agent's own context), and shown the real queue, which may differ from what it remembers queuing."""
         where = await self.whereabouts() if self.whereabouts else None
-        calendar = await self._agenda(agent) if voice else None
+        calendar = await self._agenda(agent) if voice or self._brief else None
         now = datetime.now(self.tz)
         stamped = (f"[{now:%a %d %b %Y %H:%M}{_written(written_at, self.tz)}{_small_hours(now)}"
                    f"{', ' + where if where else ''}"
@@ -1249,7 +1253,8 @@ class Agent:
         offered = self._offered(agent)
         reply = await self.engine.run("\n\n".join(b["text"] for b in self._system(agent)), prompt,
                                       offered, call, fast=model != self.smart_model,
-                                      max_turns=MAX_TOOL_ROUNDS, effort=self.effort, images=images,
+                                      max_turns=MAX_TOOL_ROUNDS, effort="low" if self._brief else self.effort,
+                                      images=images,
                                       parallel=together(offered))
         turn.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
         if on_text:
@@ -1341,9 +1346,9 @@ class Agent:
             return await stream.get_final_message()
 
     def _direct(self, agent: str) -> bool:
-        """A spoken turn with Aide: it has every tool and no asks, since an ask is two more model rounds (~2-3 s)
-        in silence. Its prompt carries the specialists' rules (AIDE_VOICE_PROMPT)."""
-        return self._voice and self.voice_direct and agent == ORCHESTRATOR
+        """A spoken turn with Aide, or one from the Watch: it has every tool and no asks, since an ask is two more
+        model rounds (~2-3 s) in silence. Its prompt carries the specialists' rules (AIDE_VOICE_PROMPT)."""
+        return (self._voice or self._brief) and self.voice_direct and agent == ORCHESTRATOR
 
     def _registry(self, agent: str) -> ToolRegistry:
         return self.tools if self._direct(agent) else self.registries[agent]
@@ -1461,7 +1466,8 @@ class Agent:
                                                               {"type": "text", "text": LAST_ROUND}]}]
 
     def _system(self, agent: str = ORCHESTRATOR) -> list[dict]:
-        prompt = AIDE_VOICE_PROMPT if self._direct(agent) else AGENTS[agent].prompt
+        prompt = (AGENTS[agent].prompt if not self._direct(agent) else
+                  AIDE_VOICE_PROMPT if self._voice else AIDE_WATCH_PROMPT)
         # Then the personality, a block with no breakpoint of its own (the ones after it cache it too): the prompt
         # above stays byte-stable.
         system = [{"type": "text", "text": prompt, "cache_control": STABLE},

@@ -108,3 +108,35 @@ async def test_a_passed_date_lets_go_of_its_reminder():
     assert db.conn.execute("SELECT COUNT(*) FROM date_reminders").fetchone()[0] == 0
     dr.sync_all()
     assert len(live(reminders, "Business")) == 1
+
+
+async def test_once_signed_up_every_reminder_to_sign_up_is_done():
+    """A sign-up date read from the course's PDF, and a reminder of one already passed, stayed open after the user had
+    signed up: Aide said the sign-up was still to do (2026-12-29)."""
+    session = FakeSession()
+    db, study, notebook, push, reader, reminders, dr = setup(session=session)
+    c = (await ids(study))["maths for economics II"]
+    notebook.set_dates(c, [
+        {"what": "Esse3 sign-up closes for the 4 December 2026 exam", "kind": "deadline", "date": "2026-11-28",
+         "source": "Moodle"},
+        {"what": "Last day to sign up for the exam", "kind": "deadline", "date": "2026-11-29", "source": "Moodle"},
+        {"what": "Iscrizioni all'esame del 14 gennaio", "kind": "deadline", "date": "2026-11-30", "source": "Moodle"},
+        {"what": "Register your project group", "kind": "deadline", "date": "2026-11-20", "source": "Moodle"}])
+    passed = reminders.create("Maths for economics II: sign-up opens for the 4 Dec exam",
+                              datetime(2026, 11, 4, 9, tzinfo=ROME))
+    other = reminders.create("Maths for economics II: sign-up opened for the 14 Jan exam",
+                             datetime(2026, 11, 5, 9, tzinfo=ROME))
+    await reader.read()
+    assert len(live(reminders)) == 9
+    session.pages[BOOKED] = ONE_BOOKED  # signed up for the 4 Dec one
+    await reader.read()
+    assert [t for t, _ in live(reminders)] == [
+        "Maths for economics II: iscrizioni all'esame del 14 gennaio",
+        "Maths for economics II: register your project group",
+        "Maths for economics II: sign-up closes for the 14 Jan exam",
+        "Maths for economics II: sign-up opened for the 14 Jan exam",
+        "Maths for economics II: sign-up opens for the 14 Jan exam"]
+    assert reminders.get(passed.id).completed and not reminders.get(other.id).completed
+    you = {d["what"]: d["you"] for d in notebook.dates(c) if d["by"] == "professor" and d.get("you")}
+    assert you == {"Esse3 sign-up closes for the 4 December 2026 exam": "Signed up",
+                   "Last day to sign up for the exam": "Signed up"}

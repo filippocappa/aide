@@ -4,12 +4,16 @@ The course page shows only exams and mid-terms; the rest of what Professor and E
 day, so it becomes a reminder (the reminders store, synced to Apple Reminders, which notifies on the day). One
 reminder per date, kept in step as the dates change: moved when the date moves, deleted when the date is gone or
 something says it's done (`you` set: signed up already, registration accepted). A reminder the user ticked or
-deleted is left alone, and a date that has passed lets go of its reminder. Only dates from today on get one.
+deleted is left alone, and a date that has passed lets go of its reminder. Only dates from today on get one. Once
+Esse3 says the user is signed up for an exam, the reminders to sign up for it are ticked, the passed ones too: one left
+open had Aide say, on 29 Dec 2026, that a sign-up made two weeks before was still to do.
 """
 
 import logging
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
+
+from .notebook import names_day, signed_up, signs_up
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +62,12 @@ class DateReminders:
         have = {r["date_id"]: r["reminder_id"] for r in self.conn.execute(
             "SELECT date_id, reminder_id FROM date_reminders WHERE course_id = ?", (course_id,))}
         name = self._name(course_id)
+        done = [d["date"] for d in items.values() if signed_up(d)]
+        if done:
+            for rem in self.reminders.open():
+                if rem.title.startswith(f"{name}:") and signs_up(rem.title) and \
+                        any(names_day(rem.title, day) for day in done):
+                    self.reminders.update(rem.id, completed=True)
         for date_id, d in want.items():
             title, due, notes = self._reminder(d, name)
             rem = self.reminders.get(have[date_id]) if date_id in have else None

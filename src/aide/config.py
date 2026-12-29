@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 # Voice chats' speech to text: about a second for a sentence, Italian and English alike.
-TRANSCRIBE_MODEL = "google/gemini-3.5-flash-lite"
+TRANSCRIBE_MODEL = "google/gemini-3.5-flash"
 # Coach's photos: what's on the plate and how much, for Coach to log on the everyday model (reader.py).
 PHOTO_READ_MODEL = "google/gemini-3.8-flash"
 

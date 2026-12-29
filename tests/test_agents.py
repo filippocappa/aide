@@ -826,8 +826,8 @@ def test_moodle_and_esse3_are_connectors_of_their_own():
 def test_the_user_sees_only_aide():
     """Since 2026-12-09 the specialists are skills inside Aide: every prompt tells them to speak as Aide, never naming
     the others, and whatever the user is shown names Aide."""
-    from aide.agents import AGENTS, AIDE_VOICE_PROMPT, SPECIALISTS, looking, shown
-    for prompt in (*(a.prompt for a in AGENTS.values()), AIDE_VOICE_PROMPT):
+    from aide.agents import AGENTS, AIDE_VOICE_PROMPT, AIDE_WATCH_PROMPT, SPECIALISTS, looking, shown
+    for prompt in (*(a.prompt for a in AGENTS.values()), AIDE_VOICE_PROMPT, AIDE_WATCH_PROMPT):
         assert "The user knows only Aide" in prompt
     for a in SPECIALISTS:
         assert AGENTS[a].prompt.startswith("You are Aide, the user's personal assistant")
@@ -838,3 +838,29 @@ def test_a_weather_question_is_seen_as_one():
     from aide.agent import _WEATHER_ASKED
     assert all(_WEATHER_ASKED.search(t) for t in ("Will it rain tomorrow?", "che tempo fa?", "Domani piove?", "Weather"))
     assert not any(_WEATHER_ASKED.search(t) for t in ("I never train on Sundays", "Book a table", "what time is it"))
+
+
+def test_a_message_from_the_watch_is_aide_alone_on_the_plan(env):
+    """Asking the specialists took 25 s for "how's my week" (2026-12-29): from the Watch Aide has every tool itself,
+    no router and no asks, and answers in a few words; the next typed message is as before."""
+    from aide.agents import AGENTS, AIDE_WATCH_PROMPT
+    from test_routines import FakePlan
+    client, agent, store = env()
+    agent.smart_model = "smart"
+    agent.engine = FakePlan([("create_reminder", {"title": "Bins"})], "Done.")
+
+    class Asked:
+        async def pick(self, *args):
+            raise AssertionError("the router was asked")
+
+    routed, agent.router = agent.router, Asked()
+    body = client.post("/v1/chat", json={"text": "remind me of the bins", "device": "watch"}, headers=AUTH).json()
+    run = agent.engine.runs[0]
+    assert body["reply"] == "Done." and [x.title for x in store.open()] == ["Bins"]
+    assert body["consulted"] == [] and agent.client.requests == []
+    assert run["system"].startswith(AIDE_WATCH_PROMPT) and run["fast"] is False and run["effort"] == "low"
+    assert "create_reminder" in run["tools"] and "ask_agent" not in run["tools"]
+    agent.router, agent.engine.script = routed, []
+    client.post("/v1/chat", json={"text": "and tomorrow?", "device": "mac"}, headers=AUTH)
+    run = agent.engine.runs[1]
+    assert run["system"].startswith(AGENTS["aide"].prompt) and "ask_agent" in run["tools"] and run["effort"] != "low"

@@ -14,12 +14,13 @@ from aide.transcribe import Transcriber
 from test_api import AUTH, ROME, TOKEN, FakeCalendar, FakeClient
 
 
-def make(handler=None):
+def make(handler=None, names=None):
     db = Database(":memory:")
     agent = Agent(FakeClient(()), db, ToolRegistry([]), model="m", tz=ROME)
     transcriber = None
     if handler:
-        transcriber = Transcriber("key", "audio-model", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        transcriber = Transcriber("key", "audio-model", httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+                                  names)
     return TestClient(create_app(agent, ReminderStore(db.conn), FakeCalendar([]), ROME, TOKEN,
                                  transcriber=transcriber))
 
@@ -46,6 +47,24 @@ def test_sends_the_audio_to_the_model_and_returns_the_text():
     assert "it-IT" in text["text"]
     assert audio == {"type": "input_audio", "input_audio": {"data": base64.b64encode(b"RIFF-audio").decode(),
                                                             "format": "wav"}}
+
+
+def test_the_model_is_told_the_users_names():
+    seen = []
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return reply("Terea fatto")
+    client = make(handler, names=lambda: ["Macroeconomics", "Terea", "Macroeconomics", " "])
+    client.post("/v1/transcribe", content=b"adts", headers={**AUTH, "Content-Type": "audio/aac"})
+    text, audio = seen[0]["messages"][0]["content"]
+    assert "Esse3" in text["text"] and text["text"].count("Macroeconomics") == 1 and "Terea." in text["text"]
+    assert audio["input_audio"]["format"] == "aac" and seen[0]["reasoning"] == {"effort": "minimal"}
+
+    def broken():
+        raise RuntimeError("no such table")
+    client = make(handler, names=broken)  # the names are a help, never a reason to fail
+    r = client.post("/v1/transcribe", content=b"adts", headers={**AUTH, "Content-Type": "audio/aac"})
+    assert r.json() == {"text": "Terea fatto"} and "Esse3" in seen[1]["messages"][0]["content"][0]["text"]
 
 
 def test_silence_is_an_empty_transcript():

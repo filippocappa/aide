@@ -590,7 +590,9 @@ def main() -> None:
             *([banks.run()] if banks.enabled and "finance" not in OFF_AGENTS else []),
         ]
         if settings.api_token:
-            transcriber = (Transcriber(settings.openrouter_api_key, settings.transcribe_model)
+            transcriber = (Transcriber(settings.openrouter_api_key, settings.transcribe_model,
+                                       names=lambda: [r[0] for r in db.conn.execute(
+                                           "SELECT name FROM courses UNION SELECT name FROM habits")])
                            if settings.openrouter_api_key else None)
             voice = live_voice(settings)
             calls = LiveCalls(agent, db.conn, voice, settings.live_idle_minutes)

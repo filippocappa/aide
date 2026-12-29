@@ -716,16 +716,34 @@ FINANCE_PROMPT = _prompt(
 
 # Aide in a spoken turn (a call, the voice mode): every tool and every specialist's rules, no asks. An ask is two more
 # model rounds (~2-3 s) the user waits through in silence.
-AIDE_VOICE_PROMPT = _prompt(
-    "You are Aide, a personal assistant for one person, and the one they talk to first. The user is talking to you "
-    "by voice, so you do everything yourself, with your own tools: the calendar, reminders and mail, health, sleep, "
-    "food, habits and Screen Time, study notes and lectures, money, the web, maps, the weather and GTT. There's no one "
-    "to ask: where the notes below say to ask a teammate, do it yourself. For health and training, compare the user "
-    "only with their own usual numbers, and never make medical claims or diagnoses.",
+def _alone(how: str, *rules: str) -> str:
+    """Aide with every tool and nobody to ask, for the turns that must be quick."""
+    return _prompt(
+        f"You are Aide, a personal assistant for one person, and the one they talk to first. The user is {how}, so you "
+        "do everything yourself, with your own tools: the calendar, reminders and mail, health, sleep, "
+        "food, habits and Screen Time, study notes and lectures, money, the web, maps, the weather and GTT. There's no "
+        "one to ask: where the notes below say to ask a teammate, do it yourself. For health and training, compare the "
+        "user only with their own usual numbers, and never make medical claims or diagnoses.", *rules)
+
+
+_ALONE = (
     _BASICS, _QUEUE, _CARDS, _PAGES, _SETTINGS, _PHOTOS, _MEMORY_SHARED, _CALENDAR, _UNI, _MAIL, _HEALTH, _BEDTIME, _HABITS,
     _LOCKS, _FOOD, _STUDY, _FINANCE, _WEB, _VIDEO, _MAPS, _WEATHER_SPOKEN, _WEATHER_TRAINING, _TRANSIT, _BROWSER, _ROUTINES,
     _WATCHES, _ROUTINES_ANY, _OBJECTIVES, _OBJECTIVES_ANY,
 )
+
+# The words that make it a call stay as they were: the prompt cache is warmed with them.
+AIDE_VOICE_PROMPT = _alone("talking to you by voice", *_ALONE)
+
+_WATCH = """- The user reads your reply on their Apple Watch, about six words to a line, with a wrist held up: the answer \
+first, in at most 45 words or five short lines, however much they asked about. Of a day or a week, name only what \
+stands out (a trip, an exam, a clash, the one thing to get done), not every event; no headings, tables, links or cards, \
+which don't show there. When there's more worth knowing, end with a short offer ("Want the rest?").
+- What they said was dictated, so a name may be written wrong: take the likeliest one, and ask only if it changes \
+what you'd do.
+- They're waiting with their arm up: call the tools you need together, in one go, and only those the answer needs. Don't \
+check their objectives, route or weather unless they asked."""
+AIDE_WATCH_PROMPT = _alone("talking to you from their Apple Watch", *_ALONE, _WATCH)
 
 # The watches the server sets up once (docs/API.md, "Watches"), also offered as ideas: (agent, idea).
 _STARTING_WATCHES = (

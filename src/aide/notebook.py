@@ -225,6 +225,41 @@ _PAST_EXAM = re.compile(r"(past exam|old exam|exam 20\d\d|esam[ei] 20\d\d|appell
                         r"tema d.esame|(example|sample|exam) questions)", re.I)
 
 
+_SIGN_UP = re.compile(r"sign(?:ing)?[- ]?up|regist(?:er|ration)|enrol|iscri|prenota", re.I)
+_MONTHS = ("jan|gen", "feb", "mar", "apr", "may|mag", "jun|giu", "jul|lug", "aug|ago", "sep|set", "oct|ott", "nov",
+           "dec|dic")
+_ANY_DAY = re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{'|'.join(_MONTHS)})|"
+                      rf"\b(?:{'|'.join(_MONTHS)})[a-z]*\s+\d{{1,2}}\b", re.I)
+_THE_EXAM = re.compile(r"exam|esam[ei]|appell|esse3|sitting", re.I)
+
+
+def signs_up(text: str) -> bool:
+    """A date or a reminder about signing up for an exam, in English or Italian."""
+    return bool(_SIGN_UP.search(text))
+
+
+def names_day(text: str, day: str) -> bool:
+    """Whether the text names this day: "the 14 January 2027 exam", "14 gennaio", "Jan 14"."""
+    d = date.fromisoformat(day)
+    month = f"(?:{_MONTHS[d.month - 1]})[a-z]*"
+    return bool(re.search(rf"\b{d.day}(?:st|nd|rd|th)?\s+(?:of\s+)?{month}\b|\b{month}\s+{d.day}(?:st|nd|rd|th)?\b",
+                          text, re.I))
+
+
+def _sitting(text: str, before: str, exams: dict[str, dict]) -> str | None:
+    """The exam day a sign-up date is about: the one it names, else, when it names none but speaks of the exam, the
+    next one after it. "Register your groups by 10 January" is about none."""
+    named = next((day for day in exams if names_day(text, day)), None)
+    if named or _ANY_DAY.search(text) or not _THE_EXAM.search(text):
+        return named
+    return min((day for day in exams if day > before), default=None)
+
+
+def signed_up(exam: dict) -> bool:
+    """An exam date Esse3 says the user is signed up for (esse3.py writes it)."""
+    return exam["kind"] == "exam" and (exam.get("you") or "").startswith("Signed up")
+
+
 class NotebookStore:
     def __init__(self, study: StudyStore):
         self.study = study
@@ -714,7 +749,8 @@ class NotebookStore:
 
     def _read_dates(self, course_id: int) -> list[tuple[dict, str]]:
         """Esse3's dates and Professor's, before the user's edits. An exam Professor read on a day Esse3 has a
-        session is the same exam: Esse3's stays, with Professor's time, room and details where it has none."""
+        session is the same exam: Esse3's stays, with Professor's time, room and details where it has none. A sign-up
+        date Professor read (a course's PDF) is done (`you`) once Esse3 says they're signed up for that exam."""
         official = self.official_dates(course_id)
         exams = {d["date"]: d for d in official if d["kind"] == "exam"}
         out = []
@@ -728,6 +764,10 @@ class NotebookStore:
                 if d.get("you") and not e.get("you"):
                     e["you"] = d["you"]
                 continue
+            if not d.get("you") and signs_up(d["what"]):
+                exam = _sitting(d["what"], d["date"], exams)
+                if exam and signed_up(exams[exam]):
+                    d = d | {"you": "Signed up"}
             out.append((d, "professor"))
         return [(d, "esse3") for d in official] + out
 
