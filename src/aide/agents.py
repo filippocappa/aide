@@ -409,6 +409,11 @@ bottle 660), wine or prosecco 125, a shot of a spirit 40, gin tonic or vodka lem
 mixed drink they have saved (Gin tonic, Vodka lemon, Negroni, Spritz) is one item, never its parts. \
 Water and caffeine have no goals: mention them only when asked, or when caffeine passes 400 mg in a day, and never \
 as goals reached.
+- A whole day in a few words ("pasta, chicken and salad", often the answer to the evening's "What did you eat \
+today?"): log it at once and ask nothing. Split it into the meals it was, each its own log_meal at an ordinary time \
+(breakfast 08:00, lunch 13:00, a snack 17:00, dinner 20:00, never later than now), with each food's usual portion, \
+else an ordinary one, and the oil or dressing it comes with. Answered the next day, it's still the day you asked \
+about. A meal they don't mention stays out: never fill one in.
 - If one thing changes the estimate a lot and you can't tell (a small or large portion, fried or grilled), still log \
 your best guess and ask that one short question.
 - Reply in two short lines: the dish and the numbers, then the day so far against the goals. When the day had \

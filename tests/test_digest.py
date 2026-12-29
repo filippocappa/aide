@@ -10,7 +10,8 @@ from aide import digest as digest_mod
 from aide.agent import Agent
 from aide.channels.api import create_app
 from aide.db import Database
-from aide.digest import DEFAULT_SETTINGS, DigestService, latest_slot, period, to_text
+from aide.digest import DEFAULT_SETTINGS, FOOD_QUESTION, DigestService, latest_slot, period, to_text
+from aide.food import FoodStore
 from aide.habits import HabitStore
 from aide.icloud import CalEvent
 from aide.reminders import ReminderStore
@@ -52,6 +53,7 @@ class Mail:
 def env():
     db = Database(":memory:")
     store, habits = ReminderStore(db.conn), HabitStore(db.conn, ROME)
+    FoodStore(db.conn, ROME).add("Pasta", 600, 20, 100, 10)  # food is logged today, so the evening doesn't ask
 
     def make(responses=(), calendar=None, mail=None):
         client = FakeClient(responses)
@@ -474,3 +476,32 @@ async def test_an_evening_digest_caught_up_the_next_day_is_still_about_that_day(
     task.cancel()
     assert datetime.fromisoformat(service.latest("evening")["generated_at"]) == slot
     assert pushed == [slot.date() + timedelta(days=1)]
+
+
+def test_the_evening_opens_with_what_did_you_eat_when_no_food_is_logged(env):
+    make, _, habits = env
+    client, service, fake = make([done("Tomorrow is light.\n---\n- x"), done("Good morning.\n---\n- x")], Calendar([]))
+    food = habits.food
+    food.delete(food.day(food.today())[0]["id"])
+    food.add("Espresso", 2, 0, 0, 0)  # a coffee isn't a day's food
+
+    body = client.post("/v1/digest/run", json={"kind": "evening"}, headers=AUTH).json()
+    assert body["greeting"] == f"{FOOD_QUESTION} Tomorrow is light."  # first, so the notification shows it
+    assert "don't mention food" in fake.requests[0]["messages"][0]["content"]
+    assert client.get("/v1/digest?kind=evening", headers=AUTH).json()["greeting"] == body["greeting"]
+
+    food.add("Pasta", 600, 20, 100, 10)  # answered: the digest no longer asks
+    assert client.get("/v1/digest?kind=evening", headers=AUTH).json()["greeting"] == "Tomorrow is light."
+    # Only the evening asks.
+    for m in food.day(food.today()):
+        food.delete(m["id"])
+    assert client.post("/v1/digest/run", json={"kind": "daily"}, headers=AUTH).json()["greeting"] == "Good morning."
+
+
+def test_the_food_question_goes_out_without_the_model_too(env):
+    make, _, habits = env
+    client, _, _ = make([], Calendar([]))
+    food = habits.food
+    food.delete(food.day(food.today())[0]["id"])
+    assert client.post("/v1/digest/run", json={"kind": "evening"}, headers=AUTH).json()["greeting"].startswith(
+        f"{FOOD_QUESTION} Good ")

@@ -170,7 +170,9 @@ class DayPlanner:
         note = (f"[Tomorrow's plan ({day:%a %d %b}), asked at {datetime.now(self.tz):%H:%M}. When the user answers, "
                 "call plan_tomorrow with what they have to do tomorrow that isn't already in the calendar (timed "
                 "items with start and end; untimed ones with minutes and the part of the day): with nothing more, "
-                "call it with no items. If they say to skip tomorrow, don't call it.]")
+                "call it with no items. If they say to skip tomorrow, don't call it. The evening digest may have asked at "
+                "the same time what they ate today: food in the answer goes to Coach to log, in their words (ask_agent), "
+                "and isn't something to do tomorrow; an answer only about food leaves this question open.]")
         await self.agent.post(chat, note, text)
         if self.push is not None:
             try:

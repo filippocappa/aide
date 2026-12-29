@@ -175,7 +175,21 @@ async def test_new_items_carry_their_quality_and_the_day_gets_a_score(stores, tm
     assert [(i["name"], i["grams"], i["kcal"], i["grade"], i["nova"], i["quality"]) for i in got["items"]] == [
         ("Mela", 150, 78, "a", 1, 100), ("Olio extravergine", 10, 88, "b", 2, 75)]
     bare = f.add("Pizza", 800, 30, 90, 30)
-    assert nutrition.meals([bare]) == {bare["id"]: {"items": [], "quality": None, "quality_parts": None}}
+    empty = {"fibre_g": None, "sugars_g": None, "sat_fat_g": None, "salt_g": None}
+    assert nutrition.meals([bare]) == {bare["id"]: {"items": [], "quality": None, "quality_parts": None, **empty}}
+    # For Apple Health: all its sugars, not only the free ones; nothing for a meal with no foods behind it.
+    assert nutrition.detail([meal, bare]) == {
+        meal["id"]: {"fibre_g": 3.6, "sugars_g": 15.6, "sat_fat_g": 1.4, "salt_g": 0.0}, bare["id"]: empty}
+
+
+async def test_a_meals_detail_needs_most_of_its_foods_to_say_it(stores):
+    f, foods, _, nutrition, _ = stores
+    bread = foods.save("Pane", 260, 9, 50, 1, "estimate", fibre_100g=3, salt_100g=1.234)
+    ham = foods.save("Prosciutto", 260, 25, 1, 17, "estimate", salt_100g=4.5)
+    meal = f.add("Panino", 520, 34, 51, 18)
+    foods.set_items(meal["id"], foods.resolve([{"food_id": x["id"], "grams": 100} for x in (bread, ham)]))
+    # Half its kcal say their fibre: unknown rather than too low. Both say their salt.
+    assert nutrition.detail([meal])[meal["id"]] == {"fibre_g": None, "sugars_g": None, "sat_fat_g": None, "salt_g": 5.73}
 
 
 def test_a_meal_gets_coachs_emoji_or_one_from_its_name(stores):

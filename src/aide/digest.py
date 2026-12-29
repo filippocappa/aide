@@ -24,6 +24,7 @@ import anthropic
 from . import activity
 from .db import utcnow
 from .engine import ask_text
+from .food import food_day
 from .persona import Persona
 from .gmail import Gmail, headers
 from .habits import HabitStore
@@ -116,6 +117,10 @@ time given below, with how: "leave by 16:55 for the masterclass, tram 4"); a cla
 habits still open today whose streak breaks tonight (never miss twice: one missed yesterday too), with its two-minute \
 version when given; then the email that wants an answer. Leave out what doesn't matter tonight.
 """
+# The evening of a day with no food logged opens with this (a sentence is enough for Coach to log it), so it shows in the
+# notification whatever the rest's length: a question at its end went unseen before (2026-11-30). No push of its own.
+FOOD_QUESTION = "What did you eat today? A few words are enough and I'll log it."
+FOOD_NONE_KCAL = 100  # a day under this (a coffee) has no food logged
 LEAVE_EVENTS = 3  # tomorrow's events the evening works out a leave-by time for (Maps calls)
 CLOSING = {  # (title of the text section, what the model writes there)
     "evening": ("Wrap-up", "wrap-up: two to four short markdown bullet lines for before bed: what to get ready "
@@ -314,7 +319,13 @@ class DigestService:
             except Exception:
                 log.exception("digest: replies couldn't be drafted")
         sections, later, notes = await self._sections(kind, p, now)
+        ask_food = kind == "evening" and self._no_food(now)
+        if ask_food:
+            notes = [*notes, "No food is logged today. The greeting already opens with a question about it, put there for "
+                     "you: don't mention food, meals or a food habit yourself."]
         greeting, ahead = await self._write(kind, now, p, sections, later, notes, wake_at)
+        if ask_food:
+            greeting = f"{FOOD_QUESTION} {greeting}"
         texts = [{"type": "text", "title": CLOSING.get(kind, LOOKING_AHEAD)[0], "text": ahead}] if ahead else []
         body = {"kind": kind, "generated_at": now.replace(microsecond=0).isoformat(),
                 "greeting": greeting, "sections": sections + texts}
@@ -329,7 +340,15 @@ class DigestService:
             return None
         p = period(kind, datetime.fromisoformat(stored["generated_at"]).astimezone(self.tz))
         sections, _, _ = await self._sections(kind, p, datetime.now(self.tz))
+        made = datetime.fromisoformat(stored["generated_at"]).astimezone(self.tz)
+        if stored["greeting"].startswith(FOOD_QUESTION) and not self._no_food(made):  # answered since
+            stored = {**stored, "greeting": stored["greeting"][len(FOOD_QUESTION):].strip()}
         return {**stored, "sections": sections + [s for s in stored["sections"] if s["type"] == "text"]}
+
+    def _no_food(self, now: datetime) -> bool:
+        """Whether nothing they ate is logged on `now`'s food day (needs the food log)."""
+        food = self.habits.food
+        return food is not None and sum(m["calories"] for m in food.day(food_day(now))) < FOOD_NONE_KCAL
 
     async def opening(self, kind: str) -> str:
         """The greeting for a new chat: the stored one if it still covers the same days, else a fresh digest.

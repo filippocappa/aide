@@ -249,6 +249,21 @@ def meal_parts(items: list[dict]) -> dict | None:
     return {k: {"score": None if v is None else round(v), "weight": round(100 * PARTS[k])} for k, v in parts.items()}
 
 
+# A meal's nutrients besides its macros, in grams, with the decimals each is given in.
+DETAIL = {"fibre_g": 1, "sugars_g": 1, "sat_fat_g": 1, "salt_g": 2}
+DETAIL_KNOWN = 0.8  # the share of a meal's kcal whose foods must say it: less would be a number well under the real one
+
+
+def meal_detail(items: list[dict]) -> dict:
+    """A meal's fibre, sugars (all of them, as Apple Health's), saturated fat and salt from its items; each None when
+    the foods that say it aren't nearly all of the meal."""
+    out = {}
+    for key, digits in DETAIL.items():
+        have, coverage = _covered(items, key)
+        out[key] = round(sum(i[key] for i in have), digits) if have and coverage >= DETAIL_KNOWN else None
+    return out
+
+
 def weakest(s: dict | None) -> str | None:
     """The day's weakest quality point in a few words ("fibre 14/30 g", "40% ultra-processed"), or None."""
     if not s:
@@ -416,7 +431,7 @@ class Nutrition:
 
     def items(self, meals: list[dict]) -> list[dict]:
         """Each item eaten: its kcal, grade and NOVA group, and its fibre, fruit and veg, saturated fat, free sugars
-        (the sugars not from fruit and veg) and salt in grams, each None when its food doesn't say. A meal logged
+        (the sugars not from fruit and veg), sugars (all of them) and salt in grams, each None when its food doesn't say. A meal logged
         without items is its kcal alone."""
         if not meals:
             return []
@@ -438,14 +453,22 @@ class Nutrition:
                         "grams": r["item_grams"], "kcal": r["item_kcal"], "grade": grade(food) if food else None,
                         "nova": food.get("nova"),
                         "fibre_g": per("fibre_100g"), "fvl_g": per("fvl_pct"), "sat_fat_g": per("sat_fat_100g"),
-                        "salt_g": per("salt_100g"),
+                        "salt_g": per("salt_100g"), "sugars_g": sugars,
                         "free_sugars_g": None if sugars is None else sugars * (1 - (food.get("fvl_pct") or 0) / 100)})
         return out + [{"meal_id": m["id"], "kcal": m["calories"]} for m in meals if m["id"] not in with_items]
 
+    def detail(self, meals: list[dict]) -> dict[int, dict]:
+        """Each meal's fibre, sugars, saturated fat and salt in grams (`DETAIL`), by meal id: what Apple Health gets
+        besides its macros."""
+        by_meal: dict[int, list[dict]] = {m["id"]: [] for m in meals}
+        for i in self.items(meals):
+            by_meal[i["meal_id"]].append(i)
+        return {meal_id: meal_detail(items) for meal_id, items in by_meal.items()}
+
     def meals(self, meals: list[dict]) -> dict[int, dict]:
-        """Each meal's items (name, grams, kcal, grade, nova and their own quality) and the meal's quality, by meal
-        id; a meal logged without items has none and no quality."""
-        out = {m["id"]: {"items": [], "quality": None, "quality_parts": None} for m in meals}
+        """Each meal's items (name, grams, kcal, grade, nova and their own quality), the meal's quality and its
+        `DETAIL` nutrients, by meal id; a meal logged without items has none of it."""
+        out = {m["id"]: {"items": [], "quality": None, "quality_parts": None, **dict.fromkeys(DETAIL)} for m in meals}
         by_meal: dict[int, list[dict]] = {}
         for i in self.items(meals):
             by_meal.setdefault(i["meal_id"], []).append(i)
@@ -455,7 +478,7 @@ class Nutrition:
             out[meal_id] = {"items": [{"name": i["name"], "grams": i["grams"] and round(i["grams"]),
                                        "kcal": round(i["kcal"]), "grade": i["grade"], "nova": i["nova"],
                                        "quality": meal_quality([i])} for i in items],
-                            "quality": meal_quality(items), "quality_parts": meal_parts(items)}
+                            "quality": meal_quality(items), "quality_parts": meal_parts(items), **meal_detail(items)}
         return out
 
     def day(self, d: date) -> dict:

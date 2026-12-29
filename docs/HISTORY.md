@@ -779,3 +779,11 @@ the last lines (it's shorter now, and longer text fades out above it). A message
 been answered was taken as arrived: it's now looked for by its time too. And the Maths sign-up had been made two weeks before: a date read from the course's PDF stayed open
 beside Esse3's own, and so did its reminder; both are done now once Esse3 says signed up. Siri coming up while he
 talked is the system's (Raise to Speak or "Siri" heard): nothing the app can stop.
+
+**Done, both sides (2026-12-29, food again):** Apple Health's Longevity → Nutrition was empty and stays empty from logged
+meals: it's a two-minute questionnaire (iOS 27) no app can answer, and it lasts a year. To answer it from what was really
+eaten, Health → Food counts the days a week with each kind of food. Counting by name got it wrong (a strawberry protein
+yogurt as fruit, "Reggiano" as eggs), so the fast model sorts each saved food once and code counts. Nothing had been
+logged since 5 December: the evening digest now opens with "What did you eat today?" when the day has no food, in the
+same notification, and a sentence is enough. Meals go to Apple Health with their fibre, sugar, saturated fat and salt
+when the foods behind them say so.

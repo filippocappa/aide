@@ -1064,6 +1064,10 @@ The app skips section types it doesn't know. `404` if none has been generated ye
   answer. No lists, no markdown. It's written to be read as a chat message, e.g. *"Tomorrow is light: the dentist
   at 15:00 and gym at 19:00. Still to do: pay the electricity bill and call Marco. 6 emails today; the one from
   Giulia about Saturday looks like it wants an answer."*
+- **The evening asks what you ate** (since 2026-12-29): on a day with no food logged (under 100 kcal) the evening's
+  `greeting` opens with "What did you eat today? A few words are enough and I'll log it.", so the notification shows it;
+  no push of its own. The answer in the home chat is logged as the day's meals. Once food is logged, `GET /v1/digest`
+  leaves the question out.
 - **Opening a chat with it:** `POST /v1/conversations` with `{"digest": "evening"}` (or `daily`; any kind works)
   uses that kind's stored greeting if it still covers the same days as a digest made now would. Otherwise it makes
   a fresh digest first (5–30 s, not pushed). The app picks `daily` before 17:00 and `evening` after.
@@ -1182,16 +1186,20 @@ when its food doesn't say. A meal logged without items has `"items": []` and `"q
 Since 2026-10-30 a Meal also has `quality_parts`, what its `quality` is made of (null with no items): `{"nutrients":
 {"score": 100, "weight": 50}, "processing": {"score": 100, "weight": 25}, "grades": {"score": 87, "weight": 25}}`,
 each part's `score` 0–100 or null without data, as the day score's `parts` (below), `weight` in % of the quality.
+Since 2026-12-29 a Meal also has `fibre_g`, `sugars_g` (all its sugars), `sat_fat_g` and `salt_g`, on `/v1/food/meals`
+too: numbers with a decimal (salt two), from its items' foods, each null when the foods that say it are under 80% of the
+meal's calories (a number well under the real one would be worse than none).
 
 **Apple Health** (since 2026-10-27): the app writes every meal of the last 14 days as its own food entry (a
 `food` correlation: energy, protein, carbs, fat, and water and caffeine when not 0, named after the meal, with the
 meal's id in its metadata), from `GET /v1/food/meals`, and changes or removes its entries when a meal changes or
-goes. The server sends the silent `sync` push after every meal change, so this happens with the app closed too.
+goes. Since 2026-12-29 also fibre, sugar, saturated fat and sodium (salt ÷ 2.5) when the meal has them. The server sends the silent `sync` push after every meal change, so this happens with the app closed too.
 
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/food?date=2026-10-21` | (default today) | `{"date": "2026-10-21", "meals": [Meal] (by time), "totals": Totals, "goals": Goals, "base": Goals, "left": Goals, "bonus": Bonus, "score": Score \| null}`: since 2026-10-29 `goals` is the **day's** targets (the base plus its workouts), `base` the rest-day ones, `left` the goals minus the totals (null without a goal; negative when over). Since 2026-11-01 also `"line"`: Coach's sentence over Health → Food, from code (no model call): while the day is on, what to do with the rest of it ("490 kcal over today's target; if you eat again, keep it light."), a finished day what it came to |
 | `GET /v1/food/meals?from=2026-10-15&to=2026-10-21` | (default the last 7 days; at most 92) | `{"meals": [Meal]}`, oldest first (since 2026-10-27, for Apple Health) |
+| `GET /v1/food/groups?from=2026-12-22&to=2026-12-28` | (default the last 7 days; at most 92) | FoodGroups (since 2026-12-29, below): which kinds of food were eaten, and on how many days. Usually immediate; foods eaten for the first time are sorted by the fast model first (a few seconds), then kept |
 | `GET /v1/food/days?from=2026-10-15&to=2026-10-21` | (default the last 7 days) | `{"days": [{"date": "2026-10-21", "totals": Totals, "meals": 3, "score": 82}]}`, oldest first, every day included (zeros when empty; `score` null when nothing was eaten, since 2026-10-29) |
 | `POST /v1/food/log` | `{"photos": ["p_…"], "text": "half of it", "date": "2026-10-20", "barcodes": ["8001505005707"]}` (`photos` or `text` needed; `text`, `date` and `barcodes` optional; `photos` up to 20 (since 2026-11-09; 4 before): a day's meals at once, each logged on its own; `barcodes`, at most 20, are the ones the app read in the photos, and Coach looks each up) | `{"reply": "Pasta al pomodoro, about 650 kcal…", "meals": [Meal], "conversation_id": "c_…"}`: Coach logs it in its "Food log" chat, so a correction can follow there. A new one each day (since 2026-10-31), so a turn carries only that day's meals: the day before's is renamed "Food log, Thu 30 Oct", and today's is the one titled "Food log". `meals` is the meals its tools showed: logged, changed or listed (can be empty when it only asked something). 5–30 s for a meal, a few minutes for 20 photos. |
 | `PATCH /v1/food/meals/{id}` | any of `name`, `eaten_at`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `water_ml`, `caffeine_mg`, `notes` | the Meal |
@@ -1211,6 +1219,22 @@ goes. The server sends the silent `sync` push after every meal change, so this h
 Totals: `{"calories": 1840, "protein_g": 96, "carbs_g": 210, "fat_g": 61, "water_ml": 1500, "caffeine_mg": 130}`
 (the last two since 2026-10-27). Goals has the first four keys, each a
 number or null (no goal); all null until set, here or by Coach in chat ("aim for 140 g protein").
+
+**Food groups** (since 2026-12-29), for Health → Food's card and to answer Apple Health's own nutrition questions
+(Longevity → Nutrition), which no app can fill in:
+```json
+{"from": "2026-12-22", "to": "2026-12-28", "days": 7, "logged": 5, "unsorted": 0, "sections": [
+  {"key": "fruit_veg", "name": "Fruits and vegetables", "groups": [
+    {"key": "vegetables", "section": "fruit_veg", "name": "Vegetables", "emoji": "🥦", "days": 2, "meals": 3,
+     "on": ["2026-12-23", "2026-12-26"], "per_week": 2.8, "advice": {"way": "least", "days": 7},
+     "standing": "low", "foods": ["Insalata mista", "Zucchine"]}]}]}
+```
+Every section (`fruit_veg`, `grains`, `proteins`, `extras`) and every group is always there, in the order to show.
+`logged`: days with any food logged (a coffee alone isn't one); `days` in a group: how many of them had it, `on` which,
+`per_week` the same as days in seven logged ones. `advice` (null for a group with none) is the usual public advice,
+`least` or `most` so many days a week, and `standing` is `low`, `high` or `ok` against it, null without advice or with
+under 3 days logged. A food is in up to three groups (lasagne: pasta, red meat, dairy). `unsorted`: foods the model
+couldn't sort this time, not counted; the next read tries again.
 
 **Targets and the day score** (since 2026-10-29). Targets:
 ```json

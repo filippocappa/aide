@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS foods (
     nutriscore   TEXT,  -- Open Food Facts' grade, a–e; else worked out from the numbers
     nova         INTEGER,  -- the processing group, 1–4: Open Food Facts', or Coach's estimate
     water_pct    REAL,  -- % of it that counts as water drunk, NULL to work it out from kind and numbers
+    food_groups  TEXT,  -- vegetables, dairy… (foodgroups.py), comma-separated; '' in none, NULL not sorted yet
     serving_g    REAL,  -- one serving as the packet says, NULL when unknown
     usual_g      REAL,  -- the portion the user had last time
     source       TEXT NOT NULL,  -- off | label | web | estimate | user
@@ -70,7 +71,7 @@ EDITABLE = ("name", "brand", "barcode", *PER_100, *QUALITY, "serving_g", "usual_
 KINDS = ("general", "fat", "drink", "water", "cheese", "red_meat")
 QUALITY_COLUMNS = {"sugars_100g": "REAL", "sat_fat_100g": "REAL", "fibre_100g": "REAL", "salt_100g": "REAL",
                    "fvl_pct": "REAL", "kind": "TEXT NOT NULL DEFAULT 'general'", "nutriscore": "TEXT",
-                   "nova": "INTEGER", "water_pct": "REAL"}
+                   "nova": "INTEGER", "water_pct": "REAL", "food_groups": "TEXT"}
 MAX_NAME = 100
 MAX_PORTION = 5000  # g in one serving or one item
 SEARCH_LIMIT = 5
@@ -343,6 +344,8 @@ class FoodDB:
         if clean.get("barcode") and (owner := self.by_barcode(clean["barcode"])) and owner["id"] != food_id:
             raise ValueError(f"barcode {clean['barcode']} is already [food {owner['id']}] {owner['name']}")
         clean["key"] = key
+        if merged["name"] != food["name"]:
+            clean["food_groups"] = None  # another food, maybe: sorted again
         self.conn.execute(f"UPDATE foods SET {', '.join(f'{c} = ?' for c in clean)}, updated_at = ? WHERE id = ?",
                           (*clean.values(), utcnow().isoformat(), food_id))
         return self.find(food_id)

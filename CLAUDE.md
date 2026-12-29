@@ -73,6 +73,10 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   nothing of its own while the digest is on.
 - `photos.py`: photos for chat and food, files in `data/photos/` (backed up once each). `food.py`: meals and food goals (a food day runs 04:00 to 04:00: a snack after midnight is the day before's).
   `foods.py`: saved foods per 100 g with the usual portion, which meals are added up from (`tools/nutrition.py`: Open Food Facts).
+  `foodgroups.py` (2026-12-29): how many days a week each kind of food was eaten (vegetables, whole grains, fish…), each saved
+  food sorted once by the fast model, the counting code: Food's card, and the answers for Apple's Longevity → Nutrition
+  questions, which no app can fill in. A day with no food logged: the evening digest opens with "What did you eat today?"
+  (`FOOD_QUESTION`, no push of its own), and a few words are logged as the day's meals.
 - `health.py`: Apple Health days, "usual" numbers, sleep and recovery; moods (#86, State of Mind, iOS 18+: `moods`
   on each day, `mood_lines` for the health tool and the evening digest, used gently, never judged). `wake.py`: the wake-up briefing.
   `bedtime.py`: the steady wake time (learnt or set) and tonight's bedtime worked back from it, the evening nudge

@@ -27,7 +27,7 @@ from ..feedback import FeedbackStore
 from ..digest import DigestService, check_kind
 from ..drafts import Drafts
 from ..browser import BrowserError, check_site, full_url, site_of
-from ..engine import Engine
+from ..engine import Engine, ask_text
 from ..examplan import ExamPlan
 from ..studynow import ROUND, NothingToStudy, StudyNow
 from ..studyplans import StudyPlans
@@ -37,6 +37,7 @@ from ..mailfinds import MailFinds
 from ..standing import Standing
 from ..releases import Releases
 from ..food import MACROS, MAX_RANGE as MAX_MEAL_DAYS, FoodStore, logging_day, totals
+from ..foodgroups import FoodGroups
 from ..foods import MAX_NAME as MAX_FOOD_NAME, FoodDB, free_notes
 from ..nutrition import PROPOSE_PROMPT, PROPOSE_TOKENS, Nutrition, parse_proposal, proposal_input
 from ..habits import HabitStore
@@ -954,6 +955,8 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         habits.food = food
     health = health or HealthStore(db.conn, tz)
     nutrition = Nutrition(food, health)
+    groups = FoodGroups(food, lambda system, text, top: ask_text(engine, agent.client, agent.model, system, text, top,
+                                                                 small=True))
     health.age = lambda: nutrition.targets()["profile"].get("age")
     weights = weights or WeightStore(db.conn, tz, health)
     finance = finance or FinanceStore(db.conn, tz)
@@ -1765,7 +1768,18 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         start = start or end - timedelta(days=6)
         if start > end or (end - start).days >= MAX_MEAL_DAYS:
             raise HTTPException(400, f"from must be before to, at most {MAX_MEAL_DAYS} days")
-        return {"meals": [food.as_json(m) for m in food.between(start, end)]}
+        meals = food.between(start, end)
+        detail = nutrition.detail(meals)
+        return {"meals": [food.as_json(m) | detail[m["id"]] for m in meals]}
+
+    @app.get("/v1/food/groups", dependencies=[Depends(auth)])
+    async def food_groups(start: date | None = Query(None, alias="from"), end: date | None = Query(None, alias="to")):
+        end = end or food.today()
+        start = start or end - timedelta(days=6)
+        if start > end or (end - start).days >= MAX_MEAL_DAYS:
+            raise HTTPException(400, f"from must be before to, at most {MAX_MEAL_DAYS} days")
+        await groups.sort(start, end)  # a food eaten for the first time: one small call, then it's kept
+        return groups.between(start, end)
 
     def food_chat() -> str:
         """Coach's "Food log" chat: a new one each day (or when it was deleted), so a turn carries only the day's
