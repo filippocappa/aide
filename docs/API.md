@@ -80,7 +80,7 @@ again later with `read_file`. The message keeps a line per file, which `GET /v1/
 `"voice": true` (since 2026-10-27, default `false`) says the message was spoken in voice chat: the reply is then
 written to be read aloud (short plain sentences, no lists or markdown, numbers and formulas in words).
 `"device": "watch"` (since 2026-12-29, optional) says it was sent from the Apple Watch: Aide answers alone, with
-every tool itself and no specialist asked, thinking little, in at most about 45 words; any other value changes nothing.
+every tool itself and no specialist asked, thinking little, in at most about 35 words; any other value changes nothing.
 Sent again safely (since 2026-11-23, #80): `"client_id": "9F2C…"` (the app's own key for this message, 1–64
 characters) makes a retry harmless. The same key again gets the first turn's answer as plain JSON (also when
 `stream` is true; no second turn), `409` while that turn is still running (follow it in `/v1/history`'s `working`),

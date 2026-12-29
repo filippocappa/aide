@@ -54,10 +54,11 @@ def test_the_model_is_told_the_users_names():
     def handler(request):
         seen.append(json.loads(request.content))
         return reply("Terea fatto")
-    client = make(handler, names=lambda: ["Macroeconomics", "Terea", "Macroeconomics", " "])
+    client = make(handler, names=lambda: {"courses": ["Macroeconomics", "Macroeconomics", " "], "habits": ["Terea"],
+                                          "none": []})
     client.post("/v1/transcribe", content=b"adts", headers={**AUTH, "Content-Type": "audio/aac"})
     text, audio = seen[0]["messages"][0]["content"]
-    assert "Esse3" in text["text"] and text["text"].count("Macroeconomics") == 1 and "Terea." in text["text"]
+    assert "Esse3" in text["text"] and "; courses: Macroeconomics; habits: Terea. Where" in text["text"]
     assert audio["input_audio"]["format"] == "aac" and seen[0]["reasoning"] == {"effort": "minimal"}
 
     def broken():

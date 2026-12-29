@@ -23,33 +23,37 @@ PROMPT = ("Transcribe this voice message exactly as spoken, in the language it i
 
 log = logging.getLogger(__name__)
 
-NAMES = ("Aide", "Esse3", "MyUniTo", "Moodle", "Italo", "Trenitalia", "GTT")  # said often, and misheard without this
-MAX_NAMES = 60
+# Said often, and misheard without this.
+NAMES = {"apps and trains": ["Aide", "Esse3", "MyUniTo", "Moodle", "Italo", "Trenitalia", "GTT"]}
+MAX_NAMES = 40  # of a kind
 
 
 class Transcriber:
-    """`names`: the user's own (courses, habits), so "Esse3" isn't written "2SU7" nor "Terea" "tre" (2026-12-29)."""
+    """`names`: the user's own, by kind (courses, habits), so "Esse3" isn't written "2SU7" nor "Terea" "tre"
+    (2026-12-29)."""
 
     def __init__(self, api_key: str, model: str = TRANSCRIBE_MODEL, http: httpx.AsyncClient | None = None,
-                 names: Callable[[], list[str]] | None = None):
+                 names: Callable[[], dict[str, list[str]]] | None = None):
         self.api_key = api_key
         self.names = names
         self.model = model
         self.http = http or httpx.AsyncClient(timeout=60)
 
-    def _names(self) -> list[str]:
+    def _names(self) -> str:
         try:
-            own = [" ".join(n.split()) for n in (self.names() if self.names else [])]
+            own = self.names() if self.names else {}
         except Exception:
             log.exception("transcribe: the user's names")
-            own = []
-        return list(dict.fromkeys((*NAMES, *(n for n in own if n))))[:MAX_NAMES]
+            own = {}
+        kinds = {kind: list(dict.fromkeys(n for n in (" ".join(n.split()) for n in names) if n))[:MAX_NAMES]
+                 for kind, names in (NAMES | own).items()}
+        return "; ".join(f"{kind}: {', '.join(names)}" for kind, names in kinds.items() if names)
 
     async def __call__(self, audio: bytes, fmt: str, language: str | None = None) -> str:
         """The transcript, or "" when nothing was said. httpx.HTTPError when the model can't be reached."""
         hint = f" The speaker's phone is set to {language}." if language else ""
-        hint += (" Names they often say, spelled like this (use one only where it was said): "
-                 f"{', '.join(self._names())}.")
+        hint += (f" Names they often say, spelled like this: {self._names()}. Where a word sounds like one of these and "
+                 "would make no sense otherwise, write that name; never add one that wasn't said.")
         body = {"model": self.model, "temperature": 0, "reasoning": {"effort": "minimal"}, "messages": [{"role": "user", "content": [
             {"type": "text", "text": PROMPT + hint},
             {"type": "input_audio", "input_audio": {"data": base64.b64encode(audio).decode(), "format": fmt}},

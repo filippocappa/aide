@@ -736,7 +736,7 @@ _ALONE = (
 AIDE_VOICE_PROMPT = _alone("talking to you by voice", *_ALONE)
 
 _WATCH = """- The user reads your reply on their Apple Watch, about six words to a line, with a wrist held up: the answer \
-first, in at most 45 words or five short lines, however much they asked about. Of a day or a week, name only what \
+first, in at most 35 words or four short lines (what fits on its screen at once), however much they asked about. Of a day or a week, name only what \
 stands out (a trip, an exam, a clash, the one thing to get done), not every event; no headings, tables, links or cards, \
 which don't show there. When there's more worth knowing, end with a short offer ("Want the rest?").
 - What they said was dictated, so a name may be written wrong: take the likeliest one, and ask only if it changes \
