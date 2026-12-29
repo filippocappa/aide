@@ -752,11 +752,10 @@ accent was the light mode's dark green on black. Checked in the watchOS simulato
 waveform jerks". A big Talk button on the home was a misreading of that, gone the same day ("first the chat, then,
 once I'm in it, the button"): the home is the chat's card and the four tiles, no scrolling, and the chat has one Talk
 pill at the bottom, no keyboard, gone while Aide is at it (the reply gets the room). While it listens one big button is
-Send, with two rings that follow the voice: the bars were redrawn one by one ten times
-a second with nothing in between, the rings are springs between readings (frames 8–17 ms apart in the simulator). A
-recording that reaches two minutes, or is cut off by another app, was sent by itself or thrown away: it now waits as
-"Not sent" with a Send. Nothing sent from the Watch had reached the server that day; packing a request for the phone
-isn't why (tried on the Mac), so the Watch keeps a small log of each call's way and why it failed (`WatchLog`), and
-`-relayTest YES` tries the way through the phone on the real pair. Its first look at the real Watch: every read goes through the phone and
-comes back (0.3 to 4 s); the app was frozen with the wrist down, so a message, a recording or a count now asks watchOS
-for the time to finish.
+Send, with two rings that follow the voice: the bars were redrawn one by one ten times a second with nothing in between,
+the rings are springs between readings (frames 8–17 ms apart in the simulator). A recording that reaches two minutes,
+or is cut off by another app, was sent by itself or thrown away: it now waits as "Not sent" with a Send. Nothing sent
+from the Watch had reached the server that day, so the Watch keeps a small log of each call's way and why it failed
+(`WatchLog`), and `-relayTest YES` tries the way through the phone on the real pair. It passed there: reads, a count, a
+12 KB recording in 1 s and a 120 KB one in 7 s, a message answered in about 4 s. On the first tries the app had been
+frozen with the wrist down: a message, a recording or a count now asks watchOS for the time to finish.
