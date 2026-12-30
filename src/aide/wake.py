@@ -3,6 +3,7 @@
 Signals: POST /v1/wake (a Shortcuts automation on the phone), or a health upload whose today has a sleep that
 ended in the last 3 hours. The first signal of a local day between 03:00 and 15:00 starts it. If last night
 isn't uploaded yet, it waits up to 10 minutes for it (in the background, not in the HTTP request).
+A low recovery before a hard day is said here, once he's up: a 09:00 watch said it while he slept (until 2026-12-30).
 """
 
 import asyncio

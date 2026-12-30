@@ -618,8 +618,7 @@ asking an agent ("every Sunday at 18 recap my week").
 ### Watches
 
 A watch is a routine with `"watch": true`: the agent checks on its own and speaks up only when something needs
-you (#13). A mail that needs an answer, with the reply drafted; a clash tomorrow; low recovery before a hard
-workout; a streak about to break.
+you (#13). A mail that needs an answer, with the reply drafted; a clash tomorrow; a streak about to break.
 
 - **A run** looks with the agent's tools. If nothing needs you, or the agent already said so in that chat and
   nothing changed, nothing is posted or pushed (`last_run` still moves on), and the chat's history keeps no trace
@@ -630,8 +629,8 @@ workout; a streak about to break.
 - **At most 3 watch notes a day** across all watches. After the third, the day's remaining scheduled checks are
   skipped. `POST /v1/routines/{id}/run` always runs.
 - **The starting watches** are set up by the server once (deleting one doesn't bring it back; it stays among the
-  ideas): Secretary "Mail that needs you" (Mon–Fri 11:00) and "Tomorrow" (Sun–Thu 18:30), Coach "Recovery check"
-  (every day 09:00) and "Habits tonight" (every day 20:30). Professor and Finance have none yet: no data of
+  ideas): Secretary "Mail that needs you" (Mon–Fri 11:00) and "Tomorrow" (Sun–Thu 18:30), Coach "Habits tonight"
+  (every day 20:30; "Recovery check", 09:00, until 2026-12-30: the wake-up briefing says it now). Professor and Finance have none yet: no data of
   their own to watch.
 - **By chat.** `create_routine` and `update_routine` take `watch` ("Coach, keep an eye on my sleep").
   A new prompt (`rewrite_routine`), or a watch turned back into a plain routine, is a queued action: it runs only
@@ -1106,6 +1105,7 @@ The app skips section types it doesn't know. `404` if none has been generated ye
   is under 85% of usual or resting HR is 5 or more above usual, `good` if HRV is at or above usual and resting HR
   at or below usual, otherwise `normal`. `summary` is one plain sentence from code. Both are comparisons with
   the user's own usual numbers, not medical advice, and are worded that way.
+  Since 2026-12-30 `recovery` is left out while last night isn't in: today has no `sleep` yet and it's before 15:00.
   Since 2026-10-30 both carry `score`, the day's Sleep and Recovery scores (Apple Health, "Scores"; `null` while
   they can't be worked out). When the recovery `score` is there, `level` comes from it (under 34 `low`, under 67
   `normal`, else `good`) instead of the rule above.
@@ -2604,7 +2604,8 @@ medical advice.
   of the day before's strain (Whoop: a hard day asks for more); `debt` is half of what the 3 nights before were short
   of `base`, net of what they were over, at most 45 min. `need_min` is their sum (`need.need`). `debt_min` is the net
   shortfall against `base` over the last 3 nights, this one included.
-- **`recovery`** (`null` without last night's `hrv_ms`): ln HRV (30%), the 7-day mean of ln HRV against the rolling
+- **`recovery`** (`null` without last night's `hrv_ms`, and since 2026-12-30 for today until its `sleep` is uploaded or
+  it's 15:00, `vitals`' night numbers with it: half a night's HRV isn't a morning's): ln HRV (30%), the 7-day mean of ln HRV against the rolling
   7-day means of the 60 days before (`hrv_week`, 20%; Plews and Buchheit: the week's trend says more than one
   morning; needs 4 of the 7 days), heart rate asleep (`sleep_hr`, 25%, lower is better; as Oura and Whoop read the
   night; `resting_hr`, Apple's resting HR, in its place until 14 days have `sleep_hr`), the sleep score (15%) and the training load's
@@ -2805,7 +2806,8 @@ morning digest, which runs at its time as before.
   in Details once the night arrives, even if the greeting didn't mention it.
 - **Contents:** the `daily` sections for today (calendar, mail since last evening, reminders, habits), with
   `sleep` and `recovery` first. The greeting is spoken and knows the time: when you got up, how you slept compared
-  with usual, recovery in a few words, then what's next and when to leave. Example: *"Morning. You're up at 8:10
+  with usual, recovery in a few words (since 2026-12-30, when it's low and something hard is still ahead, what to
+  change too: this took the place of the "Recovery check" watch), then what's next and when to leave. Example: *"Morning. You're up at 8:10
   after 6h40, a bit under your usual, and your body looks recovered. Lecture at 9:30 in Città Studi: leave by 8:55
   by tram. Giulia replied about Saturday."* Travel time comes from Google Maps when the next event has a location
   and Maps is set up; otherwise the greeting just gives the time. The trip starts from home (the address in the

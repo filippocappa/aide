@@ -96,7 +96,7 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
             raise ValueError("from_date is after to_date")
         if (end - start).days >= MAX_RANGE:
             raise ValueError(f"ask for at most {MAX_RANGE} days at a time")
-        days = store.between(start, end)
+        days = store.settled(store.between(start, end))
         if not days:
             return f"No health data from {start:%a %d %b} to {end:%a %d %b}."
 
@@ -116,7 +116,10 @@ def health_tools(store: HealthStore, tz: ZoneInfo) -> list[Tool]:
         out = [f"Health from {start:%a %d %b} to {end:%a %d %b}, newest first:",
                *(day_line(d, scored.get(d["date"], {})) for d in days), "",
                f"{end:%a %d %b}: {today['line']}"
-               + (f" Cardio load {load['label']} (last 7 days {load['ratio']}× the last 28)." if load else ""), "",
+               + (f" Cardio load {load['label']} (last 7 days {load['ratio']}× the last 28)." if load else ""),
+               *(["The night into today isn't in yet (they may be asleep, or not in bed yet), so there's no recovery "
+                  "for today: the newest night above is the one before. Say which night it was; it isn't this morning's."]
+                 if start <= store.today() <= end and store.night_pending() else []), "",
                "Averages:",
                f"- sleep: {avg(sleep, hours)}",
                f"- HR asleep: {avg([d['sleep_hr'] for d in days if 'sleep_hr' in d], lambda v: f'{v:.0f} bpm')}",

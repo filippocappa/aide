@@ -790,6 +790,9 @@ class DigestService:
             out.append("No sleep data for last night yet.")
         elif self.bedtime and (review := self.bedtime.review_line(now.astimezone(self.tz).date())):
             out.append(review)
+        if next((s["level"] for s in sections if s["type"] == "recovery"), None) == "low":
+            out.append("Their recovery is low this morning. If something hard is still ahead today (a hard workout, a long "
+                       "day), say so in the greeting and what you'd change, in a few words; if not, only that it's low.")
         events = next((s["events"] for s in sections if s["type"] == "calendar"), [])
         nxt = next((e for e in events if not e["all_day"] and datetime.fromisoformat(e["start"]) > now), None)
         if nxt is None:

@@ -218,6 +218,50 @@ def test_sleep_and_recovery_sections(world):
     assert health.recovery_section(TODAY) == rec
 
 
+async def test_no_recovery_from_half_a_night(world):
+    """29 Dec 2026: at 09:00, asleep since 03:00, today had an HRV and no sleep, and recovery said 14%."""
+    w = world()
+    health, tool = w.health, health_tools(w.health, ROME)[0].handler
+    history(health, 14, hrv=55.0, rhr=54)
+    half = {"date": TODAY.isoformat(), "hrv_ms": 25.0, "sleep_hr": 70, "resting_hr": 54, "steps": 12}
+    health.save([half])
+    health.now = lambda: MORNING.replace(hour=9)
+    assert health.recovery_section(TODAY) is None
+    s = health.scores(TODAY)
+    assert s["recovery"] is None and s["vitals"]["hrv_ms"]["value"] is None and s["strain"]["target"] is None
+    assert s["line"] == "Waiting for last night's data from the Watch."
+    assert health.score_history(TODAY, TODAY)[0]["recovery"] is None
+    text = await tool()
+    assert "The night into today isn't in yet" in text and "25 ms" not in text and "HRV: 55 ms (over 6 days)" in text
+    assert "The night into today isn't in yet" not in await tool(to_date=(TODAY - timedelta(days=1)).isoformat())
+    assert health.get(TODAY)["hrv_ms"] == 25.0  # what the phone sent stays as it is
+
+    health.save([{**night(TODAY, 400), **half}])  # the night is in: it counts
+    assert health.recovery_section(TODAY)["level"] == "low" and health.scores(TODAY)["recovery"]["score"] < 34
+    assert "The night into today isn't in yet" not in await tool()
+
+    health.save([half])  # no sleep by the afternoon (the Watch off at night): what there is counts
+    health.now = lambda: MORNING.replace(hour=15)
+    assert health.scores(TODAY)["recovery"]["score"] < 34
+    health.now = lambda: MORNING.replace(hour=9) + timedelta(days=1)  # and so does a day gone by
+    assert health.recovery_section(TODAY)["level"] == "low"
+
+
+async def test_wake_greeting_warns_of_a_hard_day_only_when_recovery_is_low(world):
+    run = MORNING.replace(hour=13)
+    w = world([done("Up.")], [CalEvent("e1", "Run", "11x400m", run, run + timedelta(hours=1), None)])
+    history(w.health, 14, hrv=55.0, rhr=54)
+    sections = lambda: [w.health.sleep_section(TODAY), w.health.recovery_section(TODAY)]  # noqa: E731
+    w.health.save([night(TODAY, 400, hrv_ms=61.5, resting_hr=52)])
+    assert "recovery is low" not in " ".join(await w.digest._wake_lines(MORNING, sections(), MORNING))
+    w.health.save([night(TODAY, 400, hrv_ms=30.0, resting_hr=62)])
+    assert "Their recovery is low this morning. If something hard" in " ".join(
+        await w.digest._wake_lines(MORNING, sections(), MORNING))
+    assert w.wake.signal(MORNING)[0]
+    await settle(w)
+    assert "Their recovery is low this morning." in w.model.requests[0]["messages"][0]["content"]
+
+
 async def test_daily_has_sleep_and_recovery_first(world):
     w = world([done("Hi.\n---\n- ahead")])
     history(w.health, 14)

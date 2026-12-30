@@ -30,6 +30,8 @@ MIN_RECOVERY_DAYS = 14
 MIN_MOOD_DAYS = 5  # days with a mood in the window before, for "usual"
 MIN_MOOD_SPLIT = 3  # days on each side, for mood after short nights against the others
 MAX_MOODS = 50  # per day
+NIGHT_BY = 15  # local hour by which last night's sleep is in, or isn't coming (the Watch off): as wake.HOURS
+NIGHT_KEYS = ("hrv_ms", "sleep_hr", "sleep_hr_low", "respiratory_rate", "wrist_temp_c")  # measured over the night
 MOOD_KINDS = ("daily_mood", "momentary_emotion")
 # Apple's ValenceClassification, very unpleasant to very pleasant; the app sends Apple's own word for each entry.
 FEELINGS = ("very_unpleasant", "unpleasant", "slightly_unpleasant", "neutral", "slightly_pleasant", "pleasant",
@@ -171,10 +173,25 @@ class HealthStore:
         self.conn = conn
         self.tz = tz
         self.age: Callable[[], int | None] = lambda: None  # the food profile's age, for max heart rate (create_app)
+        self.now: Callable[[], datetime] = lambda: datetime.now(tz)
         self.conn.executescript(SCHEMA)
 
     def today(self) -> date:
-        return datetime.now(self.tz).date()
+        return self.now().astimezone(self.tz).date()
+
+    def night_pending(self, d: dict | None = None) -> bool:
+        """Whether last night is still under way or not uploaded: today has no sleep yet, before NIGHT_BY. `d` is
+        today's day when it's already read."""
+        now = self.now().astimezone(self.tz)
+        d = d if d is not None else self.get(now.date()) or {}
+        return now.hour < NIGHT_BY and not d.get("sleep")
+
+    def settled(self, days: list[dict]) -> list[dict]:
+        """`days` without today's night numbers while the night isn't over: half a night's HRV made a recovery of 14%
+        at 09:00 that was 83% once he was up (2026-12-29)."""
+        today = self.today().isoformat()
+        return [{k: v for k, v in d.items() if k not in NIGHT_KEYS}
+                if d["date"] == today and self.night_pending(d) else d for d in days]
 
     def save(self, days: list[dict]) -> list[dict]:
         """Upsert by date. Returns the days as stored."""
@@ -207,7 +224,7 @@ class HealthStore:
 
     def _window(self, start: date, end: date) -> dict[str, dict]:
         """The days the scores for start..end look at, by date."""
-        return {d["date"]: d for d in self.between(start - timedelta(days=scores.MAX_WINDOW), end)}
+        return {d["date"]: d for d in self.settled(self.between(start - timedelta(days=scores.MAX_WINDOW), end))}
 
     def scores(self, day: date) -> dict:
         return scores.day_scores(self._window(day, day), day, self.age())
@@ -279,7 +296,7 @@ class HealthStore:
                 "score": sleep and sleep["score"]}
 
     def recovery_section(self, day: date) -> dict | None:
-        found = self.get(day) or {}
+        found = next(iter(self.settled(self.between(day, day))), {})
         hrv, rhr = found.get("hrv_ms"), found.get("resting_hr")
         if hrv is None or rhr is None:
             return None
@@ -322,7 +339,7 @@ kindly, never judging or reading anything into it."""
 def insight_input(store: HealthStore, kind: str, day: date, memories: list[str]) -> str:
     """What Coach reads for its take on one score: the day's scores, 30 days of them, 14 raw days, memory."""
     raw = [{k: v for k, v in d.items() if k not in ("hr_minutes", "hr_hourly")}
-           for d in store.between(day - timedelta(days=13), day)]
+           for d in store.settled(store.between(day - timedelta(days=13), day))]
     parts = {
         "score asked about": kind,
         "date": day.isoformat(),

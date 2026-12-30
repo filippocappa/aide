@@ -799,3 +799,10 @@ goes. Mail previews kept Gmail's codes (`&#39;`, in 91 of 103 digests) and invit
 The bedtime plan counted from home as well (up at 7:35 on Christmas for a train from Turin, with the phone in Ivrea, 54
 min away by car): it now leaves from where the phone is, looks again every half hour, and says so and how they'd go. The
 Bedtime lock isn't part of it.
+
+**Done, server (2026-12-30, recovery while asleep):** the 09:00 "Recovery check" watch ran at a fixed time, and on 4 of its
+last 6 notes he was still asleep: 14% on 29 December that was 83% once up (half a night's HRV, no sleep yet), 29% that was
+50%, and on 17 December the night before's numbers as "last night". Now nothing counts today's night numbers until its sleep
+is in, or 15:00 (`HealthStore.settled`: scores, digests, the standing look, the health tool), and the tool says when the
+newest night is an earlier one. The watch is off and no longer an idea: the wake-up briefing, which waits for him to get
+up, says when recovery is low before something hard.

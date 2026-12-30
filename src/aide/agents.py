@@ -91,8 +91,6 @@ ROUTINE_SUMMARIES = {
                            "reply drafted.",
     "Tomorrow": "Looks over tomorrow's calendar and reminders, and speaks up for a clash, an early start or something "
                 "to prepare.",
-    "Recovery check": "Checks last night's sleep and recovery, and warns you when a hard day is planned after a poor "
-                      "night.",
     "Habits tonight": "Looks at your habits and nudges you only when a streak is about to break.",
     "Weigh-in": "Reminds you to weigh in when you haven't for a week, and flags a weight trend that's off your goal.",
     "Plan my week": "A plan for the coming week: what matters most, where it's tight, what to move.",
@@ -760,9 +758,6 @@ _STARTING_WATCHES = (
     ("secretary", _idea("Tomorrow", "Look at tomorrow's calendar and reminders. Speak up only for something I should "
                         "know tonight: a clash, an early start, something to prepare or bring, or an event I need to "
                         "leave early for (with the travel time).", "18:30", (1, 2, 3, 4, 7), watch=True)),
-    ("coach", _idea("Recovery check", "Look at last night's sleep and my recovery against my usual, and at today's "
-                    "calendar. Speak up only if I'm clearly under-recovered and something hard is planned (a hard "
-                    "workout, a long day), and say what you'd change.", "09:00", (), watch=True)),
     ("coach", _idea("Habits tonight", "Look at my habits. Speak up only if one isn't done today and its streak would "
                     "break, with a small way to still do it tonight.", "20:30", (), watch=True)),
 )
