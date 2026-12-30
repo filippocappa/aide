@@ -23,7 +23,8 @@ def stores():
 
 def eat(food, foods, ago, *names, hour=13):
     """A meal `ago` food days ago made of saved foods, 100 g each."""
-    at = datetime.combine(food.today() - timedelta(days=ago), time(hour), ROME)
+    at = min(datetime.combine(food.today() - timedelta(days=ago), time(hour), ROME),
+             datetime.now(ROME))  # run in the morning, today's meals are now: one in the future is refused
     items = []
     for n in names:
         found = next((f for f in foods.search(n) if f["name"] == n), None) or foods.save(n, 100, 5, 10, 3, "estimate")

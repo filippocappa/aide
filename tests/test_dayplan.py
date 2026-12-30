@@ -120,6 +120,16 @@ async def test_no_question_without_study_tomorrow(tmp_path):
     assert plan.caps()["day_plan"] is False and plan.update_caps(day_plan_at="21:30")["day_plan_at"] == "21:30"
 
 
+async def test_no_question_before_the_day_they_start(tmp_path):
+    db, study, plan, plans, planner, agent, push = await setup(tmp_path)
+    plan.update_caps(study_from=(TOMORROW + timedelta(days=1)).isoformat())
+    assert await planner.tick(evening(21, 5)) is None and await planner.tick(evening(22, 40)) is None
+    assert not agent.posts and not push.sent
+    plan.update_caps(study_from=TOMORROW.isoformat())  # the evening before the first day it asks
+    planner._mark("day_asked", TODAY)
+    assert await planner.tick(evening(21, 5)) == "asked"
+
+
 async def test_the_old_tomorrow_chat_gives_way_to_the_home_chat(tmp_path):
     db, study, plan, plans, planner, agent, push = await setup(tmp_path)
     old = db.new_app_conversation("aide")["public_id"]

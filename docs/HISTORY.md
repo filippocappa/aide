@@ -806,3 +806,8 @@ last 6 notes he was still asleep: 14% on 29 December that was 83% once up (half 
 is in, or 15:00 (`HealthStore.settled`: scores, digests, the standing look, the health tool), and the tool says when the
 newest night is an earlier one. The watch is off and no longer an idea: the wake-up briefing, which waits for him to get
 up, says when recovery is low before something hard.
+
+**Done, server (2026-12-30, the day the study starts):** the Maths plan from 3 December was never started, and each evening
+Aide asked about five hours of study he wasn't going to do ("I'm starting the 5th"). The exam plan now takes a start day
+(`study_from`; Professor's `study_starts`): no study planned, asked about or proposed before it. The study plans were laid
+out again: Maths 5–14 January (the rounds, then eight past papers), Macro 15–26 January (the rounds, then mocks).

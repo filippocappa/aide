@@ -336,10 +336,12 @@ async def test_the_pace_is_learnt_from_answers(tmp_path):
 
 async def test_caps_are_checked(tmp_path):
     *_, plan = make(tmp_path, [])
-    assert plan.caps() == {"term_cap_min": 120, "season_cap_min": 240, "day_plan": True, "day_plan_at": "21:00"}
+    assert plan.caps() == {"term_cap_min": 120, "season_cap_min": 240, "day_plan": True, "day_plan_at": "21:00",
+                           "study_from": None}
     assert plan.update_caps(season_cap_min=300)["season_cap_min"] == 300
     assert plan.update_caps(day_plan_at="21:30")["day_plan_at"] == "21:30"
-    for bad in ({"season_cap_min": 5}, {"term_cap_min": "2h"}, {"nope": 1}, {"day_plan": 1}, {"day_plan_at": "late"}):
+    for bad in ({"season_cap_min": 5}, {"term_cap_min": "2h"}, {"nope": 1}, {"day_plan": 1}, {"day_plan_at": "late"},
+                {"study_from": "the 5th"}, {"study_from": 5}):
         with pytest.raises(ValueError):
             plan.update_caps(**bad)
 
@@ -364,7 +366,8 @@ async def test_the_api_and_professors_tool(tmp_path):
     assert api.put(f"/v1/study/plan/courses/{macro['id']}", json={"topics": ["x"]}, headers=AUTH).status_code == 422
     assert api.put("/v1/study/plan/courses/999", json={"expected": guess}, headers=AUTH).status_code == 404
     assert api.get("/v1/study/settings", headers=AUTH).json() == {"term_cap_min": 120, "season_cap_min": 240,
-                                                                  "day_plan": True, "day_plan_at": "21:00"}
+                                                                  "day_plan": True, "day_plan_at": "21:00",
+                                                                  "study_from": None}
     assert api.patch("/v1/study/settings", json={"term_cap_min": 90}, headers=AUTH).json()["term_cap_min"] == 90
     assert api.patch("/v1/study/settings", json={"term_cap_min": 0}, headers=AUTH).status_code == 422
 
@@ -377,8 +380,8 @@ async def test_the_api_and_professors_tool(tmp_path):
     assert r.json()["passed"] == [] and r.json()["targets"][0]["date"] == guess
 
     # no plans: no propose_study_week
-    assert [t.name for t in examplan_tools(plan, study)] == ["course_passed", "study_plan"]
-    tool = examplan_tools(plan, study)[1]
+    assert [t.name for t in examplan_tools(plan, study)] == ["course_passed", "study_starts", "study_plan"]
+    tool = examplan_tools(plan, study)[-1]
     text = await tool.handler(course="macroeconomics")
     assert "macroeconomics: exam" in text and "the user's guess" in text
     with pytest.raises(ValueError):
@@ -453,10 +456,32 @@ async def test_the_week_goes_into_free_time(tmp_path):
     assert not warnings
 
 
+async def test_nothing_before_the_day_they_start(tmp_path):
+    db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 12)
+    before = (await plan.plan(NOW))["targets"][0]
+    begins = TODAY + timedelta(days=4)
+    tool = next(t for t in examplan_tools(plan, study) if t.name == "study_starts")
+    assert f"{begins:%a %d %b}" in await tool.handler(day=begins.isoformat())
+    out = await plan.plan(NOW)  # no `fresh`: the setting is in the next read
+    after = out["targets"][0]
+    assert out["settings"]["study_from"] == begins.isoformat() and out["today"] == []
+    assert after["need_min"] == before["need_min"] and after["free_min"] < before["free_min"]
+    assert min(d["date"] for d in after["days"] if d["minutes"]) == begins.isoformat()
+    assert not plan.day_blocks(out, begins - timedelta(days=1)) and plan.day_blocks(out, begins)
+    items, _ = await plan.week(None, NOW)
+    assert items and min(i["start"] for i in items)[:10] == begins.isoformat()
+    assert plan._gaps[TODAY + timedelta(days=1)]  # the days before stay free for their other things
+    assert f"starts studying on {begins:%a %d %b}" in plan.text(out)
+    # Once the day is here it's gone, and taking it away plans from today again.
+    assert plan._from(plan.settings(), begins) is None
+    assert await tool.handler() == "Study counts from today."
+    assert (await plan.plan(NOW))["targets"][0]["free_min"] == before["free_min"]
+
+
 async def test_proposing_the_week(tmp_path):
     db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 15)
     plans = PlanStore(db.conn, ROME, study.calendar)
-    propose, _, show = examplan_tools(plan, study, plans, lambda: ("c_chat", "professor"))
+    propose, *_, show = examplan_tools(plan, study, plans, lambda: ("c_chat", "professor"))
     assert propose.name == "propose_study_week"
     text = await propose.handler()
     assert "review sessions" in text and text.attachment["type"] == "events"

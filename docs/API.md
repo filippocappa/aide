@@ -1495,6 +1495,9 @@ a run; `assumptions`, with `learnt`).
 time between waking + 1 h and the next wake − 8h30 (Bedtime's wake times; 08:30–22:30 without), less every timed
 calendar event with 15 min around it (not "Study: …", "Practice: …" or "Review: …" sessions or the user's study blocks: those are study), at most
 the day's cap: `term_cap_min` until the last lecture of a course with an exam ahead, `season_cap_min` from the day after.
+The days before `study_from` (since 2026-12-30: the day the user says they start studying; null once it's here) have
+no study time, so nothing is planned, asked about in the evening or proposed for them; Professor sets it with
+`study_starts` ("I'm starting on the 5th").
 Targets take their days in date order; each spreads its hours as evenly as the days allow, and its phases are laid
 backwards from the date (review last, then mocks, practise, learn): a target that doesn't fit is short of learning.
 
@@ -1505,11 +1508,11 @@ backwards from the date (review last, then mocks, practise, learn): a target tha
 |---|---|---|
 | `GET /v1/study/plan` | `?fresh=true` to work it out now | Plan |
 | `PUT /v1/study/plan/courses/{id}` | `{"expected": "2027-01-20" or null}` and/or `{"key": "<target key>", "topics": ["t_…"] or null}` and/or `{"passed": {"grade": "21"} or true or null}` | Plan. `422`: a date not after today, an unknown topic, topics without `key`. `404` unknown course |
-| `GET /v1/study/settings` | | `{"term_cap_min": 120, "season_cap_min": 240, "day_plan": true, "day_plan_at": "21:00"}` |
-| `PATCH /v1/study/settings` | any of them: the caps 15–600; `day_plan` true or false, `day_plan_at` "HH:MM" (since 2026-11-25, tomorrow's plan below) | the same. `422` out of range or unknown |
+| `GET /v1/study/settings` | | `{"term_cap_min": 120, "season_cap_min": 240, "day_plan": true, "day_plan_at": "21:00", "study_from": null}` |
+| `PATCH /v1/study/settings` | any of them: the caps 15–600; `day_plan` true or false, `day_plan_at` "HH:MM" (since 2026-11-25, tomorrow's plan below); `study_from` "YYYY-MM-DD" or null (since 2026-12-30) | the same. `422` out of range or unknown |
 
 Plan: `{"computed_at": "…+01:00", "today": [Block], "targets": [Target], "undated": [{"course": 7, "name": "…"}], "passed": [Passed],
-"settings": {"term_cap_min", "season_cap_min"}, "season_from": "2026-12-20" or null, "assumptions": {"read_wpm",
+"settings": {"term_cap_min", "season_cap_min", "day_plan", "day_plan_at", "study_from"}, "season_from": "2026-12-20" or null, "assumptions": {"read_wpm",
 "card_min", "question_min", "exercise_min": {"value": 1.5, "learnt": false, "answers": 4}, "runs": 3, "card_rounds": 3,
 "mock_factor": 1.5, "review_share": 0.15}}`.
 

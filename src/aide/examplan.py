@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS exam_plan_history (  -- each day's estimate per cours
 
 KEY = "study_plan"
 DEFAULTS = {"term_cap_min": 120, "season_cap_min": 240, "expected": {}, "topics": {}, "day_plan": True,
-            "day_plan_at": "21:00", "passed": {}}
+            "day_plan_at": "21:00", "passed": {}, "study_from": None}
 CAP = (15, 600)  # a daily cap's range, minutes
 PACE = {"read_wpm": 60.0, "card_min": 0.5, "question_min": 1.5, "exercise_min": 12.0}  # defaults until learnt
 LEARNT = 20  # answers of a kind before its pace is the user's own
@@ -182,7 +182,12 @@ class ExamPlan:
     def caps(self) -> dict:
         s = self.settings()
         return {"term_cap_min": s["term_cap_min"], "season_cap_min": s["season_cap_min"],
-                "day_plan": s["day_plan"], "day_plan_at": s["day_plan_at"]}
+                "day_plan": s["day_plan"], "day_plan_at": s["day_plan_at"], "study_from": self._from(s)}
+
+    def _from(self, s: dict, today: date | None = None) -> str | None:
+        """The day the user starts studying ("I start on the 5th"), while it's still ahead."""
+        day = s["study_from"]
+        return day if day and day > (today or datetime.now(self.tz).date()).isoformat() else None
 
     def update_caps(self, **changes) -> dict:
         s = self.settings()
@@ -195,6 +200,11 @@ class ExamPlan:
                     v = time.fromisoformat(v).strftime("%H:%M")
                 except (TypeError, ValueError):
                     raise ValueError("day_plan_at is HH:MM") from None
+            elif k == "study_from":
+                try:
+                    v = date.fromisoformat(v).isoformat() if v is not None else None
+                except (TypeError, ValueError):
+                    raise ValueError("study_from is YYYY-MM-DD, or null") from None
             elif k not in ("term_cap_min", "season_cap_min"):
                 raise ValueError(f"unknown setting {k!r}")
             elif not isinstance(v, int) or isinstance(v, bool) or not CAP[0] <= v <= CAP[1]:
@@ -321,7 +331,8 @@ class ExamPlan:
 
     async def _days(self, start: date, end: date, now: datetime, s: dict, season_from: date | None) -> dict[date, int]:
         """Each day's study room from `start` to before `end`: free time between waking and bed, less the calendar
-        and lunch and dinner (MEALS), at most the day's cap; today's from now, less what's already been studied."""
+        and lunch and dinner (MEALS), at most the day's cap; today's from now, less what's already been studied. None
+        on the days before the user starts (`study_from`), whose free stretches are kept for their other things."""
         self._gaps, self._held = {}, {}
         if end <= start:
             return {}
@@ -365,6 +376,7 @@ class ExamPlan:
                     wakes[w] = None
             return wakes[w]
 
+        begins = self._from(s, start) or ""
         studied_today = 0
         if self.focus is not None:
             midnight = datetime.combine(start, time.min, self.tz).astimezone(timezone.utc)
@@ -393,7 +405,7 @@ class ExamPlan:
             cap = s["season_cap_min"] if season_from is not None and d >= season_from else s["term_cap_min"]
             if d == start:
                 cap = max(0, cap - studied_today)
-            out[d] = int(min(cap, free) // STEP * STEP)
+            out[d] = int(min(cap, free) // STEP * STEP) if d.isoformat() >= begins else 0
             d += timedelta(days=1)
         return out
 
@@ -830,6 +842,9 @@ class ExamPlan:
                 p["name"] + (f" ({p['grade']})" if p["grade"] else "")
                 + (" — proposed, to be recorded on Esse3" if p["from"] == "user" else "") for p in passed))
         caps = plan["settings"]
+        if items and caps["study_from"]:
+            lines.append(f"The user starts studying on {date.fromisoformat(caps['study_from']):%a %d %b}, their choice: "
+                         "nothing is planned before it, so don't push study until then.")
         lines.append(f"Daily caps: {caps['term_cap_min']} min in term, {caps['season_cap_min']} min from "
                      f"{plan['season_from'] or 'the end of lectures'}.")
         return "\n".join(lines) if items or undated or passed else "No courses to plan."
@@ -1079,6 +1094,21 @@ def examplan_tools(store: ExamPlan, study, plans=None, where=None) -> list[Tool]
                           "grade": {"type": "string", "description": "The grade, e.g. \"21\" or \"30L\", if known"},
                           "undo": {"type": "boolean", "description": "Take the mark away"}},
                        "required": ["course"], "additionalProperties": False}, course_passed))
+
+    async def study_starts(day: str | None = None) -> str:
+        begins = store.update_caps(study_from=day)["study_from"]
+        if begins is None:
+            return "Study counts from today."
+        return (f"Study starts on {date.fromisoformat(begins):%a %d %b}: the exam plan, the evening question and the "
+                "study week leave the days before it free. A course's own study plan keeps its days: move them with "
+                "make_study_plan (start) if they come before it.")
+
+    tools.append(Tool("study_starts",
+                      "The day the user starts studying, when they say so (\"I'm starting on the 5th\", \"no study until "
+                      "Monday\"): nothing is planned or asked about before it. Without a day: from today again.",
+                      {"type": "object", "properties": {
+                          "day": {"type": "string", "description": "YYYY-MM-DD; left out: from today"}},
+                       "required": [], "additionalProperties": False}, study_starts))
     return tools + [Tool("study_plan",
                  "The exam plan: for each course's next exam or mid-term, the hours still needed (learn, practise, "
                  "mocks, review), the free hours before it, whether it fits, today's blocks and the warnings. Worked "
