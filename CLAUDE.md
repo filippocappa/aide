@@ -217,7 +217,7 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
   rewrites the site's playbook (a route of at most 10 lines, at most 5 traps) from where each step was and what it did,
   never what was typed; a failed one only adds watch-outs; lines with personal data or that read as skipping a check
   are dropped. The next errand there gets it as hints under its task; two failures in a row cut it to its traps. Not
-  for Esse3. `GET`/`DELETE /v1/browser/playbooks/{site}`, `python -m aide.playbooks`.
+  for Esse3. `GET`/`DELETE /v1/browser/playbooks/{site}`, `python -m aide.playbooks`; in the app on the Browser page ("What Aide has learnt").
   `browsing.py`: the page tools and their read-only guard, shared by errands and chat; in chat (#77) Aide's
   `look_at_page` (screenshots the model sees, the latest two in a turn, a line in the history) and `browse_page`
   (clicks through, refusing anything that buys, sends, signs up or logs in: that's `start_errand`), a page per
@@ -611,8 +611,9 @@ Worth remembering:
   `nudgeTestApps` as the Work list; Notes by default), then `defaults delete` it and `nudgesShown`.
 
 **Next** (GitHub issues):
-0. Live with #84's nudges for a few evenings: on the phone, check its notifications come while it's in use (and only
-   then), and that Coach's evening digest mentions them kindly.
+0. Live with #84's nudges for a few evenings: on the phone (where none was ever set until 2026-12-30: nothing was picked
+   under Share with Aide; bedtime now counts every use), check its notifications come while it's in use (and only
+   then), and that Coach's evening digest mentions them kindly. Off task there needs the Work list's apps picked on it.
 1. Record a real lecture with the app. Notebooks for the other courses.
 2. A real small purchase by an errand with the user watching (none yet): Confirm, the proof, the purchases log.
    Esse3 sign-ups from the app have worked since the #76 fixes.

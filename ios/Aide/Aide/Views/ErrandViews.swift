@@ -1214,6 +1214,18 @@ struct BrowserSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if !playbooks.isEmpty {
+                Section {
+                    NavigationLink {
+                        PlaybooksView(books: $playbooks).macPageBack()
+                    } label: {
+                        LabeledContent("What Aide has learnt",
+                                       value: "\(playbooks.count) site\(playbooks.count == 1 ? "" : "s")")
+                    }
+                } footer: {
+                    Text("After an errand, Aide writes down what worked on that site, so the next one there goes faster.")
+                }
+            }
             Section {
                 if sites.isEmpty {
                     Text(loaded ? "None yet" : "Loading…").foregroundStyle(.secondary)
@@ -1262,24 +1274,6 @@ struct BrowserSettingsView: View {
                 Text("Log in to a site")
             } footer: {
                 Text("Opens the site in Aide's browser and its login here, on Aide's own screen. Your passwords and codes go to the page, never to Aide.")
-            }
-            if !playbooks.isEmpty {
-                Section {
-                    ForEach(playbooks) { book in
-                        NavigationLink {
-                            PlaybookPage(book: book) { playbooks.removeAll { $0.site == book.site } }.macPageBack()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(book.site)
-                                Text(book.line).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("What Aide has learnt")
-                } footer: {
-                    Text("After an errand, Aide writes down what worked on that site, so the next one there goes faster.")
-                }
             }
             Section {
                 NavigationLink("Price watches") { PriceWatchesView().macPageBack() }
@@ -1351,6 +1345,31 @@ struct BrowserSettingsView: View {
     }
 }
 
+/// The sites errands have learnt, last changed first.
+private struct PlaybooksView: View {
+    @Binding var books: [Playbook]
+
+    var body: some View {
+        List {
+            if books.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
+            ForEach(books) { book in
+                NavigationLink {
+                    PlaybookPage(book: book) { books.removeAll { $0.site == book.site } }.macPageBack()
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(book.site)
+                        Text(book.line).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.grouped)
+        .navigationTitle("What Aide has learnt")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// What errands learnt on a site: the way that worked, a step each, and what to watch out for.
 private struct PlaybookPage: View {
     @EnvironmentObject private var env: AppEnvironment
@@ -1394,8 +1413,8 @@ private struct PlaybookPage: View {
     }
 
     private var about: String {
-        let from = "Learnt from \(book.errands.count) errand\(book.errands.count == 1 ? "" : "s")"
-        let when = book.updatedAt.flatMap(Wire.parse).map { ", last \($0.formatted(.relative(presentation: .named)))" } ?? ""
+        let from = "The way around \(book.site), learnt from \(book.errands.count) errand\(book.errands.count == 1 ? "" : "s")"
+        let when = book.updatedAt.flatMap(Wire.parse).map { ", updated \($0.formatted(.relative(presentation: .named)))" } ?? ""
         return [from + when + ".", book.record, "These are hints: Aide still reads the page as it is, and asks before it buys or sends."]
             .compactMap { $0 }.joined(separator: " ")
     }

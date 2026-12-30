@@ -818,3 +818,17 @@ counted hours from the notes ("5 h of study: mocks, review"), while the course's
 day, what's missed carried on, and going through the mistakes counted (×1.5). A plan can name its papers (`exams`), a
 session from it says what it's for and opens Study now, and Study now names the next paper. Maths II was laid out again
 at four hours or more a day from 5 January ("4 hours a day at least"); Micro on 18 January is skipped, the user's choice.
+
+**Done, server (2026-12-30, a dry run of the Maths plan):** every evening and every paper of 5–14 January tried on a copy of
+the database: the question on the 4th, the two blocks proposed without an answer, all 26 papers opened, answered and
+ticked in order, nine open answers marked by the real model. Two things came out. "Review the weakest topics" always took
+the notes' first two, since nothing in their own questions was answered yet: it goes by the points lost in the rounds and
+papers of the last three weeks first (`QuizStore.slips`), until the topic is gone over. And a dollar written inside a
+formula (`$S=$1{,}950$`) broke the maths of the rest of the line: `tidy_math` drops it, and the texts already stored were
+put right (four papers, a Macro topic, two translations).
+
+**Done, app (2026-12-30, the phone's nudges and the playbooks):** in five weeks the phone had sent no nudge at all, 192 from
+the Mac: bedtime's were only set once categories were picked under Share with Aide, off-task ones once the Work list had
+apps on the phone, neither was, and nothing said so. An event with nothing in it counts every use of the phone (Apple's
+`includesAllActivity`), so bedtime needs no pick now; the Rules page says when the Work list is empty here. The Browser page
+has "What Aide has learnt": each site's playbook (#90), the steps and what to watch out for, with Forget.
