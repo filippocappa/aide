@@ -811,3 +811,10 @@ up, says when recovery is low before something hard.
 Aide asked about five hours of study he wasn't going to do ("I'm starting the 5th"). The exam plan now takes a start day
 (`study_from`; Professor's `study_starts`): no study planned, asked about or proposed before it. The study plans were laid
 out again: Maths 5–14 January (the rounds, then eight past papers), Macro 15–26 January (the rounds, then mocks).
+
+**Done, server (2026-12-30, the days follow the study plan):** the evening question, the Sunday week and the day's objective
+counted hours from the notes ("5 h of study: mocks, review"), while the course's study plan said something else and only
+"6 mock exams". Now a course with its own study plan is planned from it: each day's rounds and papers by name, on their
+day, what's missed carried on, and going through the mistakes counted (×1.5). A plan can name its papers (`exams`), a
+session from it says what it's for and opens Study now, and Study now names the next paper. Maths II was laid out again
+at four hours or more a day from 5 January ("4 hours a day at least"); Micro on 18 January is skipped, the user's choice.

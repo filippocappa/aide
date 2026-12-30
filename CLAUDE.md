@@ -156,8 +156,10 @@ Python 3.12, managed with `uv`. Entry point `src/aide/__main__.py`.
 - `studynow.py`: Study now, one ~25-min round for the nearest exam (what's due, then the exam plan's next lesson,
   practice, mock or review, a recall after a lesson), no model call; it and finishing a lesson write two lessons ahead.
 - `studyplans.py`: a course's own study plan for its next exam (topics to learn, mocks, reviews, a day each),
-  made from the exam plan's topics or laid out by Professor (`make_study_plan`, `change_study_plan`); ticked from
-  what was done (a lesson finished, a mock taken), late items kept in order; Study now takes its first item not done.
+  made from the exam plan's topics or laid out by Professor (`make_study_plan`, `change_study_plan`), naming its rounds
+  and papers (`exams`); ticked from what was done (a lesson finished, a mock taken), late items kept in order; Study now
+  takes its first item not done, and the exam plan's days (the evening question, the study week, the objective) follow
+  it (`todo`, `doing`; `follow` in `examplan.py`, 2026-12-30).
 - `lessons.py`: a lesson per notebook topic (hook, goals, steps with two multiple-choice checks, each explained for a
   wrong answer; 2026-12-01, a written check right after reading was too hard), written from the topic's notes through
   `engine.py`; marking, Ask and the explanation back; EN | IT in the lesson (`translate`: the fast model, kept).

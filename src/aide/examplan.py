@@ -18,6 +18,10 @@ The days: from today to the day before the date, each one's free time (wake to b
 take their days in date order; each spreads its hours as evenly as the days allow (steady from now), and its phases
 are laid backwards from the date (review last, then mocks, then practise and learn), so a target that doesn't fit is
 short of learning: it should have started earlier.
+
+A course with a study plan of its own for that exam (studyplans.py: the user's choice of what to do and when) follows
+it instead: its need is what's left there, each thing on its day (`follow`; what a day can't hold, or was missed, goes
+on to the next), and the days say what it is (`doing`: "Rounds 1–6 and Mix 1"). What the notes count stays beside it.
 """
 
 import asyncio
@@ -142,6 +146,36 @@ def lay(alloc: dict[date, int], phases: list[tuple[str, int]]) -> dict[date, dic
             if p[1] <= 0:
                 todo.pop()
     return out
+
+
+def follow(units: list[dict], room: dict[date, int], days: list[date]) -> dict[date, list[tuple[dict, int]]]:
+    """A study plan's things ({"day", "minutes"…}, in order) on `days`: each on its day, or the first after it with
+    room left; one that doesn't fit whole goes on the day after. {day: [(the thing, its minutes that day)]}."""
+    out: dict[date, list[tuple[dict, int]]] = {}
+    todo = [[u, u["minutes"]] for u in units]
+    for d in days:
+        left = room[d]
+        while todo and left > 0 and todo[0][0]["day"] <= d.isoformat():
+            unit, minutes = todo[0]
+            took = min(minutes, left)
+            if took > 0:
+                out.setdefault(d, []).append((unit, took))
+            left -= took
+            todo[0][1] -= took
+            if todo[0][1] <= 0:
+                todo.pop(0)
+    return out
+
+
+def _part(day: list[tuple[dict, int]], a: int, b: int) -> list[tuple[dict, int]]:
+    """What the minutes `a` to `b` of a day of `follow`'s hold, less a tail too short to name."""
+    out, at = [], 0
+    for unit, minutes in day:
+        inside = min(b, at + minutes) - max(a, at)
+        if inside > 0 and inside >= min(MIN_PIECE, minutes / 2):
+            out.append((unit, inside))
+        at += minutes
+    return out or day[-1:]
 
 
 def _hours(minutes: float) -> str:
@@ -572,10 +606,16 @@ class ExamPlan:
             if by_credits and by_credits["applied"]:  # the notes count more than the credits allow: cut down
                 k = by_credits["left_min"] / notes
                 phases = [(p, m * k) for p, m in phases]
-            targets.append({"course": c, "target": target, "fallback": fallback, "work": work, "phases": phases,
-                            "mine": mine, "by_credits": by_credits,
-                            "need": round(sum(m for _, m in phases)), "held": held, "left": left, "stretch": stretch,
-                            "data": data[c["id"]]})
+            need = round(sum(m for _, m in phases))
+            t = {"course": c, "target": target, "fallback": fallback, "work": work, "phases": phases,
+                 "mine": mine, "by_credits": by_credits, "need": need, "notes_need": need, "held": held, "left": left,
+                 "stretch": stretch, "data": data[c["id"]], "own": None}
+            if self.studyplans is not None and (own := self.studyplans.todo(c["id"], target["date"])) is not None:
+                phases = [(p, sum(u["minutes"] for u in own["todo"] if u["phase"] == p)) for p in PHASES]
+                work["mock"] |= own["mocks"]
+                t |= {"own": own, "phases": phases, "need": sum(m for _, m in phases), "by_credits": None,
+                      "stretch": 1.0}
+            targets.append(t)
         targets.sort(key=lambda t: (t["target"]["date"], t["course"]["name"]))
         if self.quizzes is not None:  # the spaced-repetition schedule tightens before each (srs.py)
             self.quizzes.targets = {t["course"]["id"]: (t["target"]["date"], set(t["work"]["chosen"] or []) or None)
@@ -597,10 +637,15 @@ class ExamPlan:
             free = sum(left_room[d] for d in days)
             fallback_free = (sum(left_room[d] for d in left_room if d < t["fallback"]["date"])
                              if t["fallback"] else None)
-            alloc = spread(left_room, days, t["need"])
+            if t["own"]:
+                t["things"] = follow(t["own"]["todo"], left_room, days)
+                laid = {d: _phases(day) for d, day in t["things"].items()}
+                alloc = {d: sum(phases.values()) for d, phases in laid.items()}
+            else:
+                alloc = spread(left_room, days, t["need"])
+                laid = lay(alloc, t["phases"])
             for d, m in alloc.items():
                 left_room[d] -= m
-            laid = lay(alloc, t["phases"])
             self._laid.append((t, laid))
             planned = sum(alloc.values())
             short = max(0, t["need"] - planned)
@@ -610,7 +655,7 @@ class ExamPlan:
             item["warnings"] += self._warnings(t, targets[:i], short, fallback_free, today)
             out_targets.append(item)
             if today in laid:
-                today_blocks += self._today(t, laid[today])
+                today_blocks += self._today(t, laid[today], today)
         self._history(today, out_targets, targets)
         return {"computed_at": local.replace(microsecond=0).isoformat(), "today": today_blocks,
                 "targets": out_targets, "undated": undated, "passed": passed, "settings": self.caps(),
@@ -641,12 +686,18 @@ class ExamPlan:
                          "fits": fallback_free is not None and fallback_free >= t["need"]} if fb else None,
             "need_min": t["need"], "free_min": free, "planned_min": planned, "short_min": short, "status": status,
             "phases": spans,
-            "days": [{"date": d.isoformat(), "minutes": alloc[d], "phases": laid.get(d, {})} for d in sorted(alloc)],
+            "plan": {"id": t["own"]["id"], "notes_min": t["notes_need"]} if t["own"] else None,
+            "days": [{"date": d.isoformat(), "minutes": alloc[d], "phases": laid.get(d, {}),
+                      **({"doing": self._doing(t["things"][d])} if t["own"] else {})} for d in sorted(alloc)],
             "topics": [{k: v for k, v in r.items() if not k.startswith("_")} for r in work["topics"]],
             "mocks": work["mock"], "lectures_left": t["left"], "lectures_held": t["held"],
             "stretch": round(t["stretch"], 2), "studied_week_min": studied, "warnings": [],
             "by_credits": t["by_credits"],
         }
+
+    def _doing(self, day: list[tuple[dict, int]]) -> str:
+        """What a day of a course's own study plan holds, in a few words."""
+        return self.studyplans.doing([u for u, _ in _part(day, 0, sum(m for _, m in day))])
 
     def _warnings(self, t: dict, earlier: list[dict], short: int, fallback_free: int | None, today: date) -> list[str]:
         c, target, data, work = t["course"], t["target"], t["data"], t["work"]
@@ -677,7 +728,7 @@ class ExamPlan:
                 out.append(f"The notes add up to {_hours(b['notes_min'])}, more than the credits allow: {own} at "
                            f"most{part}, {_hours(b['left_min'])} still to do. The plan counts that.")
         changes = self.notebook.changes(c["id"], utcnow() - timedelta(days=120)) if self.notebook else []
-        if changes:
+        if changes and not t["own"]:  # its hours are the study plan's
             since = datetime.fromisoformat(changes[0]["at"])
             behind = [e for e in t["mine"] if since < e.start and e.end <= utcnow()]
             if len(behind) >= 3:
@@ -686,31 +737,41 @@ class ExamPlan:
             out.append("The date is your guess: it's replaced when the course or the Exam calendar has the real one.")
         return out
 
-    def _today(self, t: dict, phases: dict[str, int]) -> list[dict]:
-        """Today's blocks for a target: the phase, the topic to take, the minutes."""
+    def _today(self, t: dict, phases: dict[str, int], today: date) -> list[dict]:
+        """Today's blocks for a target: the phase, the topic to take, the minutes; with a study plan of its own, also
+        what it is (`doing`)."""
         rows = t["work"]["topics"]
         out = []
         for p in PHASES:
             if not (m := phases.get(p)):
                 continue
-            topic = None
-            if p == "learn":
+            topic, doing = None, {}
+            if t["own"]:
+                part = [(u, n) for u, n in t["things"][today] if u["phase"] == p]
+                doing = {"doing": self._doing(part)}
+                titles = [x for u, _ in part for x in u["topics"]]
+                topic = next((r for r in rows if r["title"] in titles), None)
+            if topic is not None:
+                pass
+            elif p == "learn":
                 topic = next((r for r in rows if r["_learn"] >= 1), None)
             elif p in ("practise", "review"):
                 pool = [r for r in rows if r["items"]]
                 topic = (max(pool, key=lambda r: r["_practise"]) if p == "practise" and pool
                          else min(pool, key=lambda r: r["_share"]) if pool else None)
             out.append({"course": t["course"]["id"], "name": t["course"]["name"], "phase": p, "minutes": m,
-                        "topic": {"id": topic["id"], "title": topic["title"]} if topic else None})
+                        "topic": {"id": topic["id"], "title": topic["title"]} if topic else None, **doing})
         return out
 
     def _history(self, today: date, items: list[dict], targets: list[dict]) -> None:
+        """Each day's estimate from the notes, also while a course follows its own study plan: a plan made isn't work
+        done, so nothing has `moved` then."""
         for item, t in zip(items, targets):
             self.conn.execute(
                 "INSERT INTO exam_plan_history (day, course_id, target, need_min, topics, lectures) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(day, course_id) DO UPDATE SET target = excluded.target, "
                 "need_min = excluded.need_min, topics = excluded.topics, lectures = excluded.lectures",
-                (today.isoformat(), item["course"], item["date"], item["need_min"], len(t["work"]["topics"]), t["held"]))
+                (today.isoformat(), item["course"], item["date"], t["notes_need"], len(t["work"]["topics"]), t["held"]))
             rows = self.conn.execute(
                 "SELECT day, need_min, topics, lectures FROM exam_plan_history WHERE course_id = ? AND target = ? "
                 "ORDER BY day", (item["course"], item["date"])).fetchall()
@@ -719,7 +780,7 @@ class ExamPlan:
             before = [r for r in rows if r[0] <= week]
             item["moved"] = ({"since": before[-1][0], "minutes": item["need_min"] - before[-1][1],
                               "topics": len(t["work"]["topics"]) - before[-1][2], "lectures": t["held"] - before[-1][3]}
-                             if before else None)
+                             if before and not t["own"] else None)
         self.conn.execute("DELETE FROM exam_plan_history WHERE day < ?",
                           ((today - timedelta(days=HISTORY_DAYS)).isoformat(),))
         self.conn.commit()
@@ -728,8 +789,8 @@ class ExamPlan:
 
     @staticmethod
     def day_blocks(plan: dict, d: date) -> list[dict]:
-        """The study a day holds, a row per course: {course, name, what, date, minutes, phases, topics}; today's
-        with the topics to take."""
+        """The study a day holds, a row per course: {course, name, what, date, minutes, phases, topics, doing}; today's
+        with the topics to take, `doing` what the course's own study plan has that day (else None)."""
         out = []
         for t in plan["targets"]:
             day = next((x for x in t["days"] if x["date"] == d.isoformat()), None)
@@ -740,7 +801,7 @@ class ExamPlan:
             out.append({"course": t["course"], "name": t["name"], "what": t["what"], "date": t["date"],
                         "minutes": day["minutes"], "phases": {p: round(day["phases"][p]) for p in PHASES
                                                               if round(day["phases"].get(p, 0))},
-                        "topics": list(dict.fromkeys(topics))})
+                        "topics": list(dict.fromkeys(topics)), "doing": day.get("doing")})
         return out
 
     async def week(self, start: date | None = None, now: datetime | None = None, days: int = 7,
@@ -750,7 +811,8 @@ class ExamPlan:
         else split around events (in whole quarter hours, no piece under 30 min), less a review session already in the calendar for it that
         day. `busy`: more taken time than the calendar's (the user's things for tomorrow, dayplan.py); `fresh` False
         when the plan was just worked out. Returns the items {title, start, end, calendar, course_id, topics, notes}
-        and the short targets' warnings."""
+        and the short targets' warnings. A course with its own study plan has each session say what it's for
+        (`doing`)."""
         now = now or utcnow()
         if fresh or not self._gaps:
             await self.plan(now, fresh=True)
@@ -779,20 +841,29 @@ class ExamPlan:
                 topics = picker.take(phases)  # earlier days use topics up, so the week moves through the course
                 if d not in window:
                     continue
-                minutes = sum(phases.values()) - sum(
-                    int((e0 - s0).total_seconds() // 60) for c, s0, e0 in self._held.get(d, [])
-                    if c == t["course"]["name"].casefold())
+                held = sum(int((e0 - s0).total_seconds() // 60) for c, s0, e0 in self._held.get(d, [])
+                           if c == t["course"]["name"].casefold())
+                minutes = sum(phases.values()) - held
                 minutes = int(minutes / QUARTER + 0.5) * QUARTER  # whole quarters: 60 min, not 53 (2026-11-27)
                 if minutes < MIN_PIECE:
                     continue
                 what = ", ".join(f"{p} {m} min" for p, m in phases.items())
                 kind = session_kind(phases)
-                notes = (f"From the exam plan, before the {t['target']['what']} on {t['target']['date']:%a %d %b}: "
-                         f"{what}." + ("\nTopics: " + "; ".join(topics) if topics else ""))
+                before = f"before the {t['target']['what']} on {t['target']['date']:%a %d %b}"
+                notes = (f"From the exam plan, {before}: {what}."
+                         + ("\nTopics: " + "; ".join(topics) if topics else ""))
+                extra, at = {}, held  # the sessions already there are the day's first things
                 for s0, e0 in (part for piece in _place(gaps, d, minutes) for part in _split(*piece)):
+                    if t["own"]:
+                        long = int((e0 - s0).total_seconds() // 60)
+                        part, at = _part(t["things"][d], at, at + long), at + long
+                        kind, doing = session_kind(_phases(part)), self.studyplans.doing([u for u, _ in part])
+                        topics = list(dict.fromkeys(x for u, _ in part for x in u["topics"]))
+                        notes, extra = f"From your study plan, {before}: {doing}.", {"doing": doing}
                     items.append({"title": SESSION_PREFIXES[kind] + name, "start": f"{s0:%Y-%m-%dT%H:%M}",
                                   "end": f"{e0:%Y-%m-%dT%H:%M}", "calendar": self.study.study_calendar,
-                                  "course_id": t["course"]["id"], "kind": kind, "topics": topics, "notes": notes})
+                                  "course_id": t["course"]["id"], "kind": kind, "topics": topics, "notes": notes,
+                                  **extra})
         items.sort(key=lambda i: i["start"])
         return items, warnings
 
@@ -810,6 +881,9 @@ class ExamPlan:
         if (b := item.get("by_credits")) and b["applied"]:
             out += (f", cut to the credits' ceiling ({b['credits']:g} CFU less {_hours(b['lectures_min'])} of lectures: "
                     f"{_hours(b['left_min'])} left); the notes alone {_hours(b['notes_min'])}")
+        if own := item.get("plan"):
+            out += (f", what's left of its own study plan ({own['id']}), which the days follow; the notes alone would "
+                    f"count {_hours(own['notes_min'])}")
         out += f"; {_hours(item['free_min'])} free before it"
         out += {"fits": ": fits", "tight": ": tight", "empty": "",
                 "short": f": SHORT by {_hours(item['short_min'])}"}[item["status"]]
@@ -830,7 +904,8 @@ class ExamPlan:
         today = [b for b in plan["today"] if course_id is None or b["course"] == course_id]
         if today:
             lines.append("Today's blocks: " + "; ".join(
-                f"{b['name']} {b['phase']} {b['minutes']} min" + (f" ({b['topic']['title']})" if b["topic"] else "")
+                f"{b['name']} {b['phase']} {b['minutes']} min"
+                + (f" ({b['doing']})" if b.get("doing") else f" ({b['topic']['title']})" if b["topic"] else "")
                 for b in today))
         undated = [u for u in plan["undated"] if course_id is None or u["course"] == course_id]
         if undated:
@@ -853,6 +928,14 @@ class ExamPlan:
 MIN_PIECE = 30  # minutes: no session shorter
 QUARTER = 15  # sessions start on the quarter hour
 BREAK = timedelta(minutes=15)  # between two sessions in a row
+
+
+def _phases(day: list[tuple[dict, int]]) -> dict[str, int]:
+    """The minutes of each phase in a day of `follow`'s, or a part of it."""
+    out: dict[str, int] = {}
+    for unit, minutes in day:
+        out[unit["phase"]] = out.get(unit["phase"], 0) + minutes
+    return out
 
 
 def _meals(gaps: list[tuple[datetime, datetime]], d: date, tz: ZoneInfo,
@@ -1048,6 +1131,8 @@ def examplan_tools(store: ExamPlan, study, plans=None, where=None) -> list[Tool]
             for p in ([store.studyplans.active(cid)] if cid else store.studyplans.all_active()):
                 if p and (own := store.studyplans.text(p["course_id"])):
                     text += "\n\n" + own
+            if cid and (papers := store.studyplans.papers(cid)):
+                text += "\n\n" + papers
         if store.nudges is not None and (off := store.nudges.study_text(course_id=cid)):
             text += "\n\n" + off
         return text

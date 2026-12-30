@@ -142,3 +142,19 @@ async def test_a_study_session_offers_the_lesson_not_a_quiz(nb, reviews):
     assert history[-1]["text"] == "Time to study Macroeconomics. Shall I open the lesson on The IS-LM model?"
     with pytest.raises(ValueError):
         await store.add(nb.macro["id"], start, 60, [], "cram")
+
+
+async def test_a_session_from_the_study_plan_says_what_its_for_and_opens_study_now(nb, reviews):
+    store, cal, _ = reviews
+    start = tomorrow(10)
+    s = await store.add(nb.macro["id"], start, 120, [], "practice", "Rounds 1–4")
+    (ev,) = cal.store.values()
+    assert (ev.title, ev.notes) == ("Practice: Macroeconomics", "Practice with Aide.\nRounds 1–4.")
+    assert store.line(s).endswith("macroeconomics (practice) · Rounds 1–4") and store.as_json(s)["doing"] == "Rounds 1–4"
+    await ReviewWatcher(store, nb.agent, nb.push).tick(start.astimezone(timezone.utc))
+    chat = nb.study.chat(nb.macro["id"])
+    assert nb.push.messages == [(chat, "Aide · Macroeconomics",
+                                 "Time for your Macroeconomics practice (120 min): Rounds 1–4.")]
+    said = nb.api.get(f"/v1/history?conversation_id={chat}", headers=AUTH).json()["messages"][-1]
+    assert said["text"] == "Time for your Macroeconomics practice: Rounds 1–4. Study now takes the next one."
+    assert said["attachments"][0]["open"][0]["url"] == f"aide://study/{nb.macro['id']}/now"

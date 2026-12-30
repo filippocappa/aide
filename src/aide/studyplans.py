@@ -8,18 +8,26 @@ long they are), or laid out by Professor from what the user says, and changed th
 
 Nothing is ticked by hand unless the user wants to: what's done is worked out from what was done. A topic is learnt
 when its lesson is finished; the mocks are the practice and mock exams finished since the plan was made, counted
-into the mock items in order; a review is done once its questions and flashcards were answered on or after its day.
+into the mock items in order (an item may name its papers, `exams`: then it's those that tick it); a review is done
+once its questions and flashcards were answered on or after its day.
 A day missed isn't lost: Study now always takes the first thing not done, whatever its day; the plan says how many
-are late, and catching up spreads what's left of the learning over the days left before the mocks.
+are late, and catching up spreads what's left of the learning (with none left, of the named papers) over the days
+left. The exam plan (examplan.py) lays a course's days by its study plan when it has one (`todo`), so the evening
+question, the study week and the day's objectives say what the plan says.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import secrets
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from itertools import groupby
 
 from .db import utcnow
+from .examplan import MOCK_FACTOR
+from .notebook import mock_title
 from .tools import Tool
 
 SCHEMA = """
@@ -29,7 +37,7 @@ CREATE TABLE IF NOT EXISTS study_plans (
     course_id   INTEGER NOT NULL,
     what        TEXT NOT NULL,         -- "2nd mid-term"
     exam_date   TEXT NOT NULL,         -- YYYY-MM-DD, local
-    items       TEXT NOT NULL,         -- JSON, in order: [{"key", "kind", "day", "topic" | "count" | "topics"…}]
+    items       TEXT NOT NULL,         -- JSON, in order: [{"key", "kind", "day", "topic" | "count", "exams" | "topics"…}]
     status      TEXT NOT NULL DEFAULT 'active',  -- active, archived
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
@@ -43,6 +51,7 @@ REVIEW_COUNT = 15  # questions and flashcards that make a review done
 REVIEW_MIN = 30
 MOCK_DAY_COUNT = 4  # mocks on the mock day when nothing says how many
 MOCK_MIN = 60
+REVIEW_RANGE = (5, 600)  # a review's minutes, when the plan says them
 
 
 class StudyPlans:
@@ -83,6 +92,12 @@ class StudyPlans:
         self.conn.execute("UPDATE study_plans SET status = 'archived', updated_at = ? WHERE public_id = ?",
                           (utcnow().isoformat(), public_id))
         self.conn.commit()
+        self._changed()
+
+    def _changed(self) -> None:
+        """The exam plan lays its days by this one: worked out again at the next read."""
+        if self.examplan is not None:
+            self.examplan.invalidate()
 
     def _row(self, row) -> dict | None:
         if row is None:
@@ -98,6 +113,7 @@ class StudyPlans:
         self.conn.execute("UPDATE study_plans SET items = ?, updated_at = ? WHERE id = ?",
                           (json.dumps(items), utcnow().isoformat(), plan["id"]))
         self.conn.commit()
+        self._changed()
         return self.get(plan["public_id"])
 
     # -- making one ------------------------------------------------------------------------
@@ -111,9 +127,10 @@ class StudyPlans:
     async def make(self, course_id: int, days: list[dict] | None = None, mocks: int | None = None,
                    start: date | None = None, exam_morning: bool = True) -> dict:
         """A new plan for the course's next exam (the one before is archived). `days` lays it out: [{"day",
-        "learn": [topic ids or titles], "mocks": n, "review": [topic ids or titles] | true}]; without it the exam's
-        topics are spread over the days from `start` (today) to the day before the exam, the last of them for
-        `mocks` mocks and a review of the weakest topics, and a short review the morning of the exam."""
+        "learn": [topic ids or titles], "exams": [paper ids or titles] or "mocks": n, "review": [topic ids or titles]
+        | true, "review_minutes": n}]; without it the exam's topics are spread over the days from `start` (today) to
+        the day before the exam, the last of them for `mocks` mocks and a review of the weakest topics, and a short
+        review the morning of the exam."""
         target = await self.target(course_id)
         if target is None:
             raise ValueError("this course has no exam or mid-term ahead in the exam plan")
@@ -141,6 +158,7 @@ class StudyPlans:
                           "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                           (public_id, course_id, target["what"], exam_day.isoformat(), json.dumps(items), now, now))
         self.conn.commit()
+        self._changed()
         return self.get(public_id)
 
     def _ordered(self, course_id: int, rows: list[dict]) -> list[dict]:
@@ -178,13 +196,41 @@ class StudyPlans:
             day = _day(d.get("day"), exam_day)
             for t in d.get("learn") or []:
                 items.append({"kind": "learn", "day": day, "topic": self._topic_id(course_id, t)})
+            if exams := [self._exam_id(course_id, x) for x in d.get("exams") or []]:
+                items.append({"kind": "mocks", "day": day, "count": len(exams), "exams": exams})
             if d.get("mocks"):
                 items.append({"kind": "mocks", "day": day, "count": int(d["mocks"])})
             review = d.get("review")
             if review is True or isinstance(review, list):  # true or []: the weakest topics
                 topics = [] if review is True else [self._topic_id(course_id, t) for t in review]
-                items.append({"kind": "review", "day": day, "topics": topics, "count": REVIEW_COUNT})
+                items.append(_review(day, topics, d.get("review_minutes")))
         return items
+
+    def _exam_id(self, course_id: int, name: str) -> str:
+        """A practice round, a mix or a paper by its id, its title, what its title starts with ("Round 1", "Final mix
+        2"), or a part of it ("January 27th, 2026")."""
+        mocks = self.notebook.mocks(course_id)
+        low = str(name).strip().lower()
+        for same in (lambda m: m["public_id"] == name, lambda m: mock_title(m).lower() == low,
+                     lambda m: _head(mock_title(m)).lower() == low,
+                     lambda m: low and re.search(rf"(?<!\w){re.escape(low)}(?!\w)", mock_title(m).lower())):
+            hits = [m for m in mocks if same(m)]
+            if len(hits) == 1:
+                return hits[0]["public_id"]
+            if hits:
+                break
+        raise ValueError(f"{'more than one' if hits else 'no'} practice exam {name!r}: "
+                         + ("; ".join(mock_title(m) for m in hits or mocks) or "the course has none written"))
+
+    def papers(self, course_id: int) -> str | None:
+        """The course's rounds, mixes, mocks and past papers by title, for Professor to lay a plan out with."""
+        if not (mocks := self.notebook.mocks(course_id)):
+            return None
+        taken = {r[0] for r in self.conn.execute("SELECT mock FROM quizzes WHERE course_id = ? AND mock IS NOT NULL "
+                                                 "AND finished_at IS NOT NULL", (course_id,))}
+        return "Rounds and papers (`exams` in make_study_plan): " + "; ".join(
+            mock_title(m) + (f" ({m['minutes']} min)" if m["minutes"] else "")
+            + (" [taken]" if m["public_id"] in taken else "") for m in mocks)
 
     def _topic_id(self, course_id: int, name: str) -> str:
         """A topic by its id or (part of) its title."""
@@ -201,11 +247,15 @@ class StudyPlans:
 
     def change(self, plan: dict, move: list[dict] | None = None, mocks: list[dict] | None = None,
                add: list[dict] | None = None, remove: list[str] | None = None) -> dict:
-        """Topics moved to another day ([{"topic", "day"}]), the mocks on a day set ([{"day", "count"}], 0 drops
-        them), reviews added ([{"day", "topics"}]), items removed (keys or topics)."""
+        """Topics or whole items moved to another day ([{"topic": a topic or an item's key, "day"}]), the mocks on a
+        day set ([{"day", "exams": [ids or titles]} or {"day", "count"}], none or 0 drops them), reviews added
+        ([{"day", "topics", "minutes"}]), items removed (keys or topics)."""
         items = [dict(i) for i in plan["items"]]
         cid, exam_day = plan["course_id"], plan["exam_date"]
         for m in move or []:
+            if (item := next((i for i in items if i.get("key") == m["topic"]), None)) is not None:
+                item["day"] = _day(m["day"], exam_day)
+                continue
             tid = self._topic_id(cid, m["topic"])
             hit = next((i for i in items if i.get("topic") == tid), None)
             if hit is None:
@@ -215,16 +265,21 @@ class StudyPlans:
         for m in mocks or []:
             day = _day(m["day"], exam_day)
             hit = next((i for i in items if i["kind"] == "mocks" and i["day"] == day), None)
-            if int(m.get("count") or 0) <= 0:
+            exams = [self._exam_id(cid, x) for x in m.get("exams") or []]
+            if not (count := len(exams) or int(m.get("count") or 0)) or count < 0:
                 items = [i for i in items if i is not hit]
-            elif hit:
-                hit["count"] = int(m["count"])
-            else:
-                minutes = next((i["minutes_each"] for i in items if i["kind"] == "mocks"), MOCK_MIN)
-                items.append({"kind": "mocks", "day": day, "count": int(m["count"]), "minutes_each": minutes})
+                continue
+            if hit is None:
+                hit = {"kind": "mocks", "day": day, "minutes_each": next(
+                    (i["minutes_each"] for i in items if i["kind"] == "mocks"), MOCK_MIN)}
+                items.append(hit)
+            hit["count"] = count
+            hit.pop("exams", None)
+            if exams:
+                hit["exams"] = exams
         for a in add or []:
-            items.append({"kind": "review", "day": _day(a["day"], exam_day), "count": REVIEW_COUNT,
-                          "topics": [self._topic_id(cid, t) for t in a.get("topics") or []]})
+            items.append(_review(_day(a["day"], exam_day), [self._topic_id(cid, t) for t in a.get("topics") or []],
+                                 a.get("minutes")))
         for r in remove or []:
             key = r if any(i["key"] == r for i in items if "key" in i) else None
             tid = None if key else self._topic_id(cid, r)
@@ -245,25 +300,41 @@ class StudyPlans:
 
     def catch_up(self, plan: dict) -> dict:
         """What's left to learn spread again, in order, over today and the days left that had learning (the mock
-        day and the exam's morning kept)."""
+        day and the exam's morning kept); with nothing left to learn, the named papers still to take, over today and
+        the days left that had papers."""
         state = self.state(plan)
         today = self.today()
         undone = [i for i in state["items"] if i["kind"] == "learn" and not i["done"]]
         if not undone:
-            return plan
+            return self._catch_up_exams(plan, state, today)
         last = max(date.fromisoformat(i["day"]) for i in plan["items"] if i["kind"] == "learn")
         fixed = {i["day"] for i in plan["items"] if i["kind"] != "learn"}
         days = [today + timedelta(days=n) for n in range(max(0, (last - today).days) + 1)]
         days = [d for d in days if d.isoformat() not in fixed or d == today] or [today]
-        weights = [i["minutes"] for i in undone]
-        total, so_far, when = sum(weights), 0.0, {}
-        for i, w in zip(undone, weights):
-            mid = (so_far + w / 2) / total
-            so_far += w
-            when[i["key"]] = days[min(len(days) - 1, int(mid * len(days)))].isoformat()
+        when = dict(zip((i["key"] for i in undone), _over([i["minutes"] for i in undone], days)))
         items = [dict(i, day=when.get(i["key"], i["day"])) for i in plan["items"]]
         order = {k: n for n, k in enumerate(i["key"] for i in plan["items"])}
         items.sort(key=lambda i: (i["day"], order[i["key"]]))
+        return self._save_items(plan, _rekey(items))
+
+    def _catch_up_exams(self, plan: dict, state: dict, today: date) -> dict:
+        exam_day = plan["exam_date"].isoformat()
+        named = [i for i in state["items"] if i["kind"] == "mocks" and i.get("exams") and not i["done"]
+                 and i["day"] < exam_day]
+        left = [x for i in named for x in i["exams"] if not x["taken"]]
+        if not left or not any(i["late"] for i in named):
+            return plan
+        last = max(today, date.fromisoformat(max(i["day"] for i in named)))
+        days = _over([x["minutes"] for x in left], [today + timedelta(days=n) for n in range((last - today).days + 1)])
+        taken = {i["key"]: [x["id"] for x in i["exams"] if x["taken"]] for i in named}
+        items = [dict(i, exams=taken[i["key"]], count=len(taken[i["key"]])) if i["key"] in taken else dict(i)
+                 for i in plan["items"] if taken.get(i["key"], True)]  # what was taken stays on its day
+        for day in sorted(set(days)):
+            ids = [x["id"] for x, d in zip(left, days) if d == day]
+            new = {"kind": "mocks", "day": day, "count": len(ids), "exams": ids,
+                   "minutes_each": named[0].get("minutes_each") or MOCK_MIN}
+            at = next((n for n, i in enumerate(items) if i["day"] >= day), len(items))  # before that day's review
+            items.insert(at, new)
         return self._save_items(plan, _rekey(items))
 
     # -- where it stands -------------------------------------------------------------------
@@ -271,9 +342,11 @@ class StudyPlans:
     def state(self, plan: dict) -> dict:
         """The plan with each item's title, minutes and whether it's done, the days, what's next and what's late."""
         cid, today = plan["course_id"], self.today()
-        mocks_done = self.conn.execute(
-            "SELECT COUNT(*) FROM quizzes WHERE course_id = ? AND kind IN ('mock', 'exam') AND finished_at >= ?",
-            (cid, plan["created_at"])).fetchone()[0]
+        finished = Counter(r[0] for r in self.conn.execute(
+            "SELECT mock FROM quizzes WHERE course_id = ? AND kind IN ('mock', 'exam') AND finished_at >= ?",
+            (cid, plan["created_at"])))
+        exams = self._exams(plan, finished)  # the papers the items name, first; the others fill the rest, in order
+        mocks_done = sum(finished.values())
         out = []
         for item in plan["items"]:
             i = dict(item)
@@ -285,15 +358,27 @@ class StudyPlans:
                 i["title"] = f"Learn {topic['title']}" if topic else "A topic no longer in the notes"
                 i["topic"] = {"id": i["topic"], "title": topic["title"] if topic else "?"}
                 i["minutes"] = round(steps * STEP_MIN + RECALL_MIN)
+                i["left_min"] = round((steps - at) * STEP_MIN + RECALL_MIN)
                 i["detail"] = ("Lesson finished" if lesson and lesson["finished_at"] else
                                f"Lesson at step {at + 1} of {steps}" if at else f"Lesson, {steps} steps, then a recall")
                 worked = bool(lesson and lesson["finished_at"]) or topic is None
+            elif i["key"] in exams:
+                i["exams"] = papers = exams[i["key"]]
+                i["count"], i["taken"] = len(papers), sum(x["taken"] for x in papers)
+                i["title"] = _papers([x["title"] for x in papers]) or "A paper no longer there"
+                i["minutes"] = sum(x["minutes"] for x in papers)
+                i["left_min"] = sum(x["minutes"] for x in papers if not x["taken"])
+                worked = i["taken"] >= i["count"]
+                nxt = next((x["title"] for x in papers if not x["taken"]), None)
+                i["detail"] = ("Under exam conditions, then through the mistakes" if len(papers) == 1 and not worked else
+                               f"{i['taken']} of {i['count']} done" + (f" · next {nxt}" if nxt else ""))
             elif i["kind"] == "mocks":
                 took = min(i["count"], mocks_done)
                 mocks_done -= took
                 i["taken"] = took
                 i["title"] = _count(i["count"], "mock exam", "mock exams")
-                i["minutes"] = i["count"] * int(i.get("minutes_each") or MOCK_MIN)
+                each = _through(i.get("minutes_each"))
+                i["minutes"], i["left_min"] = i["count"] * each, (i["count"] - took) * each
                 i["detail"] = f"{took} of {i['count']} done, under exam conditions"
                 worked = took >= i["count"]
             else:
@@ -309,12 +394,13 @@ class StudyPlans:
             i["done"] = i["done"] if "done" in item else worked
             i["by_hand"] = "done" in item
             i["late"] = not i["done"] and date.fromisoformat(i["day"]) < today
+            i["left_min"] = 0 if i["done"] else i.get("left_min") or i["minutes"]
             out.append(i)
         nxt = next((i for i in out if not i["done"]), None)
         days = []
         for d in sorted({i["day"] for i in out}):
             mine = [i for i in out if i["day"] == d]
-            days.append({"date": d, "minutes": sum(i["minutes"] for i in mine if not i["done"]),
+            days.append({"date": d, "minutes": sum(i["left_min"] for i in mine),
                          "done": all(i["done"] for i in mine), "items": mine})
         late = [i for i in out if i["late"]]
         course = self.study.course(cid)
@@ -324,6 +410,56 @@ class StudyPlans:
                 "created_at": plan["created_at"],
                 "done": sum(1 for i in out if i["done"]), "of": len(out), "late": len(late),
                 "next": nxt["key"] if nxt else None, "items": out, "days": days}
+
+    def _exams(self, plan: dict, finished: Counter) -> dict[str, list[dict]]:
+        """The papers each item names, by the item's key: {"id", "title", "taken", "length" (the exam's own minutes,
+        or None), "minutes" (with going through it)}; a paper no longer in the course is left out. Those taken come off `finished`."""
+        out = {}
+        for i in plan["items"]:
+            if i["kind"] != "mocks" or not i.get("exams"):
+                continue
+            out[i["key"]] = papers = []
+            for mid in i["exams"]:
+                if (m := self.notebook.mock(mid)) is None:
+                    continue
+                took = finished[mid] > 0
+                finished[mid] -= took
+                papers.append({"id": mid, "title": mock_title(m), "taken": took, "length": m["minutes"],
+                               "minutes": _through(m["minutes"] or i.get("minutes_each"))})
+        return out
+
+    def todo(self, course_id: int, exam_day: date) -> dict | None:
+        """What's left of the course's plan for the exam on `exam_day`, before that day, in order, for the exam plan to
+        lay on its days, each named paper on its own: {"id", "mocks": {"count", "taken"}, "todo": [{"day", "phase" (the
+        item's kind), "name", "minutes", "topics": titles}]}. None without a plan for that day."""
+        plan = self.active(course_id)
+        if plan is None or plan["exam_date"] != exam_day:
+            return None
+        items = self.state(plan)["items"]
+        out = []
+        for i in sorted(items, key=lambda i: i["day"]):
+            if i["done"] or i["day"] >= exam_day.isoformat():
+                continue
+            topics = [i["topic"]] if i["kind"] == "learn" else i.get("topics") or []
+            one = {"day": i["day"], "phase": i["kind"], "topics": [t["title"] for t in topics]}
+            papers = [x for x in i.get("exams") or [] if not x["taken"]]
+            out += [one | {"name": x["title"], "minutes": x["minutes"]} for x in papers] or \
+                [one | {"name": i["title"], "minutes": i["left_min"]}]
+        mocks = [i for i in items if i["kind"] == "mocks"]
+        return {"id": plan["public_id"], "todo": out,
+                "mocks": {"count": sum(i["count"] for i in mocks), "taken": sum(i["taken"] for i in mocks)}}
+
+    @staticmethod
+    def doing(units: list[dict]) -> str:
+        """Some of what `todo` gives, in a few words: "Rounds 1–6, Mix 1 and review the weakest topics"."""
+        if len(units) == 1:
+            return units[0]["name"]
+        names: list[str] = []
+        for mocks, run in groupby(units, key=lambda u: u["phase"] == "mocks"):
+            run = [u["name"] for u in run]
+            names += _runs(run) if mocks else run
+        return _listed(names[:1] + [n[:1].lower() + n[1:] if n.startswith(("Learn ", "Review ")) else n
+                                    for n in names[1:]])
 
     def _answered(self, course_id: int, day: date, topics: set[str]) -> int:
         """Questions and flashcards answered on the course from the start of `day` (local), in `topics` if any."""
@@ -361,9 +497,13 @@ _DAYS = {"type": "array", "description": "The plan day by day; left out, the exa
           "items": {"type": "object", "properties": {
               "day": {"type": "string", "description": "YYYY-MM-DD"},
               "learn": {"type": "array", "items": {"type": "string"}, "description": "Topic titles (or ids)"},
-              "mocks": {"type": "integer", "description": "Mock exams that day"},
+              "exams": {"type": "array", "items": {"type": "string"},
+                        "description": "The practice rounds, mixes, mocks and past papers to take that day, by title "
+                                       "(\"Round 1\", \"January 27th, 2026\") or id: better than a number"},
+              "mocks": {"type": "integer", "description": "Mock exams that day, when it doesn't matter which"},
               "review": {"type": "array", "items": {"type": "string"},
-                         "description": "Topics to review that day; [] for the weakest ones"}},
+                         "description": "Topics to review that day; [] for the weakest ones"},
+              "review_minutes": {"type": "integer", "description": "How long that review is; 30 when left out"}},
               "required": ["day"], "additionalProperties": False}}
 
 
@@ -413,19 +553,24 @@ def studyplan_tools(store: StudyPlans, study) -> list[Tool]:
                                     "start": {"type": "string", "description": "First day, YYYY-MM-DD; today"}},
               "required": ["course"]}, make_study_plan),
         Tool("change_study_plan",
-             "Change the course's study plan: move topics to another day, set a day's mocks (0 drops them), add a "
-             "review, remove items, tick items done or not done by hand (by key, as study_plan shows them), or "
-             "catch up: spread what's left to learn over the days left before the mocks.",
+             "Change the course's study plan: move topics or items to another day, set which papers a day has (none "
+             "drops them), add a review, remove items, tick items done or not done by hand (by key, as study_plan "
+             "shows them), or catch up: spread what's left to learn, or the papers left, over the days left.",
              {**obj, "properties": {
                  "course": {"type": "string"},
                  "move": {"type": "array", "items": {"type": "object", "properties": {
-                     "topic": {"type": "string"}, "day": {"type": "string"}}, "required": ["topic", "day"],
+                     "topic": {"type": "string", "description": "A topic, or an item's key"},
+                     "day": {"type": "string"}}, "required": ["topic", "day"],
                      "additionalProperties": False}},
                  "mocks": {"type": "array", "items": {"type": "object", "properties": {
-                     "day": {"type": "string"}, "count": {"type": "integer"}}, "required": ["day", "count"],
-                     "additionalProperties": False}},
+                     "day": {"type": "string"},
+                     "exams": {"type": "array", "items": {"type": "string"}, "description": "Titles or ids: the "
+                               "day's whole list"},
+                     "count": {"type": "integer", "description": "How many, when it doesn't matter which"}},
+                     "required": ["day"], "additionalProperties": False}},
                  "add_review": {"type": "array", "items": {"type": "object", "properties": {
-                     "day": {"type": "string"}, "topics": {"type": "array", "items": {"type": "string"}}},
+                     "day": {"type": "string"}, "topics": {"type": "array", "items": {"type": "string"}},
+                     "minutes": {"type": "integer"}},
                      "required": ["day"], "additionalProperties": False}},
                  "remove": {"type": "array", "items": {"type": "string"}, "description": "Item keys or topics"},
                  "done": {"type": "array", "items": {"type": "string"}, "description": "Item keys"},
@@ -472,3 +617,57 @@ def _rekey(items: list[dict]) -> list[dict]:
 
 def _count(n: int, one: str, many: str) -> str:
     return f"1 {one}" if n == 1 else f"{n} {many}"
+
+
+def _review(day: str, topics: list[str], minutes: int | None = None) -> dict:
+    """A review of `topics` ([]: the weakest): with its minutes, a question or flashcard every two of them."""
+    item = {"kind": "review", "day": day, "topics": topics, "count": REVIEW_COUNT}
+    if minutes is not None:
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not REVIEW_RANGE[0] <= minutes <= REVIEW_RANGE[1]:
+            raise ValueError(f"a review is {REVIEW_RANGE[0]} to {REVIEW_RANGE[1]} minutes")
+        item |= {"minutes": minutes, "count": max(3, minutes // 2)}
+    return item
+
+
+def _through(minutes: int | None) -> int:
+    """A paper of `minutes` with going through it, as the exam plan counts it, to 5 minutes."""
+    return int((minutes or MOCK_MIN) * MOCK_FACTOR / 5 + 0.5) * 5
+
+
+def _over(weights: list[int], days: list[date]) -> list[str]:
+    """The day each thing falls on, spread in order over `days` by its weight (where its middle is)."""
+    total, so_far, out = sum(weights), 0.0, []
+    for w in weights:
+        out.append(days[min(len(days) - 1, int((so_far + w / 2) / total * len(days)))].isoformat())
+        so_far += w
+    return out
+
+
+def _head(title: str) -> str:
+    """"Round 1" of "Round 1: interest regimes and annuities"."""
+    return title.split(":", 1)[0].strip()
+
+
+def _papers(titles: list[str]) -> str:
+    """The papers in a few words: one by its whole title, several by what their titles start with."""
+    return titles[0] if len(titles) == 1 else _listed(_runs(titles))
+
+
+def _runs(titles: list[str]) -> list[str]:
+    """What each title starts with, numbers in a row joined: "Rounds 1–6", "Mix 1"."""
+    runs: list[list] = []  # [name, first number, last number], or [title, None, None]
+    for t in map(_head, titles):
+        m = re.fullmatch(r"(.*[^\W\d])\s+(\d{1,3})", t)
+        if m and runs and runs[-1][0] == m[1] and runs[-1][2] == int(m[2]) - 1:
+            runs[-1][2] += 1
+        else:
+            runs.append([m[1], int(m[2]), int(m[2])] if m else [t, None, None])
+    return [n if a is None else f"{n} {a}" if a == b else f"{n}{'es' if n.endswith('x') else 's'} {a}–{b}"
+            for n, a, b in runs]
+
+
+def _listed(names: list[str]) -> str:
+    """"a, b and c"; with commas inside a name, "a; b; c"."""
+    if len(names) > 1 and any("," in n for n in names):
+        return "; ".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)

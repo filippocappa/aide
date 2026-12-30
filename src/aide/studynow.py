@@ -15,7 +15,8 @@ today, then the next lesson and its recall, about three topics a day; on the las
 mocks are left), then the weakest topics, and no new lesson.
 
 When the course has a study plan (studyplans.py) the main part is the plan's first thing not done, whatever day
-it was meant for: a skipped day just moves everything along, and the round says how many are late.
+it was meant for: a skipped day just moves everything along, and the round says how many are late. A plan that
+names its papers has the next one here by name.
 
 No model call: it's put together from the plan, the schedule and the lessons on every ask, and nothing is stored.
 """
@@ -166,6 +167,11 @@ class StudyNow:
         step = None
         if item["kind"] == "learn" and (topic := self.notebook.topic(item["topic"]["id"])) is not None:
             step = self._lesson(topic)
+        elif item["kind"] == "mocks" and (paper := next((x for x in item.get("exams") or [] if not x["taken"]), None)):
+            step = {"kind": "mocks", "title": paper["title"], "mock": {"id": paper["id"], "title": paper["title"]},
+                    "detail": (f"{item['taken'] + 1} of {item['count']} · " if item["count"] > 1 else "")
+                    + "no notes, the clock running, then through the mistakes",
+                    "minutes": int(paper["length"] or item.get("minutes_each") or 60)}
         elif item["kind"] == "mocks":
             step = {"kind": "mocks", "title": f"Mock exam {item['taken'] + 1} of {item['count']}",
                     "detail": "Under exam conditions: no notes, the clock running",

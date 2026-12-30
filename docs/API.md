@@ -1501,6 +1501,14 @@ no study time, so nothing is planned, asked about in the evening or proposed for
 Targets take their days in date order; each spreads its hours as evenly as the days allow, and its phases are laid
 backwards from the date (review last, then mocks, practise, learn): a target that doesn't fit is short of learning.
 
+**A course with its own study plan** (Study plans below, for the same exam; since 2026-12-30) follows it instead: what's
+left of each item is its work, each on the item's own day, so the days, the evening's question, the week's sessions
+and the day's objective are what the study plan says. A late item, or one that doesn't fit its day's room, goes on to
+the next days in order. The exam day's own items aren't counted. `need_min`, `phases` and `mocks` are the study plan's,
+`stretch` is 1, `by_credits` and `moved` are null, and the target has `"plan": {"id": "sp_…", "notes_min": 2453}`
+(what the notes alone would count; `plan` is null without a study plan; `history` stays the notes' count). Each of its
+`days`, and each `today` block, then has `"doing": "Rounds 1–6, Mix 1 and review the weakest topics"`.
+
 `status`: `fits`, `tight` (over 85% of the free time before it), `short` (`short_min` more than the free time), `empty`
 (no written notes to count from).
 
@@ -1553,7 +1561,9 @@ sessions with its topics). A course's day is one sitting in the first free stret
 hour), else pieces of whole quarter hours, at least 30 min, around the events, 15 min between two; a review session already in the calendar
 for the course that day comes off its minutes and its time. Topics run on across the days (learning in order, practice
 where most is left, the review the weakest), so the days don't repeat; mock days have none. `notes`: "From the exam
-plan, before the written exam on Wed 20 Jan: learn 30 min, practise 15 min.\nTopics: …".
+plan, before the written exam on Wed 20 Jan: learn 30 min, practise 15 min.\nTopics: …". With the course's own
+study plan (since 2026-12-30) a session says what its part of the day is: "From your study plan, before the written exam
+on Wed 20 Jan: Rounds 1–4.", and once added its review session has it as `doing`.
 - Each Sunday from 17:00 (once a week) the coming Monday–Sunday is proposed by Professor in Aide's home chat (`by:
   "professor"`; until 2026-12-09 its own "Study week" chat), with a `message` push "Professor · Study week". Nothing
   when the plan has no study in those days.
@@ -1613,7 +1623,9 @@ Step, by `kind`, each with `"title"`, `"detail"` (a line to show under it) and `
   /v1/topics/{id}/lesson` gives it, `202` while it's written).
 - `practice`: `{"topics": [{"id": "t_…", "title": "…"}], "count": 4, "cards": 8}`: a study session (`POST /v1/quizzes`
   `kind` study) on those topics with `count` questions and `cards` flashcards.
-- `mocks`: a mock exam (Mock exams); `detail` says how many are done.
+- `mocks`: a mock exam (Mock exams); `detail` says how many are done. When the study plan names the paper (since
+  2026-12-30), `title` is the paper's, `minutes` its own length, and the step has `"mock": {"id": "m_…", "title":
+  "Round 3: …"}`: the one to open.
 
 With a study plan (below) the main part is the plan's first item not done, whatever its day, and the step has
 `"plan_item": "i3"`; a late one's `detail` ends "· from Sunday". The round then has `"plan": {"id": "sp_…", "done": 3,
@@ -1625,18 +1637,20 @@ Since 2026-11-29 (`studyplans.py`, both sides): a course's own plan for its next
 Study now follows. One active per course; a new one archives the one before, and so does its exam passing. Made from
 the exam plan's topics (in the Learn path's order, spread over the days from today by how long each is, the last day
 before the exam for mocks and a review of the weakest topics, a short review the morning of the exam), or laid out
-by Professor from what the user says (`make_study_plan`, `change_study_plan`).
+by Professor from what the user says (`make_study_plan`, `change_study_plan`). The exam plan follows it (above).
 
 Nothing needs ticking: a `learn` item is done when its topic's lesson is finished; the practice and mock exams
-finished since the plan was made fill the `mocks` items in order; a `review` is done once `count` questions and
-flashcards were answered on the course (on its topics, if any) from its day on, a mock's answers left out. The user
-can tick an item by hand either way (`by_hand`), or give it back to what was done. A day missed isn't lost: items keep
-their day and show `late`; catching up spreads what's left to learn over today and the learning days left, in order.
+finished since the plan was made fill the `mocks` items in order (since 2026-12-30 an item can name its papers: each
+is done when that paper is, and only what no item names fills the ones that just count); a `review` is done once
+`count` questions and flashcards were answered on the course (on its topics, if any) from its day on, a mock's answers
+left out. The user can tick an item by hand either way (`by_hand`), or give it back to what was done. A day missed
+isn't lost: items keep their day and show `late`; catching up spreads what's left to learn over today and the learning
+days left, in order; with nothing left to learn, the named papers not taken, over today and the days that have papers.
 
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /v1/study/plans` | `?course=5` (optional) | `{"plans": [Plan]}`, the nearest exam first |
-| `POST /v1/study/plans` | `{"course": 5, "mocks": 6}` (`mocks` optional: on the mock day, else 4), or `{"course": 5, "days": [{"day": "2026-11-30", "learn": ["Shares"], "mocks": 2, "review": [] or true or ["…"]}]}` (topics by id or title; `review` true: the weakest) | `201` Plan. `409` no exam ahead, no notes, or a day after the exam (`detail`) |
+| `POST /v1/study/plans` | `{"course": 5, "mocks": 6}` (`mocks` optional: on the mock day, else 4), or `{"course": 5, "days": [{"day": "2026-11-30", "learn": ["Shares"], "mocks": 2, "review": [] or true or ["…"]}]}` (topics by id or title; `review` true: the weakest). Since 2026-12-30 a day also takes `"exams": ["Round 1", "m_…"]`, the practice exams of that day by id, title, or the part of it that says which, and `"review_minutes": 60` (5–600) | `201` Plan. `400` `exams` not a list. `409` no exam ahead, no notes, a day after the exam, or no single topic or practice exam by a name (`detail`) |
 | `PUT /v1/study/plans/{id}/items/{key}` | `{"done": true}` (`false`, or `null`: back to what was done) | Plan. `404` unknown item |
 | `POST /v1/study/plans/{id}/catch-up` | – | Plan |
 | `DELETE /v1/study/plans/{id}` | – | `{"ok": true}` |
@@ -1648,9 +1662,11 @@ Plan:
  "items": [Item], "days": [{"date": "2026-11-29", "minutes": 95, "done": false, "items": [Item]}]}
 ```
 `days[].minutes` is what's left that day. Item, by `kind`, each with `"key"`, `"day"`, `"title"`, `"detail"`,
-`"minutes"`, `"done"`, `"by_hand"`, `"late"`:
+`"minutes"`, `"left_min"` (what's left of it, since 2026-12-30), `"done"`, `"by_hand"`, `"late"`:
 - `learn`: `{"topic": {"id": "t_…", "title": "…"}}`: the topic's lesson, then a recall.
-- `mocks`: `{"count": 8, "taken": 2, "minutes_each": 60}`.
+- `mocks`: `{"count": 8, "taken": 2, "minutes_each": 60}`; `minutes` has going through each one's mistakes too (×1.5,
+  since 2026-12-30). With named papers also `"exams": [{"id": "m_…", "title": "Round 1: …", "length": 20 or null,
+  "minutes": 30, "taken": false}]`, and the `title` names them ("Rounds 1–6 and Mix 1").
 - `review`: `{"topics": [{"id", "title"}] (empty: the weakest), "count": 15, "answered": 4}`.
 
 ### Study files
@@ -2305,7 +2321,10 @@ carries a `review` card (Chat, attachments) with the session's time, length and 
 | `DELETE /v1/reviews/{id}` | | `{"ok": true}`; takes it off the calendar (the user's tap is the confirmation). `404`. |
 
 Session: `{"id": "v_…", "course": 2, "start": "2026-10-28T15:00:00+01:00", "minutes": 90, "topics": ["The IS-LM
-model", "Phillips curve"], "kind": "review"}` (`kind` since 2026-11-26; an app treats it missing as `review`).
+model", "Phillips curve"], "kind": "review"}` (`kind` since 2026-11-26; an app treats it missing as `review`). A session
+from the course's own study plan also has `"doing": "Rounds 1–4"` (since 2026-12-30, only then); when it starts, the
+message and the push say so, and in place of the `review` card there's an `open` card, "Study now"
+(`aide://study/{course}/now`), which takes the plan's next one.
 
 ### Focus sessions
 

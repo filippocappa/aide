@@ -5,6 +5,7 @@ from aide.icloud import CalEvent
 from aide.plans import PlanStore
 from aide.reminders import ReminderStore
 from aide.study import session_course
+from aide.studyplans import StudyPlans
 from test_examplan import ROME, TODAY, exam_in, overlaps
 
 TOMORROW = TODAY + timedelta(days=1)
@@ -172,3 +173,19 @@ async def test_what_runs_past_midnight_is_only_its_end_tomorrow(tmp_path):
     _, _, _, _, planner, _, _ = await setup(tmp_path, [film])
     text, _ = await planner.summary(TOMORROW, evening(21))
     assert "- until 01:20 Avengers" in text and "22:20" not in text
+
+
+async def test_the_evening_names_the_rounds_of_the_courses_own_plan(tmp_path):
+    db, study, plan, plans, planner, agent, push = await setup(tmp_path)
+    macro = (await study.courses())[0]
+    store = plan.studyplans = StudyPlans(db.conn, ROME, plan.notebook, plan.quizzes, None, study, plan)
+    for n, topic in ((1, "demand"), (2, "supply"), (3, "money")):
+        plan.notebook.add_mock(macro["id"], 20, {"right": 1, "wrong": 0, "blank": 0}, [], "", title=f"Round {n}: {topic}")
+    await store.make(macro["id"], days=[{"day": TOMORROW.isoformat(), "exams": ["Round 1", "Round 2", "Round 3"],
+                                         "review": True, "review_minutes": 30}])
+    assert await planner.tick(evening(21, 5)) == "asked"
+    assert "(Rounds 1–3 and review the weakest topics, before the" in agent.posts[0][2]
+    assert push.sent[0][2] == "Anything else tomorrow besides 2 h of study?"
+    out = await dayplan_tools(planner, lambda: ("c_tomorrow", "aide"))[0].handler(items=[])
+    session, = [e for e in out.attachment["events"] if session_course(e["title"])]
+    assert "Rounds 1–3 and review the weakest topics" in session["notes"]

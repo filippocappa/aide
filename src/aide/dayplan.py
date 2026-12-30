@@ -155,7 +155,7 @@ class DayPlanner:
         if blocks:
             lines.append("Study from the exam plan: " + "; ".join(
                 f"{b['name'][:1].upper() + b['name'][1:]} {_hours(b['minutes'])} "
-                f"({', '.join(b['phases'])}, before the {b['what']} on {date.fromisoformat(b['date']):%a %d %b})"
+                f"({b['doing'] or ', '.join(b['phases'])}, before the {b['what']} on {date.fromisoformat(b['date']):%a %d %b})"
                 for b in blocks) + ".")
         return "\n".join(lines), minutes
 

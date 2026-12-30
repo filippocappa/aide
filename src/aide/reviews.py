@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from .db import utcnow
 from .icloud import CalendarBackend
 from .study import SESSION_NOTES, SESSION_PREFIXES, StudyStore
+from .tools.pages import open_card
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,8 @@ CREATE TABLE IF NOT EXISTS review_sessions (
     created_at   TEXT NOT NULL,
     announced_at TEXT,                  -- when Professor said it's time
     cancelled_at TEXT,
-    kind         TEXT NOT NULL DEFAULT 'review'  -- study (new topics), practice or review: the title's prefix
+    kind         TEXT NOT NULL DEFAULT 'review',  -- study (new topics), practice or review: the title's prefix
+    doing        TEXT                   -- what the course's own study plan has then: "Rounds 1–4"
 );
 CREATE INDEX IF NOT EXISTS review_sessions_start ON review_sessions (starts_at);
 """
@@ -54,13 +56,16 @@ class ReviewStore:
         self.conn, self.tz, self.cal, self.study = conn, tz, cal, study
         self._followed: datetime | None = None  # when _follow last ran
         self.conn.executescript(SCHEMA)
-        if "kind" not in {r[1] for r in self.conn.execute("PRAGMA table_info(review_sessions)")}:
-            self.conn.execute("ALTER TABLE review_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'review'")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(review_sessions)")}
+        for column in ("kind TEXT NOT NULL DEFAULT 'review'", "doing TEXT"):
+            if column.split()[0] not in have:
+                self.conn.execute(f"ALTER TABLE review_sessions ADD COLUMN {column}")
 
     async def add(self, course_id: int, start: datetime, minutes: int, topics: list[str],
-                  kind: str = "review") -> dict:
+                  kind: str = "review", doing: str | None = None) -> dict:
         """A session in the study calendar, from `start` (local or aware) for `minutes`, on the topics named:
-        "Study: <course>" to learn them, "Practice: …" or "Review: …" (`kind`)."""
+        "Study: <course>" to learn them, "Practice: …" or "Review: …" (`kind`). `doing`: what the course's own study
+        plan has then, said in its notes and when it starts."""
         if kind not in SESSION_PREFIXES:
             raise ValueError(f"a session is one of {', '.join(SESSION_PREFIXES)}")
         if self.cal is None:
@@ -74,15 +79,15 @@ class ReviewStore:
         if start < datetime.now(self.tz) - timedelta(minutes=5):
             raise ValueError("that time has passed")
         name = course["name"][:1].upper() + course["name"][1:]
-        notes = SESSION_NOTES[kind] + ("\nTopics: " + "; ".join(topics) if topics else "")
+        notes = SESSION_NOTES[kind] + (f"\n{doing}." if doing else "\nTopics: " + "; ".join(topics) if topics else "")
         ev = await asyncio.to_thread(self.cal.create, self.study.study_calendar, SESSION_PREFIXES[kind] + name, start,
                                      start + timedelta(minutes=minutes), "", notes)
         public_id = "v_" + secrets.token_hex(6)
         self.conn.execute(
             "INSERT INTO review_sessions (public_id, course_id, event_uid, starts_at, minutes, topics, created_at, "
-            "kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "kind, doing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (public_id, course_id, ev.uid, start.astimezone(timezone.utc).isoformat(), minutes, json.dumps(topics),
-             utcnow().isoformat(), kind))
+             utcnow().isoformat(), kind, doing))
         return self.get(public_id)
 
     def get(self, public_id: str) -> dict | None:
@@ -179,12 +184,12 @@ class ReviewStore:
         course = (self.study.course(s["course_id"]) or {}).get("name", "?")
         kind = f" ({s['kind']})" if s["kind"] != "review" else ""
         return (f"[{s['public_id']}] {start:%a %d %b %H:%M}, {s['minutes']} min · {course}{kind}" +
-                (f" · {'; '.join(s['topics'])}" if s["topics"] else ""))
+                (f" · {s['doing'] or '; '.join(s['topics'])}" if s["doing"] or s["topics"] else ""))
 
     def as_json(self, s: dict) -> dict:
         return {"id": s["public_id"], "course": s["course_id"],
                 "start": s["start"].astimezone(self.tz).isoformat(), "minutes": s["minutes"], "topics": s["topics"],
-                "kind": s["kind"]}
+                "kind": s["kind"], **({"doing": s["doing"]} if s["doing"] else {})}
 
 
 class ReviewWatcher:
@@ -208,7 +213,16 @@ class ReviewWatcher:
                 continue
             name = course["name"][:1].upper() + course["name"][1:]
             topics = ", ".join(s["topics"])
-            if s["kind"] == "study":  # new topics: learn them first, a quiz comes later
+            card = {"type": "review", "review": self.store.as_json(s) | {"name": name}}
+            if s["doing"]:  # the course's own study plan: Study now has its next thing ready
+                text = (f"Time to study {name}" if s["kind"] == "study" else f"Time for your {name} {s['kind']}")
+                alert = f"{text} ({s['minutes']} min): {s['doing']}."
+                text += f": {s['doing']}. Study now takes the next one."
+                note = (f"[{s['kind'].capitalize()} session {s['public_id']} starts now: {name}, {s['minutes']} min, from "
+                        f"its study plan: {s['doing']}. The button under this opens Study now, which takes the plan's "
+                        "next thing (open_page study_now); don't quiz them instead.]")
+                card = open_card("Study now", f"{name} · {s['doing']}", f"aide://study/{s['course_id']}/now")
+            elif s["kind"] == "study":  # new topics: learn them first, a quiz comes later
                 alert = (f"Time to study {name} ({s['minutes']} min)" + (f": {topics}." if topics else ".") +
                          " Shall I open the lesson?")
                 text = (f"Time to study {name}. Shall I open the lesson" +
@@ -226,7 +240,6 @@ class ReviewWatcher:
                         (f", topics {topics}" if topics else "") + ". When the user wants the quiz, quiz_me on these "
                         "topics.]")
             chat = self.store.study.chat(s["course_id"])
-            card = {"type": "review", "review": self.store.as_json(s) | {"name": name}}
             await self.agent.post(chat, note, text, [card])
             if self.push is not None:
                 try:

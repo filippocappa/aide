@@ -35,12 +35,23 @@ def finish_lesson(sp, topic):
                               (datetime.now(timezone.utc).isoformat(), lid))
 
 
-def take_mock(sp, kind="exam"):
+def take_mock(sp, kind="exam", mock=None):
     end = datetime.now(timezone.utc)
     at = end.isoformat()
-    sp.now.nb.db.conn.execute("INSERT INTO quizzes (public_id, course_id, questions, started_at, finished_at, kind) "
-                              "VALUES (?, ?, '[]', ?, ?, ?)", (f"x_{at[-12:]}{kind}", sp.cid,
-                                                               (end - timedelta(minutes=30)).isoformat(), at, kind))
+    sp.now.nb.db.conn.execute("INSERT INTO quizzes (public_id, course_id, questions, started_at, finished_at, kind, mock) "
+                              "VALUES (?, ?, '[]', ?, ?, ?, ?)", (f"x_{at[-15:-6]}{kind}", sp.cid,
+                                                                  (end - timedelta(minutes=30)).isoformat(), at, kind,
+                                                                  mock))
+
+
+def papers(sp, *titled) -> list[str]:
+    """Practice exams with these (title, minutes), their ids."""
+    return [sp.now.nb.notebook.add_mock(sp.cid, minutes, {"right": 1, "wrong": 0, "blank": 0}, [], "", title=title)["public_id"]
+            for title, minutes in titled]
+
+
+ROUNDS = [("Round 1: demand", 20), ("Round 2: supply", 20), ("Round 3: money", 20), ("Round 10: growth", 20),
+          ("Mix 1: all of it", 30), ("Examination of January 8th, 2025", 120), (None, None)]
 
 
 def test_made_from_zero_the_topics_spread_over_the_days_then_mocks_and_a_review_the_day_before(sp):
@@ -50,7 +61,7 @@ def test_made_from_zero_the_topics_spread_over_the_days_then_mocks_and_a_review_
         ("learn", day(sp, 0)), ("learn", day(sp, 2)), ("mocks", day(sp, 3)), ("review", day(sp, 3)),
         ("review", day(sp, 4))]
     assert [i["topic"]["id"] for i in s["items"][:2]] == [sp.t["islm"]["public_id"], sp.t["pc"]["public_id"]]
-    assert s["items"][2]["count"] == 6 and s["items"][2]["minutes"] == 6 * 60
+    assert s["items"][2]["count"] == 6 and s["items"][2]["minutes"] == 6 * 90  # and going through each
     assert (s["done"], s["of"], s["late"], s["next"]) == (0, 5, 0, "i1")
     assert s["what"] == "2nd mid-term" and s["days_left"] == 4 and len(s["days"]) == 4
     again = run(sp.store.make(sp.cid))  # a new one replaces it
@@ -126,6 +137,8 @@ def test_the_endpoints(sp):
     assert api.post("/v1/study/plans", json={"course": sp.cid}, headers=AUTH).status_code == 409  # no exam plan here
     assert api.post("/v1/study/plans", json={"course": "x"}, headers=AUTH).status_code == 400
     assert api.post("/v1/study/plans", json={"course": sp.cid, "days": "x"}, headers=AUTH).status_code == 400
+    assert api.post("/v1/study/plans", json={"course": sp.cid, "days": [{"day": day(sp, 1), "exams": "Round 1"}]},
+                    headers=AUTH).status_code == 400
     plan = run(sp.store.make(sp.cid))
     [got] = api.get(f"/v1/study/plans?course={sp.cid}", headers=AUTH).json()["plans"]
     assert got["id"] == plan["public_id"] and got["next"] == "i1" and got["days"][0]["items"][0]["kind"] == "learn"
@@ -138,3 +151,73 @@ def test_the_endpoints(sp):
     assert api.get("/v1/study/plans", headers=AUTH).json() == {"plans": []}
     assert api.delete(f"/v1/study/plans/{got['id']}", headers=AUTH).status_code == 404
     assert json.loads(sp.now.nb.db.conn.execute("SELECT items FROM study_plans").fetchone()[0])[0]["done"] is True
+
+
+def test_the_rounds_and_papers_of_a_day_are_named(sp):
+    r1, r2, r3, r10, mix, paper, untitled = papers(sp, *ROUNDS)
+    plan = run(sp.store.make(sp.cid, days=[
+        {"day": day(sp, 0), "exams": ["Round 1", "round 2", r3, "Mix 1"], "review": True, "review_minutes": 60},
+        {"day": day(sp, 1), "exams": ["January 8th, 2025"]},
+        {"day": day(sp, 2), "exams": ["Round 10", "Mock exam 7"]}, {"day": day(sp, 3), "mocks": 1}]))
+    s = sp.store.state(plan)
+    rounds, review, one, two, any_ = s["items"]
+    assert (rounds["title"], rounds["detail"]) == ("Rounds 1–3 and Mix 1", "0 of 4 done · next Round 1: demand")
+    assert rounds["minutes"] == 3 * 30 + 45 and rounds["count"] == 4  # each with going through its mistakes
+    assert [x["title"] for x in rounds["exams"]] == [t for t, _ in ROUNDS[:3] + ROUNDS[4:5]]
+    assert (review["minutes"], review["count"]) == (60, 30)
+    assert (one["title"], one["minutes"]) == ("Examination of January 8th, 2025", 180) and "mistakes" in one["detail"]
+    assert two["title"] == "Round 10 and Mock exam 7" and two["minutes"] == 30 + 90
+    assert any_["title"] == "1 mock exam" and s["days"][0]["minutes"] == 135 + 60
+
+    # The papers taken tick their own item, whatever the order; one that no item names fills the ones that name none.
+    take_mock(sp, "mock", r2)
+    take_mock(sp, "mock", paper)
+    take_mock(sp, "exam")
+    s = sp.store.state(sp.store.active(sp.cid))
+    rounds, review, one, two, any_ = s["items"]
+    assert [x["taken"] for x in rounds["exams"]] == [False, True, False, False] and not rounds["done"]
+    assert one["done"] and any_["done"] and not two["done"] and s["days"][0]["minutes"] == 105 + 60
+    step = run(sp.now.store.round(sp.cid))["steps"][-1]
+    assert step["title"] == "Round 1: demand" and step["mock"]["id"] == r1 and step["minutes"] == 20
+    assert step["detail"].startswith("2 of 4 · no notes") and step["plan_item"] == rounds["key"]
+
+    # For the exam plan: what's left, each paper on its own, none of the exam day's.
+    todo = sp.store.todo(sp.cid, plan["exam_date"])
+    assert [(u["day"], u["name"], u["minutes"]) for u in todo["todo"]] == [
+        (day(sp, 0), "Round 1: demand", 30), (day(sp, 0), "Round 3: money", 30), (day(sp, 0), "Mix 1: all of it", 45),
+        (day(sp, 0), "Review the weakest topics", 60), (day(sp, 2), "Round 10: growth", 30),
+        (day(sp, 2), "Mock exam 7", 90)]
+    assert todo["mocks"] == {"count": 8, "taken": 3}
+    assert sp.store.doing(todo["todo"][:4]) == "Round 1, Round 3, Mix 1 and review the weakest topics"
+    assert sp.store.todo(sp.cid, plan["exam_date"] + timedelta(days=1)) is None  # another exam's
+
+    text = sp.store.papers(sp.cid)
+    assert "Round 2: supply (20 min) [taken]" in text and "Mock exam 7" in text
+    for wrong in ("Round 4", "Round", 5):  # none, more than one
+        with pytest.raises(ValueError):
+            sp.store.change(sp.store.active(sp.cid), mocks=[{"day": day(sp, 1), "exams": [wrong]}])
+    with pytest.raises(ValueError):
+        run(sp.store.make(sp.cid, days=[{"day": day(sp, 0), "review": True, "review_minutes": 0}]))
+
+
+def test_named_papers_are_changed_and_caught_up(sp):
+    r1, r2, r3, r10, mix, paper, untitled = papers(sp, *ROUNDS)
+    plan = run(sp.store.make(sp.cid, days=[
+        {"day": day(sp, -2), "exams": [r1, r2]}, {"day": day(sp, -1), "exams": [r3], "review": True},
+        {"day": day(sp, 1), "exams": [paper], "review": True}]))
+    take_mock(sp, "mock", r1)
+    s = sp.store.state(sp.store.catch_up(plan))
+    assert [(i["day"], i["title"]) for i in s["items"]] == [
+        (day(sp, -2), "Round 1: demand"), (day(sp, -1), "Review the weakest topics"), (day(sp, 0), "Rounds 2–3"),
+        (day(sp, 1), "Examination of January 8th, 2025"), (day(sp, 1), "Review the weakest topics")]
+    assert s["items"][0]["done"] and len({i["key"] for i in s["items"]}) == 5
+    review = s["items"][-1]["key"]
+    plan = sp.store.change(sp.store.active(sp.cid), move=[{"topic": review, "day": day(sp, 2)}],
+                           mocks=[{"day": day(sp, 0), "exams": ["Mix 1"]}, {"day": day(sp, 1)}],
+                           add=[{"day": day(sp, 0), "minutes": 40}])
+    assert [(i["day"], i["title"]) for i in sp.store.state(plan)["items"]][2:] == [
+        (day(sp, 0), "Mix 1: all of it"), (day(sp, 0), "Review the weakest topics"),
+        (day(sp, 2), "Review the weakest topics")]
+    sp.now.nb.db.conn.execute("DELETE FROM mock_exams WHERE public_id = ?", (mix,))  # a paper taken away
+    s = sp.store.state(plan)
+    assert s["items"][2]["title"] == "A paper no longer there" and s["items"][2]["done"]

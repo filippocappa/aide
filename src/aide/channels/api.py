@@ -2185,8 +2185,9 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
         days = body.get("days")
         if not isinstance(body.get("course"), int) or (body.get("mocks") is not None
                                                        and not isinstance(body["mocks"], int)) \
-                or (days is not None and not (isinstance(days, list) and all(isinstance(d, dict) for d in days))):
-            raise HTTPException(400, "course is a course id, mocks a number, days a list of days")
+                or (days is not None and not (isinstance(days, list) and all(
+                    isinstance(d, dict) and isinstance(d.get("exams") or [], list) for d in days))):
+            raise HTTPException(400, "course is a course id, mocks a number, days a list of days, exams a list")
         try:
             plan = await studyplans.make(course_or_404(body["course"]), days, body.get("mocks"))
         except ValueError as e:
@@ -2211,7 +2212,7 @@ def create_app(agent: Agent, store: ReminderStore, calendar: CalendarBackend | N
 
     @app.post("/v1/study/plans/{plan_id}/catch-up", dependencies=[Depends(auth)])
     async def catch_up_study_plan(plan_id: str):
-        """What's left to learn spread again over the days left before the mocks."""
+        """What's left to learn, else the papers left, spread again over the days left."""
         return studyplans.state(studyplans.catch_up(studyplan_or_404(plan_id)))
 
     @app.get("/v1/study/now", dependencies=[Depends(auth)])

@@ -8,7 +8,7 @@ from aide.agent import Agent
 from aide.channels.api import create_app
 from aide.db import Database
 from aide.examplan import (MOCK_FACTOR, MOCK_MIN, REVIEW_FLOOR, ExamPlan, WeekProposer, credits, exam_minutes,
-                           examplan_tools, lay, spread, words)
+                           examplan_tools, follow, lay, spread, words)
 from aide.icloud import CalEvent
 from aide.notebook import NotebookStore
 from aide.objectives import ObjectivePlanner, ObjectiveStore
@@ -17,6 +17,7 @@ from aide.plans import PlanStore
 from aide.quiz import QuizStore
 from aide.reminders import ReminderStore
 from aide.study import StudyStore
+from aide.studyplans import StudyPlans
 from aide.tools import ToolRegistry
 from aide.study import session_course, session_kind
 from test_api import AUTH, TOKEN, FakeCalendar
@@ -79,6 +80,15 @@ def test_lay_puts_the_last_phases_last():
     assert out[d[0]] == {"learn": 60}
     short = lay({d[0]: 60}, [("learn", 100), ("review", 50)])
     assert short == {d[0]: {"review": 50, "learn": 10}}  # short: what's missing is learning
+
+
+def test_follow_keeps_each_thing_on_its_day_and_carries_what_doesnt_fit():
+    d = [TODAY + timedelta(days=i) for i in range(4)]
+    a, b, c = [{"day": d[i].isoformat(), "minutes": m} for i, m in ((0, 90), (0, 60), (2, 30))]
+    assert follow([a, b, c], {x: 200 for x in d}, d) == {d[0]: [(a, 90), (b, 60)], d[2]: [(c, 30)]}
+    assert follow([a, b, c], {d[0]: 0, d[1]: 100, d[2]: 60, d[3]: 60}, d) == {  # a day off, then a short one
+        d[1]: [(a, 90), (b, 10)], d[2]: [(b, 50), (c, 10)], d[3]: [(c, 20)]}
+    assert follow([a, b, c], {d[2]: 100}, [d[2]]) == {d[2]: [(a, 90), (b, 10)]}  # short: the last things
 
 
 def test_words_lengths_and_credits():
@@ -570,3 +580,91 @@ async def test_the_week_leaves_lunch_and_dinner(tmp_path):
         for meal in (time(13), time(20)):  # free days: each at its usual time
             m0 = datetime.combine(day, meal)
             assert not overlaps(s0.replace(tzinfo=None), e0.replace(tzinfo=None), m0, m0 + timedelta(minutes=45))
+
+
+async def test_a_courses_own_study_plan_is_what_its_days_say(tmp_path):
+    db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 6)
+    store = plan.studyplans = StudyPlans(db.conn, ROME, notebook, quizzes, None, study, plan)
+    for title, minutes in (("Round 1: a", 20), ("Round 2: b", 20), ("Mix 1: c", 30), ("Exam of July 1st, 2025", 120)):
+        notebook.add_mock(macro["id"], minutes, {"right": 1, "wrong": 0, "blank": 0}, [], "", title=title)
+    notes = (await plan.plan(NOW, fresh=True))["targets"][0]
+    assert notes["plan"] is None and not any("doing" in x for x in notes["days"])
+    day = lambda n: (TODAY + timedelta(days=n)).isoformat()  # noqa: E731
+    real = plan.plan
+    plan.plan = lambda now=None, fresh=False: real(now or NOW, fresh)
+    own = await store.make(macro["id"], days=[
+        {"day": day(1), "exams": ["Round 1", "Round 2", "Mix 1"], "review": True, "review_minutes": 60},
+        {"day": day(3), "exams": ["July 1st"], "review": ["IS-LM"]}, {"day": day(6), "review": True}])
+
+    out = await plan.plan()  # no `fresh`: a plan made is in the next read
+    t, = out["targets"]
+    assert t["plan"] == {"id": own["public_id"], "notes_min": notes["need_min"]}
+    assert t["need_min"] == t["planned_min"] == 105 + 60 + 180 + 30 and t["short_min"] == 0  # not the exam morning's
+    assert [(x["date"], x["minutes"], x["doing"]) for x in t["days"]] == [
+        (day(1), 165, "Rounds 1–2, Mix 1 and review the weakest topics"),
+        (day(3), 210, "Exam of July 1st, 2025; review IS-LM")]
+    assert {p["phase"]: p["minutes"] for p in t["phases"]} == {"mocks": 285, "review": 90}
+    assert t["mocks"]["count"] == 4 and t["by_credits"] is None and out["today"] == []
+    assert t["history"][-1]["need_min"] == notes["need_min"] and t["moved"] is None  # a plan made isn't work done
+    block, = plan.day_blocks(out, TODAY + timedelta(days=1))
+    assert block["doing"].startswith("Rounds 1–2") and block["minutes"] == 165
+    text = plan.text(out)
+    assert f"its own study plan ({own['public_id']})" in text and "the notes alone would count" in text
+    show = next(x for x in examplan_tools(plan, study) if x.name == "study_plan")
+    said = await show.handler(course="macroeconomics")
+    assert "Rounds 1–2 and Mix 1" in said and "Exam of July 1st, 2025 (120 min)" in said
+
+    # The sessions to propose say what each is for; only real topics are its topics.
+    items, warnings = await plan.week(None, NOW)
+    assert not warnings and sum((datetime.fromisoformat(i["end"]) - datetime.fromisoformat(i["start"])).seconds // 60
+                                for i in items) == 165 + 210
+    first, = [i for i in items if i["start"][:10] == day(1)]
+    assert first["title"] == "Practice: Macroeconomics" and first["topics"] == []
+    assert first["doing"] == "Rounds 1–2, Mix 1 and review the weakest topics"
+    assert first["notes"].startswith("From your study plan, before the written exam on ") and first["doing"] in first["notes"]
+    assert [i["topics"] for i in items if i["start"][:10] == day(3)] == [["IS-LM"]]
+
+    # Split around the day's events, each piece says its own part.
+    busy = [(at(1, h), at(1, h) + timedelta(minutes=30)) for h in (10, 11, 15, 16, 17, 18)]
+    pieces, _ = await plan.week(TODAY + timedelta(days=1), NOW, days=1, busy=busy)
+    assert len(pieces) > 1 and pieces[0]["doing"].startswith("Round") and "review" not in pieces[0]["doing"]
+    assert pieces[-1]["doing"].endswith("eview the weakest topics")
+
+    # Added to the calendar, the session's minutes come off and the rest is what's left.
+    plans = PlanStore(db.conn, ROME, study.calendar)
+    card = plans.card_items(plans.propose(None, "professor", items))
+    assert first["doing"] in card[0]["notes"]
+
+
+async def test_what_was_missed_goes_on_the_next_days(tmp_path):
+    db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 4)
+    store = plan.studyplans = StudyPlans(db.conn, ROME, notebook, quizzes, None, study, plan)
+    real = plan.plan
+    plan.plan = lambda now=None, fresh=False: real(now or NOW, fresh)
+    day = lambda n: (TODAY + timedelta(days=n)).isoformat()  # noqa: E731
+    for n in (1, 2, 3):
+        notebook.add_mock(macro["id"], 120, {"right": 1, "wrong": 0, "blank": 0}, [], "", title=f"Paper {n}")
+    await store.make(macro["id"], days=[{"day": day(-1), "exams": ["Paper 1"]}, {"day": day(1), "exams": ["Paper 2"]},
+                                        {"day": day(2), "exams": ["Paper 3"]}])
+    out = await plan.plan()
+    assert out["today"][0]["doing"] == "Paper 1" and out["today"][0]["phase"] == "mocks"
+    assert [(x["date"], x["doing"]) for x in out["targets"][0]["days"]] == [
+        (day(0), "Paper 1"), (day(1), "Paper 2"), (day(2), "Paper 3")]
+    assert "mocks 180 min (Paper 1)" in plan.text(out)
+    plan.update_caps(study_from=day(2), season_cap_min=300)  # starting later: from there on, and it says it's short
+    t, = (await plan.plan())["targets"]
+    assert [(x["date"], x["minutes"], x["doing"]) for x in t["days"]] == [
+        (day(2), 300, "Papers 1–2"), (day(3), 240, "Papers 2–3")] and t["status"] == "tight"
+
+
+async def test_the_days_objective_names_the_plans_papers(tmp_path):
+    db, study, notebook, quizzes, plan, macro = await exam_in(tmp_path, 3)
+    store = plan.studyplans = StudyPlans(db.conn, ROME, notebook, quizzes, None, study, plan)
+    notebook.add_mock(macro["id"], 60, {"right": 1, "wrong": 0, "blank": 0}, [], "", title="Mix 1: money")
+    real = plan.plan
+    plan.plan = lambda now=None, fresh=False: real(now or NOW, fresh)
+    await store.make(macro["id"], days=[{"day": TODAY.isoformat(), "exams": ["Mix 1"], "review": ["IS-LM"]}])
+    planner = ObjectivePlanner(ObjectiveStore(db.conn, ROME), FakeEngine(), db, study.calendar, study, notebook)
+    planner.examplan, planner.engine.replies = plan, ["[]"]
+    block, = await planner.plan("day", TODAY, ["professor"])
+    assert block["target"] == 120 and ": Mix 1 and review IS-LM." in block["why"] and "Topics" not in block["why"]

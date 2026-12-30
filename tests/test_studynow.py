@@ -23,6 +23,9 @@ class FakePlan:
     async def plan(self, fresh=False):
         return {"targets": self.targets}
 
+    def invalidate(self):
+        pass
+
 
 def target(cid, rows, mocks=None, days_left=4):
     return {"course": cid, "what": "2nd mid-term", "kind": "mid-term", "date": "2026-12-03", "days_left": days_left,

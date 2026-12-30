@@ -732,8 +732,8 @@ class ObjectivePlanner:
             minutes = min(MAX_MINUTES, b["minutes"])
             when = date.fromisoformat(b["date"])
             why = (f"Today's share of the exam plan before the {b['what']} on {when:%a %d %b}: "
-                   + ", ".join(f"{p} {m} min" for p, m in b["phases"].items()) + "."
-                   + (f" Topics: {'; '.join(b['topics'])}." if b["topics"] else "")
+                   + (b["doing"] or ", ".join(f"{p} {m} min" for p, m in b["phases"].items())) + "."
+                   + (f" Topics: {'; '.join(b['topics'])}." if b["topics"] and not b["doing"] else "")
                    + " Counted from focus sessions on the course.")
             out.append({"agent": "professor", "title": f"Study {name} for "
                         + (f"{minutes} min" if minutes < 60 else _hours(minutes / 60)), "why": why,
