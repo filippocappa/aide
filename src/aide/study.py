@@ -527,6 +527,7 @@ _DISPLAY = re.compile(r"(?<!\\)\$\$(?=\S)([^$\n]+?)(?<=\S)(?<!\\)\$\$")
 
 _ESCAPED = re.compile(r"\\\$(?=\d)")  # \$ before a number: money, or a formula escaped by mistake
 _MATHY = re.compile(r"[=<>^_+*/≤≥≈,-]|\\")
+_STRAY = re.compile(r"(?<=[=≈])( ?)\$(?=\d[\d{},.]*\$)")  # a dollar inside a formula: $S=$1{,}950$
 _COMMAND = re.compile(r"\\[A-Za-z]+(?:\{[^{}]*\})?")  # \times, \text{number of shares}: not words of the text
 
 
@@ -544,9 +545,16 @@ def _formula(span: str) -> bool:
             and not re.search(r"[A-Za-z]{3,}", _COMMAND.sub(" ", span)))
 
 
+def _odd(line: str) -> bool:
+    return len(re.findall(r"(?<!\\)\$", line)) % 2 == 1
+
+
 def _money(line: str) -> str:
     """Each $ before an amount escaped, unless it opens a formula closed on the line; a formula's $ escaped
-    earlier (by the model, or by this before 2026-11-26) given back."""
+    earlier (by the model, or by this before 2026-11-26) given back; one written inside a formula, for dollars
+    ($S=$1{,}950$), dropped when that makes the line's $ pair up."""
+    if _odd(line) and _STRAY.search(line) and not _odd(fixed := _STRAY.sub(r"\1", line)):
+        line = fixed
     line = _ESCAPED.sub(lambda m: "$" if (c := _close(line, m.end())) is not None
                         and _formula(line[m.end():c]) else m.group(0), line)
     out, last = [], 0

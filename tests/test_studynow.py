@@ -94,6 +94,45 @@ def test_mocks_when_nothing_is_left_to_learn_or_practise_then_the_weakest_topic(
     assert review["title"] == "Review Phillips curve"
 
 
+def test_the_weakest_topic_is_the_one_the_rounds_went_worst_on_until_its_gone_over(now):
+    """In the Maths plan's dry run (2026-12-30) every "Review the weakest topics" was the book's first two: nothing in
+    their question banks was answered yet, and the rounds' results weren't looked at."""
+    islm, pc = now.t["islm"], now.t["pc"]
+    now.plan.targets = [target(now.cid, [row(islm), row(pc)], {"count": 1, "taken": 1})]
+
+    def reviewed() -> str:
+        [review] = run(now.store.round())["steps"]
+        return review["title"]
+
+    def paper(answers: dict, *topics, **q) -> None:
+        m = now.nb.notebook.add_mock(now.cid, 20, {"right": 1, "wrong": 0, "blank": 0}, [
+            {"type": "mcq", "topic": t["public_id"], "topic_title": t["title"], "text": f"Case {n} {t['title']}",
+             "options": [{"letter": x, "text": x} for x in "ABCD"], "key": "A", "explanation": "", "hint": "Look."} | q
+            for n, t in enumerate(topics)], "", title="Round")
+        taken = now.quizzes.start_mock(m["public_id"])
+        now.quizzes.finish(taken["public_id"], answers)
+
+    assert reviewed() == f"Review {islm['title']}"  # nothing answered: the first
+    paper({"1": "A", "2": "B", "3": None}, islm, pc, pc)  # a wrong one and a blank
+    assert now.quizzes.slips(now.cid) == {pc["public_id"]: 2.0}
+    assert reviewed() == "Review Phillips curve"
+    card = now.quizzes.cards(now.cid, [pc["public_id"]]) + now.quizzes.bank(now.cid, [pc["public_id"]])
+    now.quizzes._record(now.cid, card[0], "A", datetime.now(timezone.utc).isoformat())  # gone over since
+    assert now.quizzes.slips(now.cid) == {} and reviewed() == f"Review {islm['title']}"
+
+
+def test_an_open_answer_counts_for_the_points_it_lost_once_its_marked(now):
+    pc = now.t["pc"]
+    m = now.nb.notebook.add_mock(now.cid, 120, {"right": 1, "wrong": 0, "blank": 0}, [
+        {"type": "open", "topic": pc["public_id"], "topic_title": pc["title"], "text": "Derive it.", "points": 4.0,
+         "model_answer": "So.", "rubric": ""}], "")
+    q = now.quizzes.start_mock(m["public_id"])
+    now.quizzes.finish(q["public_id"], {"1": {"text": "Half of it", "photos": []}})
+    assert now.quizzes.slips(now.cid) == {}
+    now.quizzes.set_grades(q["public_id"], {1: (1.0, "Three quarters missing.")})
+    assert now.quizzes.slips(now.cid) == {pc["public_id"]: 0.75}
+
+
 def test_without_an_exam_the_paths_next_topic_and_nothing_to_study_says_so(now, nb):
     r = run(now.store.round(now.cid))
     assert r["exam"] is None and r["steps"][0]["kind"] == "lesson"

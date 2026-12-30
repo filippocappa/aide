@@ -1600,7 +1600,9 @@ exam), else the course with the most written topics. The steps, in order:
 2. The main part, the plan's next step for the course: `lesson` of the first topic with learning left (with no exam
    ahead, the Learn path's `next`; the lesson is asked for here if it isn't written, so it may be `building`), else
    `practice` on the topic with the most practice left ("Practise …"), else `mocks` while mocks are left, else
-   `practice` on the weakest topic ("Review …").
+   `practice` on the weakest topic ("Review …"): since 2026-12-30 the one that lost the most points in the rounds and
+   papers of the last three weeks since it was last gone over, then the one with the smallest share of its questions
+   and cards known (a study plan's "Review the weakest topics" takes the first two).
 3. After a lesson, `practice` "Recall …" on its topic: a few questions and flashcards.
 Each ask also has the next two lessons written ahead (as finishing a lesson does).
 

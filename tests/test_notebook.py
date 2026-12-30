@@ -1075,6 +1075,11 @@ def test_a_formula_that_starts_with_a_number_stays_a_formula():
         r"the real rate it needs, $r' $, is below $\nabla f = $ ?": r"the real rate it needs, $r'$, is below $\nabla f =$ ?",
         r"The minors are \$2, 0, 0$ and WS is \$1.2 - 4u$.": r"The minors are $2, 0, 0$ and WS is $1.2 - 4u$.",
         r"From $5-$10 or $5, $6 and $x$.": r"From \$5-\$10 or \$5, \$6 and $x$.",
+        r"At the flat price $S=$1{,}950$ (in euros).": r"At the flat price $S=1{,}950$ (in euros).",
+        r"At 60 rubles, $120{,}000/60 = $2{,}000$, which is 15% of \$20,000; $x=1$.":
+            r"At 60 rubles, $120{,}000/60 = 2{,}000$, which is 15% of \$20,000; $x=1$.",
+        r"so \$2 = \operatorname{rank}B \le \min\{2,3\} = 2$. Hence $r = 2$.":
+            r"so $2 = \operatorname{rank}B \le \min\{2,3\} = 2$. Hence $r = 2$.",
     }
     for raw, want in cases.items():
         assert tidy_math(raw) == want

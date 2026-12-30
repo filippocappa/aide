@@ -154,10 +154,16 @@ class StudyNow:
             return {"kind": "mocks", "title": "Take a mock exam",
                     "detail": f"{mocks['taken']} of {mocks['count']} done, under exam conditions",
                     "minutes": int(mocks.get("minutes_each") or 60)}
-        weakest = min((r for r in rows if r["items"]), key=lambda r: r["known"] / r["items"], default=None)
-        if weakest is not None and (topic := self.notebook.topic(weakest["id"])) is not None:
-            return self._practice(course_id, [topic], room, "Review")
+        if topics := self._weakest(course_id, rows, 1):
+            return self._practice(course_id, topics, room, "Review")
         return None
+
+    def _weakest(self, course_id: int, rows: list[dict], most: int) -> list[dict]:
+        """The topics to go over first: those that lost the most in the rounds and papers taken since each was last
+        gone over (`QuizStore.slips`), then those with the smallest share of their questions and cards known."""
+        slips = self.quizzes.slips(course_id)
+        rows = sorted((r for r in rows if r["items"]), key=lambda r: (-slips.get(r["id"], 0.0), r["known"] / r["items"]))
+        return [t for r in rows[:most] if (t := self.notebook.topic(r["id"]))]
 
     def _from_plan(self, course_id: int, target: dict | None, state: dict, room: float) -> dict | None:
         """The study plan's first thing not done."""
@@ -179,9 +185,7 @@ class StudyNow:
         elif item["kind"] == "review":
             topics = [t for x in item["topics"] if (t := self.notebook.topic(x["id"]))]
             if not topics:
-                rows = (target or {}).get("topics") or []
-                weakest = sorted((r for r in rows if r["items"]), key=lambda r: r["known"] / r["items"])[:2]
-                topics = [t for r in weakest if (t := self.notebook.topic(r["id"]))]
+                topics = self._weakest(course_id, (target or {}).get("topics") or [], 2)
             if topics:
                 step = self._practice(course_id, topics, max(room, 10), "Review")
                 if step and len(topics) > 1:

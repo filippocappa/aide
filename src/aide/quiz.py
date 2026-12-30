@@ -94,6 +94,7 @@ QUIZ_MOST = 30  # in a quiz
 REDO_MOST = 10  # missed questions from earlier practice rounds brought back at the start of the next one
 REDO_AFTER = 600  # seconds: one missed comes back in a later round only after this long
 REDO_WITHIN = 48 * 3600  # seconds: rounds looked back over for missed questions
+SLIPS_DAYS = 21  # rounds and papers looked back over for the topics that went worst (`slips`)
 RESUME_WITHIN = 24 * 3600  # seconds: a practice round left unfinished is carried on when it's opened again
 NEW_PER_DAY = 15  # items never answered that the Due today deck brings in a day, per course
 CARD_GRADES = {"again": srs.AGAIN, "hard": srs.HARD, "good": srs.GOOD, "easy": srs.EASY,
@@ -602,6 +603,37 @@ class QuizStore:
         due = [k for k, (right, at) in last.items() if not right and at <= late]
         due.sort(key=lambda k: (-missed[k], last[k][1]))
         return [asked[k] | {"redo": True} for k in due[:most]]
+
+    def slips(self, course_id: int) -> dict[str, float]:
+        """What the practice rounds, mocks and papers finished in the last SLIPS_DAYS say to go over: each topic's
+        points missed (a question counts once, by its last answer; an open one for the share it lost), only those
+        since the topic was last gone over (a question or flashcard of its own answered)."""
+        since = (utcnow() - timedelta(days=SLIPS_DAYS)).isoformat()
+        lost: dict[str, tuple[str, str, float]] = {}  # by question: its topic, when, what was lost
+        for row in self.conn.execute(
+                "SELECT questions, answers, finished_at FROM quizzes WHERE course_id = ? AND kind IN ('mock', 'exam') "
+                "AND finished_at >= ? ORDER BY finished_at", (course_id, since)):
+            answers = json.loads(row["answers"] or "{}")
+            for n, q in enumerate(json.loads(row["questions"]), 1):
+                a = answers.get(str(n))
+                if q.get("type") == "open" and isinstance(a, dict):
+                    if a.get("awarded") is None:  # not marked yet
+                        continue
+                    miss = 1 - min(1.0, a["awarded"] / q["points"]) if q.get("points") else 0.0
+                else:
+                    miss = 0.0 if correct(q, a) else 1.0
+                lost[q.get("qkey") or qkey(q["text"])] = (q.get("topic") or "", row["finished_at"], miss)
+        if not any(miss for _, _, miss in lost.values()):
+            return {}
+        gone_over: dict[str, str] = {}
+        for q in self.bank(course_id) + self.cards(course_id):
+            if q["last"]:
+                gone_over[q["topic"]] = max(gone_over.get(q["topic"], ""), q["last"]["answered_at"])
+        out: dict[str, float] = {}
+        for topic, at, miss in lost.values():
+            if topic and miss and at > gone_over.get(topic, ""):
+                out[topic] = out.get(topic, 0.0) + miss
+        return out
 
     def finish(self, public_id: str, answers: dict[str, str | dict | None],
                seconds: dict[str, float] | None = None, at: str | None = None) -> dict:
