@@ -41,6 +41,8 @@ final class ScreenTimeService: ObservableObject {
     /// The apps each lock picked for itself.
     @Published private(set) var apps: [Int: LockApps] = LockBook.apps
     @Published private(set) var lastError: String?
+    /// The Work list, while it has no apps on this phone: the off-task nudges can't tell what's off task without them.
+    @Published private(set) var nudgeListEmpty: ScreenList?
     @Published private(set) var passes: EmergencyPasses?
     /// Coach's line over the Screen half (what holds now or comes next), from the last sync.
     @Published private(set) var line: String?
@@ -299,9 +301,10 @@ final class ScreenTimeService: ObservableObject {
     /// The nudges' activities (`applyNudges`), the ones no longer wanted stopped.
     private func watchNudges() async {
         guard isAuthorized else { return }
+        let plan = try? await api.nudges() // before `scheduled` is read: `apply` may change it meanwhile
         var scheduled = LockBook.scheduled
         var wanted = Set<DeviceActivityName>()
-        await applyNudges(&scheduled, &wanted)
+        applyNudges(plan, &scheduled, &wanted)
         for name in center.activities where NudgeBook.isNudge(name.rawValue) && !wanted.contains(name) {
             center.stopMonitoring([name])
         }
@@ -372,10 +375,13 @@ final class ScreenTimeService: ObservableObject {
         }
     }
 
-    /// Tonight's bedtime steps and the next focus events watched (#84): the bedtime activity on anything counted,
-    /// one per focus event (at most 3) on the Work list's apps. Restarted only when they change.
-    private func applyNudges(_ scheduled: inout [String: String], _ wanted: inout Set<DeviceActivityName>) async {
-        guard let plan = try? await api.nudges() else {
+    /// Tonight's bedtime steps and the next focus events watched (#84): the bedtime activity on what's counted for
+    /// Aide, or on every use of the phone until that's picked (they were silently off, 2026-12-30: an event with
+    /// nothing in it counts all activity), one per focus event (at most 3) on the Work list's apps. Restarted only
+    /// when they change.
+    private func applyNudges(_ plan: NudgePlan?, _ scheduled: inout [String: String],
+                             _ wanted: inout Set<DeviceActivityName>) {
+        guard let plan else {
             // Unreachable: what's watched stays (a 404, an older server, ends with it).
             for name in center.activities where NudgeBook.isNudge(name.rawValue) { wanted.insert(name) }
             return
@@ -388,10 +394,10 @@ final class ScreenTimeService: ObservableObject {
             }
             NudgeBook.night = NudgeBook.Night(date: bed.date, steps: steps)
             let name = NudgeBook.bedtimeActivity
-            if counted != FamilyActivitySelection(), let first = steps.first, let last = steps.last,
+            if let first = steps.first, let last = steps.last,
                let schedule = NudgeBook.schedule(first.at, last.until, now: now) {
                 wanted.insert(name)
-                let key = "\(bed.date)-\(bed.bedtime)"
+                let key = "\(bed.date)-\(bed.bedtime)-\(NudgeBook.size(counted))"
                 if scheduled[name.rawValue] != key || !center.activities.contains(name) {
                     let events = Dictionary(uniqueKeysWithValues: NudgeBook.useSteps.map {
                         (NudgeBook.useEvent($0), NudgeBook.use(counted, minutes: $0))
@@ -413,6 +419,7 @@ final class ScreenTimeService: ObservableObject {
         }
         NudgeBook.others = timed.filter { $0.0.kind == "other" }.map { DateInterval(start: $0.1, end: max($0.2, $0.1)) }
         let pick = plan.list.flatMap { listApps[$0.id] } ?? FamilyActivitySelection()
+        nudgeListEmpty = pick == FamilyActivitySelection() ? plan.list : nil
         var watches: [NudgeBook.Watch] = []
         if pick != FamilyActivitySelection() {
             for (i, (event, start, end)) in timed.filter({ $0.0.kind != "other" }).prefix(3).enumerated() {
@@ -421,7 +428,7 @@ final class ScreenTimeService: ObservableObject {
                 watches.append(NudgeBook.Watch(activity: name.rawValue, title: event.title, start: start, end: end,
                                                startISO: event.start, endISO: event.end, courseID: event.course?.id))
                 wanted.insert(name)
-                let key = "\(event.start)-\(event.end)-\(event.title)-\(plan.list?.id ?? 0)-lock-\(pick.applicationTokens.count).\(pick.categoryTokens.count).\(pick.webDomainTokens.count)"
+                let key = "\(event.start)-\(event.end)-\(event.title)-\(plan.list?.id ?? 0)-lock-\(NudgeBook.size(pick))"
                 guard scheduled[name.rawValue] != key || !center.activities.contains(name) else { continue }
                 do {
                     try center.startMonitoring(name, during: schedule, events: [

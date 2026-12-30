@@ -2786,9 +2786,11 @@ that; nothing goes out to an idle or sleeping one). Nudges only, except a short 
   the step's words, or "You're on youtube.com: the calendar says Study Macro until 17:00". It stays up until it's
   answered, or until the nudge is no longer due. "There" is touched in the last 2 minutes, or a video playing.
 - **On the phone:** a notification, with the answers as its actions. DeviceActivity says the phone is in use: an
-  event every 2 minutes of use from an hour before bedtime, and for each of the next 3 focus events a minute, then
+  event every 2 minutes of use from an hour before bedtime (of what's picked under Share with Aide, else of
+  everything: until 2026-12-30 nothing picked meant no nudges), and for each of the next 3 focus events a minute, then
   16 minutes, and 31 (the lock step) on that list's apps. The phone can't name the app or see a call, so its off-task nudge names the event
-  only. What's shown waits on the phone until it can be sent.
+  only. With no pick for that list on the phone there are none off task, and the Rules page says so.
+  What's shown waits on the phone until it can be sent.
 - **Who sees them:** Coach (the evening digest, `sleep_plan`) and Professor (`study_plan`, the study week) get them as
   data.
 

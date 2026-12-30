@@ -4770,6 +4770,36 @@ struct BrowserSites: Decodable {
     var enabled: Bool = true
 }
 
+/// What errands learnt on a site (#90, docs/API.md, "Site playbooks"): the way that worked and what to watch out for,
+/// hints for the next errand there.
+struct Playbook: Decodable, Identifiable, Hashable {
+    let site: String
+    let route: [String]
+    let traps: [String]
+    /// The errands it learnt from.
+    var errands: [Int] = []
+    /// Errands that were given it, and those of them that ended done.
+    var uses: Int = 0
+    var wins: Int = 0
+    var updatedAt: String?
+    var id: String { site }
+
+    /// "6 steps · 3 things to watch for"
+    var line: String {
+        var parts: [String] = []
+        if !route.isEmpty { parts.append("\(route.count) step\(route.count == 1 ? "" : "s")") }
+        if !traps.isEmpty { parts.append("\(traps.count) thing\(traps.count == 1 ? "" : "s") to watch for") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether it has helped so far, once an errand has had it.
+    var record: String? {
+        uses == 0 ? nil : "Used by \(uses) errand\(uses == 1 ? "" : "s"), \(wins) went well."
+    }
+}
+
+struct Playbooks: Decodable { let playbooks: [Playbook] }
+
 struct SiteToOpen: Encodable { let url: String }
 struct OpenedSite: Decodable { let site: String; let url: String }
 

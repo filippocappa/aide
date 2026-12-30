@@ -1197,6 +1197,7 @@ struct ErrandWaitingRow: View {
 struct BrowserSettingsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @State private var sites: [BrowserSite] = []
+    @State private var playbooks: [Playbook] = []
     @State private var enabled = true
     @State private var loaded = false
     @State private var address = ""
@@ -1262,6 +1263,24 @@ struct BrowserSettingsView: View {
             } footer: {
                 Text("Opens the site in Aide's browser and its login here, on Aide's own screen. Your passwords and codes go to the page, never to Aide.")
             }
+            if !playbooks.isEmpty {
+                Section {
+                    ForEach(playbooks) { book in
+                        NavigationLink {
+                            PlaybookPage(book: book) { playbooks.removeAll { $0.site == book.site } }.macPageBack()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(book.site)
+                                Text(book.line).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("What Aide has learnt")
+                } footer: {
+                    Text("After an errand, Aide writes down what worked on that site, so the next one there goes faster.")
+                }
+            }
             Section {
                 NavigationLink("Price watches") { PriceWatchesView().macPageBack() }
                 NavigationLink("Releases") { ReleasesView().macPageBack() }
@@ -1293,6 +1312,7 @@ struct BrowserSettingsView: View {
             self.error = error.localizedDescription
         }
         loaded = true
+        if let books = try? await env.api.playbooks() { playbooks = books }
     }
 
     private func open() async {
@@ -1328,6 +1348,69 @@ struct BrowserSettingsView: View {
             do { try await env.api.forgetSite(site.site) } catch { self.error = error.localizedDescription }
         }
         await load()
+    }
+}
+
+/// What errands learnt on a site: the way that worked, a step each, and what to watch out for.
+private struct PlaybookPage: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    let book: Playbook
+    let forgotten: () -> Void
+    @State private var asking = false
+    @State private var error: String?
+
+    var body: some View {
+        DocumentPage(about: about) {
+            if !book.route.isEmpty {
+                DocHeading(title: "What worked")
+                ForEach(Array(book.route.enumerated()), id: \.offset) { i, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit()
+                        Text(step).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.body)
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if !book.traps.isEmpty {
+                DocHeading(title: "Watch out")
+                ForEach(book.traps, id: \.self) { DocBullet(text: $0) }
+            }
+            Button("Forget this", role: .destructive) { asking = true }
+                .padding(.top, 28)
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(.red).padding(.top, 8)
+            }
+        }
+        .navigationTitle(book.site)
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Forget what Aide learnt on \(book.site)?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Forget", role: .destructive) { Task { await forget() } }
+        } message: {
+            Text("The next errand there starts from scratch.")
+        }
+    }
+
+    private var about: String {
+        let from = "Learnt from \(book.errands.count) errand\(book.errands.count == 1 ? "" : "s")"
+        let when = book.updatedAt.flatMap(Wire.parse).map { ", last \($0.formatted(.relative(presentation: .named)))" } ?? ""
+        return [from + when + ".", book.record, "These are hints: Aide still reads the page as it is, and asks before it buys or sends."]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    private func forget() async {
+        do {
+            try await env.api.forgetPlaybook(book.site)
+        } catch APIError.server(404, _) {
+            // Gone already.
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        forgotten()
+        dismiss()
     }
 }
 

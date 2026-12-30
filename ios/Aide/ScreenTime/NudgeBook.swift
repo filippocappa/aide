@@ -6,7 +6,8 @@ import UserNotifications
 /// The phone's nudges (#84, docs/API.md "Nudges"), only while it's in use. The app writes tonight's bedtime steps and
 /// the next focus events here (from `GET /v1/nudges`) and has DeviceActivity watch them; the monitor posts the
 /// notification when a threshold says the phone is being used:
-/// - **Bedtime:** one activity from the first step to the last, an event every 2 minutes of use (anything counted);
+/// - **Bedtime:** one activity from the first step to the last, an event every 2 minutes of use (what's counted for
+///   Aide, else everything);
 ///   each firing shows the step due now, once. Snooze 10 min and I'm going (20 min) quiet it.
 /// - **Off task:** an activity per study or `#focus` event with the Work list's apps: a minute of them, then 16,
 ///   then 31: the `lock` step (unless the second was answered Back to it), for which the server makes a 15-minute
@@ -117,7 +118,13 @@ enum NudgeBook {
     static let lock = DeviceActivityEvent.Name("nudge-lock")
     static let lockMinutes = 31
 
-    /// `minutes` of use of `selection` since the activity began (not earlier in the day).
+    /// How many of each a pick has, for the key that says when to watch again.
+    static func size(_ pick: FamilyActivitySelection) -> String {
+        "\(pick.applicationTokens.count).\(pick.categoryTokens.count).\(pick.webDomainTokens.count)"
+    }
+
+    /// `minutes` of use of `selection` since the activity began (not earlier in the day). An empty one counts every
+    /// use of the phone (`DeviceActivityEvent.includesAllActivity`).
     static func use(_ selection: FamilyActivitySelection, minutes: Int) -> DeviceActivityEvent {
         DeviceActivityEvent(applications: selection.applicationTokens, categories: selection.categoryTokens,
                             webDomains: selection.webDomainTokens,

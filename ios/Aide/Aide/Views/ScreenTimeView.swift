@@ -195,6 +195,19 @@ struct ScreenTimeView: View {
         } footer: {
             Text("So much time a day for some apps, then they lock until midnight.")
         }
+        if let list = screenTime.nudgeListEmpty {
+            Section {
+                NavigationLink { ListEditor(list: list).macPageBack() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nudges while you study are off here")
+                        Text("Pick the \(list.name) list's apps on this iPhone").font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("During a study event I tell you when you open one of them. Bedtime nudges don't need a pick.")
+            }
+        }
         Section {
             NavigationLink { ScreenMoreRules().macPageBack() } label: {
                 VStack(alignment: .leading, spacing: 2) {

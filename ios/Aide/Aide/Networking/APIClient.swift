@@ -606,6 +606,16 @@ final class APIClient {
         let _: OKResponse = try await send("DELETE", "/v1/browser/sites/\(site)", body: EmptyBody())
     }
 
+    /// What errands learnt on each site, last changed first.
+    func playbooks() async throws -> [Playbook] {
+        let list: Playbooks = try await send("GET", "/v1/browser/playbooks")
+        return list.playbooks
+    }
+
+    func forgetPlaybook(_ site: String) async throws {
+        let _: OKResponse = try await send("DELETE", "/v1/browser/playbooks/\(site)", body: EmptyBody())
+    }
+
     func purchases(days: Int? = nil) async throws -> PurchaseList {
         try await send("GET", "/v1/purchases", query: days.map { [URLQueryItem(name: "days", value: String($0))] } ?? [])
     }
