@@ -88,7 +88,7 @@ def test_chat_returns_reply_and_pending(env):
     assert body["pending"][0]["summary"] == "Delete reminder 'Bins'"
 
     r = client2.post("/v1/confirm", json={}, headers=AUTH).json()
-    assert r == {"result": "✓ Deleted reminder: Bins", "pending": []}
+    assert r == {"result": "Deleted the reminder “Bins”.", "pending": []}
     assert store.open() == []
 
 
@@ -313,9 +313,9 @@ def test_queue_is_global_and_results_go_to_the_chat_that_queued(env):
     assert [p["summary"] for p in body["pending"]] == ["Delete reminder 'Bins'"]
     assert agent.pending(CONVERSATION) == ["Delete reminder 'Bins'"]  # the first chat sees it too
 
-    assert client.post("/v1/confirm", json={}, headers=AUTH).json()["result"] == "✓ Deleted reminder: Bins"
+    assert client.post("/v1/confirm", json={}, headers=AUTH).json()["result"] == "Deleted the reminder “Bins”."
     app_conv = agent.db.app_conversation(cid)["id"]
-    assert "Deleted reminder: Bins" in agent.db.history(app_conv)[-1]["content"]
+    assert "Deleted the reminder “Bins”." in agent.db.history(app_conv)[-1]["content"]
     assert agent.visible_history(CONVERSATION) == []  # nothing noted in the shared chat
 
 

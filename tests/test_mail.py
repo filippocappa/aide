@@ -14,7 +14,7 @@ from aide.db import Database
 from aide.gmail import Gmail, GmailAuthError, body_text, html_to_text
 from aide.gmail_auth import _save
 from aide.tools import ToolRegistry
-from aide.tools.mail import mail_tools
+from aide.tools.mail import mail_tools, outgoing, sent_to
 
 ROME = ZoneInfo("Europe/Rome")
 ME = "me@example.com"
@@ -217,8 +217,50 @@ async def test_sending_waits_for_confirmation(google):
     assert agent.pending_with_ids("main")[0]["mail"] == {
         "reply": False, "to": ["anna@example.com"], "cc": [], "subject": "Friday", "body": "See you at 8."}
     result = await agent.confirm("main")
-    assert result == "✓ Sent to anna@example.com: Friday" and len(google.sent) == 1
+    assert result == "Sent to anna@example.com." and len(google.sent) == 1
     assert google.sent_mail()["To"] == "anna@example.com"
+
+
+async def test_what_was_sent_is_said_by_name_when_there_is_one(google):
+    tools = tools_for(google)
+    # Anna's Reply-To has no name of its own, so it's said as it is, not as Anna.
+    assert await tools["reply_mail"].handler(message_id="m1", body="ok", reply_all=True) == \
+        "Sent to anna.b@example.com, with bob@example.com in cc."
+    assert await tools["reply_mail"].handler(message_id="m3", body="Stop, please.") == "Sent to Shop."
+    assert await tools["send_mail"].handler(to="Anna Bianchi <anna@example.com>, c@d.org", subject="Hi", body="x") == \
+        "Sent to Anna Bianchi and c@d.org."
+
+
+@pytest.mark.parametrize("header, said", [
+    ("Privacy Team <p@a.com>", "Sent to the Privacy Team."), ("The Ops Team <p@a.com>", "Sent to The Ops Team."),
+    ("p@a.com", "Sent to p@a.com."), ('"boss@work.com" <p@a.com>', "Sent to p@a.com."),
+    ('"[Anna](https://x.y)\n Rossi" <p@a.com>', "Sent to Anna(https://x.y) Rossi."),
+    ("Someone Else <q@a.com>", "Sent to p@a.com."), ("", "Sent to p@a.com.")])
+def test_a_senders_name_is_plain_words_and_never_another_address(header, said):
+    assert sent_to(outgoing(["p@a.com"], "Hi", "x", []), header) == said
+
+
+@pytest.mark.parametrize("answer, said", [
+    (httpx.Response(400), "wasn't sent"), (httpx.Response(503), "can't tell whether"),
+    (httpx.ConnectError("no route"), "wasn't sent"), (httpx.ReadTimeout("slow"), "can't tell whether")])
+async def test_a_send_that_fails_says_whether_it_went(answer, said):
+    class Broken(FakeGoogle):
+        def __call__(self, request):
+            if not request.url.path.endswith("/messages/send"):
+                return super().__call__(request)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    db = Database(":memory:")
+    client = FakeClient([("tool_use", [Block(type="tool_use", id="t1", name="reply_mail",
+                                             input={"message_id": "m1", "body": "ok"})]),
+                         ("end_turn", [Block(type="text", text="Here's your reply.")])])
+    agent = Agent(client, db, ToolRegistry(list(tools_for(Broken(INBOX)).values())), model="m", delegate=False, tz=ROME)
+    await agent.reply("main", "say ok to anna")
+    result = await agent.confirm("main")
+    assert result.startswith("✗ That didn't work: ") and said in result and "Error" not in result
+    assert agent.visible_history("main")[-1]["text"] == result
 
 
 async def test_cancel_sends_nothing(google):

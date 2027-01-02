@@ -281,7 +281,7 @@ data: { the usual /v1/chat body, including the whole "team" }
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `POST /v1/confirm` | `{}`, or `{"ids": [42]}`, or `{"ids": [42], "rest": true}` | `{"result": "✓ Moved: …", "pending": []}`. Runs every pending action, or only those (since 2026-10-22; see Activity and approvals). `rest` (since 2026-11-08): an errand's send that has `"rest": true` in its `detail` is confirmed "with the rest like it" (Browser errands). |
+| `POST /v1/confirm` | `{}`, or `{"ids": [42]}`, or `{"ids": [42], "rest": true}` | `{"result": "Moved Dentist to Wed 21 Oct 10:00–11:00.", "pending": []}`. Runs every pending action, or only those (since 2026-10-22; see Activity and approvals). `result` is a sentence for the user, one line per action; since 2027-01-02 without a ✓ in front ("Sent to the Privacy Team.", before: "✓ Replied to privacy@…: Re: …"). One that failed still starts with ✗ ("✗ That didn't work: …"): look for that, never for the words. `rest` (since 2026-11-08): an errand's send that has `"rest": true` in its `detail` is confirmed "with the rest like it" (Browser errands). |
 | `POST /v1/cancel` | `{}`, or `{"ids": [42]}` | `{"result": "Cancelled. Nothing was changed.", "pending": [ … ]}`: what's still waiting. |
 | `POST /v1/new` | `{}` | `{"ok": true}`. Starts a fresh conversation (like `!new`). |
 | `POST /v1/think` | `{}` | `{"ok": true}`. Smarter model for the rest of the conversation (like `!think`). |
@@ -383,7 +383,7 @@ token or an unknown chat is closed with 1008, calls off with 1011. A second call
   - `{"type": "turn", "text": "what's on tomorrow", "reply": "…", "pending": [ … ], "attachments": [ … ], …}`: a
     request and its reply, the `/v1/chat` response plus `text` (what was asked). Show both in the chat; cards and
     Confirm work as for a typed turn.
-  - `{"type": "answered", "ids": [12], "confirmed": true, "result": "✓ Deleted: Bins"}`: the user said yes (or no)
+  - `{"type": "answered", "ids": [12], "confirmed": true, "result": "Deleted the reminder “Bins”."}`: the user said yes (or no)
     to those queued actions; `result` as `/v1/confirm`'s (or `/v1/cancel`'s). Drop them from the Confirm card and show
     `result` as an assistant message, as after a tap. A spoken yes counts only for what that request queued, never
     for money or mail leaving (errand orders, drops, sending mail: "It's on your screen to confirm").
@@ -401,7 +401,7 @@ them when the whole chat is shown), oldest first: `[{"id": 3, "agent": "professo
 sent with photos also has `"photos": ["p_…"]`, absent otherwise; one sent with PDFs (since 2026-11-09) has
 `"files": [{"id": "f_…", "name": "Week 3 slides.pdf", "pages": 42}]`, absent otherwise (open one with
 `GET /v1/files/{id}/pdf`); reminders in them are reloaded as they are now,
-so a reminder ticked since shows `completed: true`, and one deleted since shows `deleted: true`, so hide it). The current conversation's visible text, oldest first, so the chat screen can show what was said before. Tool calls and internal notes are left out. Since 2026-11-03 a Confirm or Cancel shows as an assistant message in the chat that queued it: `/v1/confirm`'s `result` ("✓ Deleted: …", event ids left out) or "Cancelled. Nothing was changed."
+so a reminder ticked since shows `completed: true`, and one deleted since shows `deleted: true`, so hide it). The current conversation's visible text, oldest first, so the chat screen can show what was said before. Tool calls and internal notes are left out. Since 2026-11-03 a Confirm or Cancel shows as an assistant message in the chat that queued it: `/v1/confirm`'s `result` ("Deleted the reminder “Bins”.") or "Cancelled. Nothing was changed."
 
 While a turn runs in that chat (since 2026-10-29), the history also has `"working": {"agent": "aide", "text":
 "plan my week", "photos": [], "files": [], "since": "2026-10-29T15:03:12+01:00"}` (`files` since 2026-11-09): the message being answered, which isn't in

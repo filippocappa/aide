@@ -43,7 +43,7 @@ def routine_tools(store: RoutineStore, agent: str, any_agent: bool = False) -> l
                               summary: str | None = None) -> str:
         store.find(routine_id, owner)
         r = store.update(routine_id, prompt=prompt, watch=watch, summary=summary)
-        return "Rewrote: " + store.line(r)
+        return f"Done: “{r['title']}” has its new instructions from the next run."
 
     async def describe_rewrite(routine_id: int, prompt: str, watch: bool | None = None,
                                summary: str | None = None) -> str:
@@ -58,7 +58,7 @@ def routine_tools(store: RoutineStore, agent: str, any_agent: bool = False) -> l
     async def delete_routine(routine_id: int) -> str:
         r = store.find(routine_id)
         store.delete(routine_id)
-        return f"Deleted routine: {r['title']} (its chat stays)"
+        return f"Deleted the routine “{r['title']}”. Its chat stays."
 
     async def describe_delete(routine_id: int) -> str:
         r = store.find(routine_id, owner)

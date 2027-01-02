@@ -167,7 +167,7 @@ def reminder_tools(store: ReminderStore, tz: ZoneInfo, places: PlaceFinder | Non
     async def delete_reminder(reminder_id: str) -> str:
         rem = find(reminder_id)
         store.delete(reminder_id)
-        return f"Deleted reminder: {rem.title}"
+        return f"Deleted the reminder “{rem.title}”."
 
     async def describe_delete(reminder_id: str) -> str:
         rem = find(reminder_id)

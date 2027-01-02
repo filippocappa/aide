@@ -131,7 +131,7 @@ def study_tools(store: StudyStore, tz: ZoneInfo, audio_dir: Path | None = None,
             raise KeyError(f"no lecture {lecture_id}")
         if lecture["audio"] and audio_dir is not None:
             (audio_dir / lecture["audio"]).unlink(missing_ok=True)
-        return f"Deleted lecture: {lecture['title'] or when(lecture)}"
+        return f"Deleted the lecture “{lecture['title'] or when(lecture)}”."
 
     async def describe_delete(lecture_id: str) -> str:
         lecture = store.find(lecture_id)

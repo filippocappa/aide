@@ -58,7 +58,7 @@ def test_queued_actions_are_approvals_and_can_be_confirmed_one_at_a_time(env):
     assert first["agent"] == "aide" and first["conversation_id"] == "main" and first["expires_at"] > first["created_at"]
 
     r = client.post("/v1/confirm", json={"ids": [first["id"]]}, headers=AUTH).json()
-    assert r["result"] == "✓ Deleted reminder: Bins" and [p["summary"] for p in r["pending"]] == ["Delete reminder 'Milk'"]
+    assert r["result"] == "Deleted the reminder “Bins”." and [p["summary"] for p in r["pending"]] == ["Delete reminder 'Milk'"]
     r = client.post("/v1/cancel", json={"ids": [waiting["actions"][1]["id"]]}, headers=AUTH).json()
     assert r["pending"] == [] and not store.get(milk.id).deleted
     assert client.get("/v1/approvals", headers=AUTH).json()["waiting"] == 0

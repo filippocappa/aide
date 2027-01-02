@@ -62,7 +62,7 @@ def memory_tools(db: Database, agent: str = "aide", scoped: bool = False) -> lis
     async def forget(memory_id: int) -> str:
         item = find(memory_id)
         db.delete_memory(memory_id)
-        return f"Forgot: {item['text']}"
+        return f"Forgotten: “{item['text'].rstrip('.')}”."
 
     async def describe_forget(memory_id: int) -> str:
         return f"Forget '{find(memory_id, visible=True)['text']}'"

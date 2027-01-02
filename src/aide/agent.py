@@ -506,9 +506,10 @@ class Agent:
                 finally:
                     self._conversation = was
                 self.db.set_pending_status(action["id"], "failed" if err else "done")
-                mark, posted = "✗ " if err else "✓ ", getattr(out, "posted", False)
-                lines.append(str(out) if posted else mark + out)
-                notes.append(mark + (_POSTED if posted else "") + out)
+                # A sentence of the tool's own, no tick; a failure starts with ✗, which the app looks for.
+                said = f"✗ That didn't work: {out.removeprefix('Error: ')}" if err else str(out)
+                lines.append(said)
+                notes.append(said if err else "✓ " + (_POSTED if getattr(out, "posted", False) else "") + said)
                 activity.record(self.db.conn, action["agent"] or ORCHESTRATOR, "failed" if err else "confirmed",
                                 action["summary"] + (" (said yes by voice)" if by_voice else ""), out,
                                 action["conversation"] or channel)
@@ -1551,7 +1552,7 @@ class Agent:
                                                    detail=getattr(summary, "detail", None))
         self.db.audit(name, args, f"queued #{action_id}: {summary}")
         activity.record(self.db.conn, agent, "queued", summary, conversation=self._conversation or channel)
-        self._did.append(f"Queued, waiting for your OK: {summary}")
+        self._did.append(f"Waiting for your OK: {summary}")
         note = " This replaces the change queued earlier for it." if replaced else ""
         if self._voice:  # a call asks the yes or no right after the reply (livecall.py)
             return (f"Queued, waiting for the user's OK: {summary}.{note} The user is asked for it right after "
@@ -1712,7 +1713,7 @@ def _answered(note: str) -> str | None:
     """The chat line for a Confirm or Cancel note, as /v1/confirm and /v1/cancel answered it; None for other text,
     and for results that are in the chat already."""
     if m := _CONFIRMED.match(note):
-        return _hide_ids("\n".join(line for line in m.group(1).split("\n")
+        return _hide_ids("\n".join(line.removeprefix("✓ ") for line in m.group(1).split("\n")
                                    if not line.startswith("✓ " + _POSTED))) or None
     if note.startswith(_CANCELLED):
         return "Cancelled. Nothing was changed."

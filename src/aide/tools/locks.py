@@ -98,7 +98,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
     async def end_lock(lock_id: int, reason: str) -> str:
         lock = store.get(lock_id)
         store.unlock(lock_id, reason)
-        return f"Ended '{lock['title']}' early" + ("" if lock["days"] is None else "; it's back next time")
+        return f"Ended “{lock['title']}” early." + ("" if lock["days"] is None else " It's back next time.")
 
     async def describe_end(lock_id: int, reason: str) -> str:
         now = utcnow()
@@ -120,7 +120,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
     async def delete_lock(lock_id: int) -> str:
         lock = store.get(lock_id)
         store.delete(lock_id)
-        return f"Deleted the lock '{lock['title']}'"
+        return f"Deleted the lock “{lock['title']}”."
 
     async def describe_delete(lock_id: int) -> str:
         now = utcnow()
@@ -153,7 +153,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
 
     async def end_limit(limit_id: int, reason: str) -> str:
         limit = store.unlock_limit(limit_id, reason)
-        return f"Ended the limit '{limit['title']}' for today: its apps are open until midnight"
+        return f"Ended the limit “{limit['title']}” for today: its apps are open until midnight."
 
     async def describe_end_limit(limit_id: int, reason: str) -> str:
         now = utcnow()
@@ -170,7 +170,7 @@ def lock_tools(store: LockStore, tz: ZoneInfo, agent: str = "coach") -> list[Too
     async def delete_limit(limit_id: int) -> str:
         limit = store.get_limit(limit_id)
         store.delete_limit(limit_id)
-        return f"Deleted the limit '{limit['title']}'"
+        return f"Deleted the limit “{limit['title']}”."
 
     async def describe_delete_limit(limit_id: int) -> str:
         now = utcnow()

@@ -179,11 +179,11 @@ class ReviewStore:
         s["ends"] = s["start"] + timedelta(minutes=s["minutes"])
         return s
 
-    def line(self, s: dict) -> str:
+    def line(self, s: dict, id: bool = True) -> str:  # noqa: A002
         start = s["start"].astimezone(self.tz)
         course = (self.study.course(s["course_id"]) or {}).get("name", "?")
         kind = f" ({s['kind']})" if s["kind"] != "review" else ""
-        return (f"[{s['public_id']}] {start:%a %d %b %H:%M}, {s['minutes']} min · {course}{kind}" +
+        return ((f"[{s['public_id']}] " if id else "") + f"{start:%a %d %b %H:%M}, {s['minutes']} min · {course}{kind}" +
                 (f" · {s['doing'] or '; '.join(s['topics'])}" if s["doing"] or s["topics"] else ""))
 
     def as_json(self, s: dict) -> dict:

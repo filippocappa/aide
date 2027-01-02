@@ -176,7 +176,7 @@ def transit_tools(transit: Transit, alerts: AlertStore, location: Location, boar
     async def delete_transit_alert(alert_id: int) -> str:
         a = alerts.get(alert_id)
         alerts.delete(alert_id)
-        return f"Deleted the tram alert: {alerts.describe(a)}"
+        return f"Deleted the tram alert: {alerts.describe(a)}."
 
     async def describe_delete(alert_id: int) -> str:
         return f"Delete the tram alert: {alerts.describe(alerts.get(alert_id))}"

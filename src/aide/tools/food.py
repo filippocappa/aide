@@ -202,7 +202,7 @@ def food_tools(store: FoodStore, photos: PhotoStore, tz: ZoneInfo, foods: FoodDB
     async def delete_meal(meal_id: int) -> str:
         meal = store.find(meal_id)
         store.delete(meal_id)
-        return f"Deleted meal: {meal['name']}"
+        return f"Took “{meal['name']}” off your food log."
 
     async def describe_delete(meal_id: int) -> str:
         meal = store.find(meal_id)

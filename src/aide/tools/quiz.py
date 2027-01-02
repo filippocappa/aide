@@ -177,7 +177,7 @@ def quiz_tools(quizzes: QuizStore, reviews: ReviewStore | None, study: StudyStor
 
     async def cancel_review_session(session: str) -> str:
         s = await reviews.cancel(session)
-        return f"Cancelled: {reviews.line(s)}"
+        return f"Took the review session off your calendar: {reviews.line(s, False)}."
 
     async def describe_cancel(session: str) -> str:
         return f"Take the review session off the calendar: {reviews.line(reviews.find(session))}"

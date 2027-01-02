@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 from typing import TYPE_CHECKING
 
+import httpx
+
 from ..gmail import Gmail, attachments, body_text, headers
 from . import Described, Tool
 
@@ -52,9 +54,45 @@ def outgoing(to: list[str], subject: str, body: str, cc: list[str]) -> EmailMess
     return msg
 
 
-async def build_reply(gmail: Gmail, message_id: str, body: str, reply_all: bool = False) -> tuple[EmailMessage, str]:
-    """A reply to a message, in its thread: (the message, the thread id). Also used for sending a draft."""
-    original = await gmail.message(message_id)
+async def deliver(gmail: Gmail, msg: EmailMessage, thread_id: str | None = None) -> None:
+    """Sends it. A failure says in plain words whether it went, as far as anyone can tell: the user reads it."""
+    try:
+        await gmail.send(msg, thread_id)
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code < 500:
+            raise RuntimeError(f"Gmail refused the email ({code}), so it wasn't sent.") from e
+        raise RuntimeError(f"Gmail had a problem ({code}), and I can't tell whether the email went. Look in Sent "
+                           "before trying again.") from e
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        raise RuntimeError("I couldn't reach Gmail, so the email wasn't sent.") from e
+    except httpx.TransportError as e:
+        raise RuntimeError("Gmail didn't answer, and I can't tell whether the email went. Look in Sent before trying "
+                           "again.") from e
+
+
+def sent_to(msg: EmailMessage, *known: str) -> str:
+    """"Sent to Anna Bianchi, with bob@example.com in cc.": who it went to, by the name each address has in the
+    `known` headers (the mail it answers, what the model wrote), else by the address."""
+    names: dict[str, str] = {}
+    for name, addr in getaddresses([k for k in known if k]):
+        name = " ".join(re.sub(r"[\[\]<>*_`\"]", "", name).split())[:60]  # written by the sender: shown as plain words
+        if name and "@" not in name:  # "boss@work.com <someone@else.com>": the real address, never that
+            names.setdefault(addr.lower(), f"the {name}" if re.search(r"(?<!^)\bteam$", name, re.I)
+                             and not name.lower().startswith("the ") else name)
+
+    def people(header: str | None) -> str:
+        who = [names.get(a.lower(), a) for a in _addresses(header or "")]
+        return who[0] if len(who) == 1 else ", ".join(who[:-1]) + " and " + who[-1]
+
+    return f"Sent to {people(msg['To'])}" + (f", with {people(msg['Cc'])} in cc." if msg["Cc"] else ".")
+
+
+async def build_reply(gmail: Gmail, message_id: str, body: str, reply_all: bool = False,
+                      original: dict | None = None) -> tuple[EmailMessage, str]:
+    """A reply to a message (`original`, when it's been read already), in its thread: (the message, the thread id).
+    Also used for sending a draft."""
+    original = original or await gmail.message(message_id)
     h = headers(original)
     me = (await gmail.me()).lower()
     to = _addresses(h.get("reply-to") or h.get("from", ""))
@@ -135,16 +173,19 @@ def mail_tools(gmail: Gmail, tz: ZoneInfo) -> list[Tool]:
         return await build_reply(gmail, message_id, body, reply_all)
 
     async def send_mail(to: str, subject: str, body: str, cc: str | None = None) -> str:
-        await gmail.send(new_mail(to, subject, body, cc))
-        return f"Sent to {to}: {subject}"
+        msg = new_mail(to, subject, body, cc)
+        await deliver(gmail, msg)
+        return sent_to(msg, to, cc or "")
 
     async def describe_send(to: str, subject: str, body: str, cc: str | None = None) -> str:
         return summary("Send email", new_mail(to, subject, body, cc), body)
 
     async def reply_mail(message_id: str, body: str, reply_all: bool = False) -> str:
-        msg, thread_id = await reply_to(message_id, body, reply_all)
-        await gmail.send(msg, thread_id)
-        return f"Replied to {msg['To']}: {msg['Subject']}"
+        original = await gmail.message(message_id)
+        msg, thread_id = await build_reply(gmail, message_id, body, reply_all, original)
+        await deliver(gmail, msg, thread_id)
+        h = headers(original)
+        return sent_to(msg, *(h.get(k, "") for k in ("reply-to", "from", "to", "cc")))
 
     async def describe_reply(message_id: str, body: str, reply_all: bool = False) -> str:
         msg, _ = await reply_to(message_id, body, reply_all)

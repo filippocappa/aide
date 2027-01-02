@@ -150,9 +150,20 @@ async def test_delete_waits_for_yes(tools, cal):
     assert agent.pending("discord") == ["Delete 'Dentist' on Tue 20 Oct 15:00–16:00 (Home)"]
 
     result = await agent.confirm("discord")
-    assert result == "✓ Deleted: Dentist, Tue 20 Oct 15:00–16:00"
+    assert result == "Took Dentist off your calendar (Tue 20 Oct 15:00–16:00)."
     assert "d1" not in cal.store
     assert agent.pending("discord") == []
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"new_start": "2026-10-21T10:00", "new_end": "2026-10-21T11:00"}, "Moved Dentist to Wed 21 Oct 10:00–11:00."),
+    ({"title": "Dr Rossi"}, "Renamed it to Dr Rossi (Tue 20 Oct 15:00–16:00)."),
+    ({"location": "Via Po 1", "notes": "bring the card"}, "Updated Dentist: at Via Po 1, new notes."),
+    ({"location": ""}, "Updated Dentist: no place.")])
+async def test_a_changed_event_is_said_in_a_sentence(tools, change, said):
+    agent, _ = agent_with(tools, [("tool_use", call("edit_event", event_id="d1", **change)), done()])
+    await agent.reply("discord", "change it")
+    assert await agent.confirm("discord") == said
 
 
 async def test_no_cancels(tools, cal):
@@ -197,7 +208,8 @@ async def test_confirmation_shows_in_the_chat(tools):
     result = await agent.confirm("discord")
     shown = agent.visible_history("discord")
     assert shown[-1] == {**shown[-1], "role": "assistant", "text": result}
-    assert result.startswith("✓ ")
+    assert result.startswith("Took Dentist")
+    assert "✓ Took Dentist" in db.history(db.current_conversation("discord", timedelta(hours=1)))[-1]["content"]
 
 
 async def test_cancel_shows_in_the_chat(tools):

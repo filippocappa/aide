@@ -381,7 +381,7 @@ async def test_an_action_is_claimed_before_it_runs(db):
     agent = confirming(db, send)
     first, _ = db.add_pending("main", "send", {"to": "a"}, "Send to a")
     second, _ = db.add_pending("main", "send", {"to": "b"}, "Send to b")
-    assert await agent.confirm("main") == "✓ Sent to a"
+    assert await agent.confirm("main") == "Sent to a"
     assert sent == ["a"]
     assert db.pending_status(first, timedelta(hours=1)) == "done"
 

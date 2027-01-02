@@ -103,7 +103,7 @@ def test_assistant_adds_and_checks_now_but_delete_is_queued(api):
     body = client.post("/v1/chat", json={"text": "stop tracking gym"}, headers=AUTH).json()
     assert body["pending"][0]["summary"] == "Delete habit 'Gym' and its 0-week streak"
     assert habits.get(1) is not None  # not yet
-    assert client.post("/v1/confirm", json={}, headers=AUTH).json()["result"] == "✓ Deleted habit: Gym"
+    assert client.post("/v1/confirm", json={}, headers=AUTH).json()["result"] == "Deleted the habit “Gym”."
     assert habits.all() == [] and agent.pending(CONVERSATION) == []
 
 

@@ -98,7 +98,7 @@ def habit_tools(store: HabitStore) -> list[Tool]:
     async def delete_habit(habit_id: int) -> str:
         habit = store.find(habit_id)
         store.delete(habit_id)
-        return f"Deleted habit: {habit.name}"
+        return f"Deleted the habit “{habit.name}”."
 
     async def describe_delete(habit_id: int) -> str:
         habit = store.find(habit_id)

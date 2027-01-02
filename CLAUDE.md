@@ -256,7 +256,8 @@ journalctl --user -u aide -f        # logs
 
 Rules that matter here:
 - **Destructive or outward-facing actions are queued in code** and run only after the user's `POST /v1/confirm` (Confirm in the app). Never let the model execute them directly.
-- What a queued action answers after Confirm is read by the user: no notes to the model in it. An email waits with its
+- What a queued action answers after Confirm is read by the user: a plain sentence ("Sent to Anna Bianchi.", "Moved Dentist to…":
+  no ✓, address, subject or "queued"; ✗ only in front of a failure, which the app looks for), no notes to the model in it. An email waits with its
   whole text (`Described`, `mail` in the API), since the summary is cut.
 - Each user message is stamped with local time and the live queue. The model shouldn't rely on remembered times or queue state.
 - Secrets live in `.env` only (git-ignored), saved logins in `passwords` (encrypted, the key outside the repo and backups). Never commit or print them.

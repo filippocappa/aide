@@ -162,7 +162,25 @@ def calendar_tools(cal: CalendarBackend, tz: ZoneInfo, default_calendar: str | N
                          notes: str | None = None) -> str:
         changes = edits(new_start, new_end, calendar, title, location, notes)
         ev = await asyncio.to_thread(lambda: cal.update(event_id, **changes))
-        return "Changed: " + fmt(ev)
+        return changed(ev, changes)
+
+    def changed(ev: CalEvent, changes: dict) -> str:
+        """What the user reads once it's done: "Moved Dentist to Wed 21 Oct 10:00–11:00."."""
+        what = set(changes) - {"end"}
+        if what == {"start"}:
+            return f"Moved {ev.title} to {when(ev)}."
+        if what == {"calendar"}:
+            return f"Moved {ev.title} to the {ev.calendar} calendar."
+        if what == {"title"}:
+            return f"Renamed it to {ev.title} ({when(ev)})."
+        now = [when(ev)] if "start" in what else []
+        if "calendar" in what:
+            now.append(f"in the {ev.calendar} calendar")
+        if "location" in what:
+            now.append(f"at {ev.location}" if ev.location else "no place")
+        if "notes" in what:
+            now.append("new notes" if ev.notes else "no notes")
+        return f"Updated {ev.title}: {', '.join(now)}."
 
     def not_phone(ev: CalEvent) -> None:
         if getattr(cal, "is_phone", None) and cal.is_phone(ev.uid):
@@ -196,7 +214,7 @@ def calendar_tools(cal: CalendarBackend, tz: ZoneInfo, default_calendar: str | N
     async def delete_event(event_id: str) -> str:
         ev = await lookup(event_id)
         await asyncio.to_thread(cal.delete, event_id)
-        return f"Deleted: {ev.title}, {when(ev)}"
+        return f"Took {ev.title} off your calendar ({when(ev)})."
 
     async def describe_delete(event_id: str) -> str:
         ev = await lookup(event_id)
